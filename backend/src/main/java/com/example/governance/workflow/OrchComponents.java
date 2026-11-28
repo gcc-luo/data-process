@@ -11,6 +11,18 @@ import java.util.Optional;
  * Disabled entries are honest "即将支持" placeholders; they can never be saved into an executable definition.
  */
 public final class OrchComponents {
+    /**
+     * 执行模式：决定组件使用哪种执行引擎。
+     */
+    public enum ExecutionMode {
+        /** 轻量模式：全量物化，适合小数据量 */
+        LIGHTWEIGHT,
+        /** 流式模式：Streaming + Batch，适合大数据量 */
+        STREAMING,
+        /** 两种模式都支持，由引擎选择器决定 */
+        BOTH
+    }
+
     public static final String CATEGORY_SOURCE = "SOURCE";
     public static final String CATEGORY_TRANSFORM = "TRANSFORM";
     public static final String CATEGORY_SINK = "SINK";
@@ -21,7 +33,8 @@ public final class OrchComponents {
     public record Component(String type, String name, String category, String engine, String icon, String color,
                             String description, boolean enabled, String note,
                             List<Port> inputPorts, List<Port> outputPorts,
-                            List<Map<String, Object>> fields, Map<String, Object> capabilities) {}
+                            List<Map<String, Object>> fields, Map<String, Object> capabilities,
+                            ExecutionMode executionMode) {}
 
     private static final List<Component> REGISTRY = build();
 
@@ -30,6 +43,20 @@ public final class OrchComponents {
     public static List<Component> all() { return REGISTRY; }
     public static Optional<Component> find(String type) { return REGISTRY.stream().filter(c -> c.type().equals(type)).findFirst(); }
     public static boolean isWrite(Component c) { return Boolean.TRUE.equals(c.capabilities().get("write")); }
+
+    /**
+     * 检查组件是否支持流式执行模式
+     */
+    public static boolean supportsStreaming(Component c) {
+        return c.executionMode() == ExecutionMode.STREAMING || c.executionMode() == ExecutionMode.BOTH;
+    }
+
+    /**
+     * 检查组件是否仅支持轻量模式
+     */
+    public static boolean lightweightOnly(Component c) {
+        return c.executionMode() == ExecutionMode.LIGHTWEIGHT;
+    }
 
     // ---- builder helpers ----
     private static Port in(String id, String kind, int max) { return new Port(id, kind, "输入", max, null, false); }
@@ -87,16 +114,16 @@ public final class OrchComponents {
     private static Component jdbcSource(String type, String name, String dbType, String icon) {
         return new Component(type, name, CATEGORY_SOURCE, "JDBC", icon, "blue",
                 "从 " + name + " 读取行数据批次，支持整表与 SQL 增量读取", true, null,
-                List.of(), List.of(out("out", "DATA")), jdbcSourceFields(dbType), caps(false, true, true));
+                List.of(), List.of(out("out", "DATA")), jdbcSourceFields(dbType), caps(false, true, true), ExecutionMode.BOTH);
     }
     private static Component jdbcSink(String type, String name, String dbType, String icon) {
         return new Component(type, name, CATEGORY_SINK, "JDBC", icon, "green",
                 "批量写入 " + name + "，支持追加与按唯一键 UPSERT", true, null,
-                List.of(in("in", "DATA", 1)), List.of(), jdbcSinkFields(dbType), caps(true, true, true));
+                List.of(in("in", "DATA", 1)), List.of(), jdbcSinkFields(dbType), caps(true, true, true), ExecutionMode.BOTH);
     }
     private static Component disabled(String type, String name, String category, String icon, String color, String note) {
         return new Component(type, name, category, "CAMEL", icon, color, note, false, "即将支持",
-                List.of(), List.of(), List.of(), caps(false, false, false));
+                List.of(), List.of(), List.of(), caps(false, false, false), ExecutionMode.LIGHTWEIGHT);
     }
 
     private static List<Component> build() {
@@ -122,7 +149,7 @@ public final class OrchComponents {
                 f("startPage", "起始页码", "number", false, "advanced", "when", when("pagination", "PAGE_SIZE"), "default", 1, "min", 0, "max", 100000),
                 f("maxPages", "最大页数", "number", false, "advanced", "when", when("pagination", "PAGE_SIZE"), "default", 10, "min", 1, "max", 1000),
                 f("timeoutSeconds", "超时（秒）", "number", false, "advanced", "default", 30, "min", 1, "max", 300)
-        ), caps(false, true, true)));
+        ), caps(false, true, true), ExecutionMode.LIGHTWEIGHT));
         list.add(disabled("source.ftp", "FTP/SFTP", CATEGORY_SOURCE, "ftp", "blue", "文件来源适配尚未实现"));
         list.add(disabled("source.minio", "MinIO/S3", CATEGORY_SOURCE, "minio", "blue", "对象存储适配尚未实现"));
 
@@ -133,33 +160,33 @@ public final class OrchComponents {
                 f("sqlMode", "执行方式", "select", true, "basic", "options", opts("SELECT", "查询（SELECT）", "DML", "更新（INSERT/UPDATE/DELETE）"), "default", "SELECT"),
                 f("sql", "SQL 编辑器", "sql", true, "basic", "placeholder", "SELECT id, order_no FROM t_order WHERE update_time >= :last_update_time"),
                 f("parameters", "参数绑定", "params", false, "basic")
-        ), caps(true, true, true)));
+        ), caps(true, true, true), ExecutionMode.BOTH));
         list.add(new Component("transform.field-map", "字段映射", CATEGORY_TRANSFORM, "CAMEL", "field-map", "purple",
                 "字段重命名、类型转换、默认值填充与转换失败策略", true, null,
                 List.of(in("in", "DATA", 1)), List.of(out("out", "DATA")), List.of(
                 f("mappings", "字段映射表", "mappings", true, "basic")
-        ), caps(false, true, true)));
+        ), caps(false, true, true), ExecutionMode.BOTH));
         list.add(new Component("transform.filter", "数据过滤", CATEGORY_TRANSFORM, "CAMEL", "filter", "purple",
                 "按受限表达式保留满足条件的行", true, null,
                 List.of(in("in", "DATA", 1)), List.of(out("out", "DATA")), List.of(
                 f("expression", "保留条件表达式", "expr", true, "basic", "placeholder", "amount >= 1000 and status = 'PAID'")
-        ), caps(false, true, true)));
+        ), caps(false, true, true), ExecutionMode.BOTH));
         list.add(new Component("transform.clean", "数据清洗", CATEGORY_TRANSFORM, "CAMEL", "clean", "purple",
                 "按顺序执行 trim、去空值行、去重、正则替换，并输出清洗统计", true, null,
                 List.of(in("in", "DATA", 1)), List.of(out("out", "DATA")), List.of(
                 f("operations", "清洗步骤", "operations", true, "basic")
-        ), caps(false, true, true)));
+        ), caps(false, true, true), ExecutionMode.BOTH));
         list.add(new Component("transform.mask", "字段脱敏", CATEGORY_TRANSFORM, "CAMEL", "mask", "purple",
                 "将指定字段整体替换为 ****", true, null,
                 List.of(in("in", "DATA", 1)), List.of(out("out", "DATA")), List.of(
                 f("field", "脱敏字段", "text", true, "basic")
-        ), caps(false, true, true)));
+        ), caps(false, true, true), ExecutionMode.BOTH));
         list.add(new Component("transform.calc", "字段计算", CATEGORY_TRANSFORM, "CAMEL", "calc", "purple",
                 "用受限表达式新增计算字段", true, null,
                 List.of(in("in", "DATA", 1)), List.of(out("out", "DATA")), List.of(
                 f("field", "新字段名", "text", true, "basic"),
                 f("expression", "计算表达式", "expr", true, "basic", "placeholder", "ROUND(amount * 100, 0)")
-        ), caps(false, true, true)));
+        ), caps(false, true, true), ExecutionMode.BOTH));
         list.add(disabled("transform.python", "Python 脚本", CATEGORY_TRANSFORM, "python", "purple", "需要隔离 Worker 运行环境"));
         list.add(disabled("transform.procedure", "存储过程", CATEGORY_TRANSFORM, "procedure", "purple", "CallableStatement 适配尚未实现"));
         list.add(disabled("transform.error-handler", "异常处理", CATEGORY_TRANSFORM, "error", "orange", "错误端口与 DLQ 尚未实现"));
@@ -169,12 +196,12 @@ public final class OrchComponents {
                 List.of(in("in", "DATA", 1)), List.of(dynamicOut()), List.of(
                 f("rules", "分支规则", "rules", true, "basic"),
                 f("defaultKey", "默认出口标识", "text", true, "basic", "placeholder", "default")
-        ), caps(false, true, true)));
+        ), caps(false, true, true), ExecutionMode.LIGHTWEIGHT));
         list.add(new Component("control.merge", "数据汇聚", CATEGORY_CONTROL, "CAMEL", "merge", "orange",
                 "显式汇聚多个上游分支（UNION 按列名合并，缺失列补空值）", true, null,
                 List.of(in("in", "DATA", -1)), List.of(out("out", "DATA")), List.of(
                 f("strategy", "汇聚语义", "select", true, "basic", "options", opts("UNION", "UNION 合并"), "default", "UNION")
-        ), caps(false, true, true)));
+        ), caps(false, true, true), ExecutionMode.LIGHTWEIGHT));
 
         list.add(jdbcSink("sink.mysql", "MySQL 写入", "MYSQL", "mysql"));
         list.add(jdbcSink("sink.postgresql", "PostgreSQL 写入", "POSTGRESQL", "postgresql"));
@@ -189,7 +216,7 @@ public final class OrchComponents {
                 f("idempotencyKeyHeader", "幂等键请求头", "text", false, "advanced", "placeholder", "Idempotency-Key（重试防重）"),
                 f("batchSize", "每批行数", "number", false, "advanced", "default", 100, "min", 1, "max", 1000),
                 f("timeoutSeconds", "超时（秒）", "number", false, "advanced", "default", 30, "min", 1, "max", 300)
-        ), caps(true, true, false)));
+        ), caps(true, true, false), ExecutionMode.LIGHTWEIGHT));
         list.add(disabled("sink.kafka", "Kafka 输出", CATEGORY_SINK, "kafka", "green", "需要可测试的 Kafka Broker"));
         list.add(disabled("sink.file", "文件输出", CATEGORY_SINK, "file", "green", "CSV/JSON 文件适配尚未实现"));
         list.add(disabled("sink.minio", "MinIO/S3 输出", CATEGORY_SINK, "minio", "green", "对象存储适配尚未实现"));
