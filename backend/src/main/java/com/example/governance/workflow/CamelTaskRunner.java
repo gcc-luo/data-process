@@ -1,5 +1,6 @@
 package com.example.governance.workflow;
 
+import com.example.governance.workflow.engine.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
@@ -14,18 +15,36 @@ public final class CamelTaskRunner implements WorkflowWorker.TaskRunner, AutoClo
 
     private final DataSourceProvider provider;
     private final SqlTaskExecutor sql;
-    private final OrchTaskExecutor orch;
+    private final EngineSelector engineSelector;
     private final WatermarkStore watermarks;
     private final int maxArtifactRows;
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public CamelTaskRunner(DataSourceProvider provider) throws Exception { this(provider, null, new HttpTargetGuard(""), DEFAULT_MAX_ARTIFACT_ROWS); }
+    public CamelTaskRunner(DataSourceProvider provider) throws Exception {
+        this(provider, null, new HttpTargetGuard(""), DEFAULT_MAX_ARTIFACT_ROWS, null);
+    }
+
     public CamelTaskRunner(DataSourceProvider provider, WatermarkStore watermarks, HttpTargetGuard guard, int maxArtifactRows) throws Exception {
+        this(provider, watermarks, guard, maxArtifactRows, null);
+    }
+
+    public CamelTaskRunner(DataSourceProvider provider, WatermarkStore watermarks, HttpTargetGuard guard,
+                           int maxArtifactRows, EngineSelector engineSelector) throws Exception {
         this.provider = provider;
         this.watermarks = watermarks;
         this.maxArtifactRows = maxArtifactRows;
         sql = new SqlTaskExecutor();
-        try { orch = new OrchTaskExecutor(sql, guard); } catch (RuntimeException e) { sql.close(); throw e; }
+
+        // 如果未提供引擎选择器，创建默认的（仅轻量引擎，保持向后兼容）
+        if (engineSelector == null) {
+            var lightweight = new LightweightExecutor(sql, guard, maxArtifactRows);
+            this.engineSelector = new EngineSelector(
+                java.util.List.of(lightweight),
+                lightweight
+            );
+        } else {
+            this.engineSelector = engineSelector;
+        }
     }
 
     @Override public void execute(TaskVersionStore.Version task, LocalDate businessDate) throws Exception { execute(task, businessDate, new RunCancelContext(), ExecutionSinks.NOOP); }
@@ -41,13 +60,47 @@ public final class CamelTaskRunner implements WorkflowWorker.TaskRunner, AutoClo
         if (config == null || !config.isObject() || ctx.businessDate() == null) throw new IllegalArgumentException("Invalid task configuration");
         if (!"ORCH".equals(task.type())) throw new IllegalArgumentException("Unsupported task type");
         var definition = OrchDefinition.parse(config);
-        var noop = new OrchTaskExecutor.NodeSink() {
-            @Override public void start(String nodeKey, int attempt) {}
-            @Override public void success(String nodeKey, int attempt, long rowsIn, long rowsOut, long durationMs) {}
-            @Override public void failure(String nodeKey, int attempt, String error, long durationMs) {}
-            @Override public void skipped(String nodeKey) {}
+
+        // 选择执行引擎
+        TaskExecutor executor = engineSelector.select(definition);
+
+        // 构建执行上下文
+        var execCtx = new ExecutionContext(
+            ctx.taskId(), ctx.runId(), ctx.businessDate(), ctx.variables(), ctx.dryRun(),
+            provider, cancel, sinks,
+            nodeSink != null ? convertNodeSink(nodeSink) : ExecutionContext.noopNodeSink(),
+            previewLimit, maxRows > 0 ? maxRows : maxArtifactRows, watermarks
+        );
+
+        // 执行
+        ExecutionResult result = executor.execute(definition, execCtx);
+
+        // 转换结果为旧格式（保持向后兼容）
+        return convertToLegacyOutcome(result);
+    }
+
+    private ExecutionContext.NodeStateSink convertNodeSink(OrchTaskExecutor.NodeSink sink) {
+        return new ExecutionContext.NodeStateSink() {
+            @Override public void start(String nodeKey, int attempt) { sink.start(nodeKey, attempt); }
+            @Override public void success(String nodeKey, int attempt, long rowsIn, long rowsOut, long durationMs) {
+                sink.success(nodeKey, attempt, rowsIn, rowsOut, durationMs);
+            }
+            @Override public void failure(String nodeKey, int attempt, String error, long durationMs) {
+                sink.failure(nodeKey, attempt, error, durationMs);
+            }
+            @Override public void skipped(String nodeKey) { sink.skipped(nodeKey); }
         };
-        return orch.execute(definition, provider, ctx, cancel, sinks, nodeSink == null ? noop : nodeSink, previewLimit, maxRows > 0 ? maxRows : maxArtifactRows, watermarks);
+    }
+
+    private OrchTaskExecutor.Outcome convertToLegacyOutcome(ExecutionResult result) {
+        var states = result.states().stream()
+            .map(s -> new OrchTaskExecutor.NodeState(s.nodeKey(), s.state(), s.rowsIn(), s.rowsOut(), s.durationMs(), s.attempt(), s.error()))
+            .toList();
+        var previews = new LinkedHashMap<String, OrchTaskExecutor.Preview>();
+        for (var entry : result.previews().entrySet()) {
+            previews.put(entry.getKey(), new OrchTaskExecutor.Preview(entry.getValue().columns(), entry.getValue().rows()));
+        }
+        return new OrchTaskExecutor.Outcome(states, previews);
     }
 
     @SuppressWarnings("unchecked")
