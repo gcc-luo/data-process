@@ -1,0 +1,98 @@
+package com.example.governance.workflow.engine;
+
+import com.example.governance.workflow.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class EngineSelectorTest {
+    private static final ObjectMapper M = new ObjectMapper();
+    
+    private TaskExecutor lightweight;
+    private TaskExecutor streaming;
+    private EngineSelector selector;
+    
+    @BeforeEach
+    void setUp() {
+        lightweight = new TaskExecutor() {
+            @Override public String engineId() { return "LIGHTWEIGHT"; }
+            @Override public boolean canExecute(OrchDefinition d) { return true; }
+            @Override public ExecutionResult execute(OrchDefinition d, ExecutionContext c) { return null; }
+            @Override public long maxCapacity() { return 50000; }
+            @Override public long recommendedThreshold() { return 25000; }
+        };
+        
+        streaming = new TaskExecutor() {
+            @Override public String engineId() { return "STREAMING"; }
+            @Override public boolean canExecute(OrchDefinition d) { return true; }
+            @Override public ExecutionResult execute(OrchDefinition d, ExecutionContext c) { return null; }
+            @Override public long maxCapacity() { return Long.MAX_VALUE; }
+            @Override public long recommendedThreshold() { return 50000; }
+        };
+        
+        selector = new EngineSelector(List.of(lightweight, streaming), lightweight);
+    }
+    
+    @Test
+    void selectLightweightForControlBranch() throws Exception {
+        // control.branch 仅支持轻量模式
+        String def = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
+            "{\"id\":\"b\",\"component\":\"control.branch\",\"name\":\"分支\",\"enabled\":true,\"config\":{\"rules\":[],\"defaultKey\":\"default\"}}],\"edges\":[]}";
+        
+        var executor = selector.select(OrchDefinition.parse(M.readTree(def)));
+        assertEquals("LIGHTWEIGHT", executor.engineId());
+    }
+    
+    @Test
+    void selectLightweightForControlMerge() throws Exception {
+        // control.merge 仅支持轻量模式
+        String def = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
+            "{\"id\":\"m\",\"component\":\"control.merge\",\"name\":\"汇聚\",\"enabled\":true,\"config\":{\"strategy\":\"UNION\"}}],\"edges\":[]}";
+        
+        var executor = selector.select(OrchDefinition.parse(M.readTree(def)));
+        assertEquals("LIGHTWEIGHT", executor.engineId());
+    }
+    
+    @Test
+    void selectStreamingForSimpleSync() throws Exception {
+        // source -> sink 链路，所有组件支持流式
+        String def = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
+            "{\"id\":\"s\",\"component\":\"source.mysql\",\"name\":\"源\",\"enabled\":true,\"config\":{\"sourceId\":1,\"readMode\":\"SQL\",\"sql\":\"SELECT * FROM t\"}}," +
+            "{\"id\":\"k\",\"component\":\"sink.mysql\",\"name\":\"写\",\"enabled\":true,\"config\":{\"sourceId\":2,\"table\":\"dst\",\"writeMode\":\"APPEND\"}}]," +
+            "\"edges\":[{\"id\":\"e1\",\"from\":\"s\",\"fromPort\":\"out\",\"to\":\"k\",\"toPort\":\"in\",\"kind\":\"DATA\"}]}";
+        
+        var executor = selector.select(OrchDefinition.parse(M.readTree(def)));
+        assertEquals("STREAMING", executor.engineId());
+    }
+    
+    @Test
+    void selectStreamingForTransformChain() throws Exception {
+        // source -> filter -> sink，所有组件支持流式
+        String def = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
+            "{\"id\":\"s\",\"component\":\"source.mysql\",\"name\":\"源\",\"enabled\":true,\"config\":{\"sourceId\":1,\"readMode\":\"SQL\",\"sql\":\"SELECT * FROM t\"}}," +
+            "{\"id\":\"f\",\"component\":\"transform.filter\",\"name\":\"过滤\",\"enabled\":true,\"config\":{\"expression\":\"id > 0\"}}," +
+            "{\"id\":\"k\",\"component\":\"sink.mysql\",\"name\":\"写\",\"enabled\":true,\"config\":{\"sourceId\":2,\"table\":\"dst\",\"writeMode\":\"APPEND\"}}]," +
+            "\"edges\":[" +
+            "{\"id\":\"e1\",\"from\":\"s\",\"fromPort\":\"out\",\"to\":\"f\",\"toPort\":\"in\",\"kind\":\"DATA\"}," +
+            "{\"id\":\"e2\",\"from\":\"f\",\"fromPort\":\"out\",\"to\":\"k\",\"toPort\":\"in\",\"kind\":\"DATA\"}]}";
+        
+        var executor = selector.select(OrchDefinition.parse(M.readTree(def)));
+        assertEquals("STREAMING", executor.engineId());
+    }
+    
+    @Test
+    void selectLightweightForHttpSource() throws Exception {
+        // source.http 仅支持轻量模式
+        String def = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
+            "{\"id\":\"h\",\"component\":\"source.http\",\"name\":\"API\",\"enabled\":true,\"config\":{\"method\":\"GET\",\"url\":\"http://example.com\"}}," +
+            "{\"id\":\"k\",\"component\":\"sink.mysql\",\"name\":\"写\",\"enabled\":true,\"config\":{\"sourceId\":1,\"table\":\"dst\",\"writeMode\":\"APPEND\"}}]," +
+            "\"edges\":[{\"id\":\"e1\",\"from\":\"h\",\"fromPort\":\"out\",\"to\":\"k\",\"toPort\":\"in\",\"kind\":\"DATA\"}]}";
+        
+        var executor = selector.select(OrchDefinition.parse(M.readTree(def)));
+        assertEquals("LIGHTWEIGHT", executor.engineId());
+    }
+}
