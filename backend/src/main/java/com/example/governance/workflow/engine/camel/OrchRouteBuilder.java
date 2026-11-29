@@ -179,7 +179,9 @@ public class OrchRouteBuilder extends RouteBuilder {
     }
     
     /**
-     * Sink 节点：JDBC 写入（在 Camel Processor 中）
+     * Sink 节点：使用 camel-sql 组件批量写入
+     * 
+     * 使用动态列名 + batch=true 实现高效批量写入
      */
     private ProcessorDefinition<?> applySink(ProcessorDefinition<?> route, OrchDefinition.Node sink) throws Exception {
         JsonNode cfg = sink.config();
@@ -193,27 +195,39 @@ public class OrchRouteBuilder extends RouteBuilder {
                     throw new IllegalArgumentException("数据源不存在：" + sourceId);
                 }
                 
+                // 注册 DataSource
+                String dsRef = "dataSource_" + sourceId + "_sink";
+                getContext().getRegistry().bind(dsRef, ds);
+                
                 String table = cfg.path("table").asText();
                 
-                // 使用 Camel process EIP 进行 JDBC 写入
-                yield route.process(exchange -> {
-                    @SuppressWarnings("unchecked")
-                    Map<String, Object> row = exchange.getIn().getBody(Map.class);
-                    if (row != null) {
-                        List<String> columns = new ArrayList<>(row.keySet());
-                        String columnList = String.join(",", columns);
-                        String placeholders = String.join(",", Collections.nCopies(columns.size(), "?"));
-                        String insertSql = "INSERT INTO " + table + " (" + columnList + ") VALUES (" + placeholders + ")";
-                        
-                        try (var conn = ds.getConnection();
-                             var stmt = conn.prepareStatement(insertSql)) {
-                            for (int i = 0; i < columns.size(); i++) {
-                                stmt.setObject(i + 1, row.get(columns.get(i)));
-                            }
-                            stmt.executeUpdate();
+                // 使用 camel-sql 批量写入
+                // 动态构建列名和参数，使用 batch=true 实现批量插入
+                yield route
+                    // 聚合为批次（每 50 行一批）
+                    .aggregate(constant(true), new BatchAggregationStrategy())
+                        .completionSize(50)
+                        .forceCompletionOnStop()
+                    // 动态构建 SQL
+                    .process(exchange -> {
+                        @SuppressWarnings("unchecked")
+                        List<Map<String, Object>> rows = exchange.getIn().getBody(List.class);
+                        if (rows != null && !rows.isEmpty()) {
+                            // 使用第一行的列名
+                            List<String> columns = new ArrayList<>(rows.get(0).keySet());
+                            String columnList = String.join(",", columns);
+                            String paramList = columns.stream()
+                                .map(col -> ":#" + "${body['" + col + "']}")
+                                .reduce((a, b) -> a + "," + b)
+                                .orElse("");
+                            String sql = "INSERT INTO " + table + " (" + columnList + ") VALUES (" + paramList + ")";
+                            exchange.getIn().setHeader("CamelSqlQuery", sql);
+                            exchange.getIn().setBody(rows);
                         }
-                    }
-                });
+                    })
+                    // 使用 camel-sql 批量写入
+                    .to("sql:dummy?dataSource=#" + dsRef + "&batch=true")
+                    .log("批量写入完成：${body.size} 行");
             }
             default -> throw new IllegalArgumentException("不支持的 Sink 组件：" + component);
         };
@@ -293,4 +307,29 @@ public class OrchRouteBuilder extends RouteBuilder {
     }
     
     private record Chain(OrchDefinition.Node source, OrchDefinition.Node sink, List<OrchDefinition.Node> transforms) {}
+    
+    /**
+     * 批次聚合策略：将多行数据聚合为 List
+     */
+    private static class BatchAggregationStrategy implements org.apache.camel.AggregationStrategy {
+        @Override
+        public Exchange aggregate(Exchange oldExchange, Exchange newExchange) {
+            if (oldExchange == null) {
+                List<Map<String, Object>> rows = new ArrayList<>();
+                @SuppressWarnings("unchecked")
+                Map<String, Object> row = newExchange.getIn().getBody(Map.class);
+                if (row != null) rows.add(row);
+                newExchange.getIn().setBody(rows);
+                return newExchange;
+            }
+            
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> rows = oldExchange.getIn().getBody(List.class);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> row = newExchange.getIn().getBody(Map.class);
+            if (row != null) rows.add(row);
+            oldExchange.getIn().setBody(rows);
+            return oldExchange;
+        }
+    }
 }
