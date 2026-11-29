@@ -2,7 +2,6 @@ package com.example.governance.workflow;
 
 import com.example.governance.workflow.engine.*;
 import com.example.governance.workflow.engine.camel.CamelRouteExecutor;
-import com.example.governance.workflow.engine.concurrent.ParallelStreamingExecutor;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.camel.CamelContext;
@@ -47,16 +46,12 @@ public final class CamelTaskRunner implements WorkflowWorker.TaskRunner, AutoClo
         // 如果未提供引擎选择器，创建默认的（包含所有引擎）
         if (engineSelector == null) {
             var lightweight = new LightweightExecutor(sql, guard, maxArtifactRows);
-            var streaming = new StreamingExecutor();
-            var parallel = new ParallelStreamingExecutor();
             var camelRoute = camelContext != null 
                 ? new CamelRouteExecutor(camelContext, provider) 
                 : null;
             
             var executors = new ArrayList<TaskExecutor>();
             executors.add(lightweight);
-            executors.add(streaming);
-            executors.add(parallel);
             if (camelRoute != null) {
                 executors.add(camelRoute);
             }

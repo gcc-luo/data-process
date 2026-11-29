@@ -3,7 +3,6 @@ package com.example.governance.workflow.engine;
 import com.example.governance.workflow.OrchComponents;
 import com.example.governance.workflow.OrchDefinition;
 import com.example.governance.workflow.engine.camel.CamelRouteExecutor;
-import com.example.governance.workflow.engine.concurrent.ParallelStreamingExecutor;
 
 import java.util.List;
 import java.util.Optional;
@@ -14,10 +13,8 @@ import java.util.Optional;
  * <p>选择规则：
  * <ol>
  *   <li>如果定义中包含仅支持 LIGHTWEIGHT 的组件 → 使用轻量引擎</li>
- *   <li>如果所有组件都有 Camel 实现 → 使用 CamelRoute 引擎</li>
- *   <li>如果 source 配置了 splitPk → 使用并发流式引擎</li>
- *   <li>如果所有组件都支持 STREAMING 且有 source + sink → 使用流式引擎</li>
- *   <li>默认使用轻量引擎（更稳定、功能更全）</li>
+ *   <li>如果所有组件都有 Camel 实现 → 使用 CamelRoute 引擎（推荐）</li>
+ *   <li>默认使用轻量引擎（兼容旧场景）</li>
  * </ol>
  */
 public final class EngineSelector {
@@ -41,25 +38,9 @@ public final class EngineSelector {
             return findExecutor(LightweightExecutor.ENGINE_ID).orElse(defaultExecutor);
         }
         
-        // 规则 2: 所有组件都有 Camel 实现 → CamelRouteExecutor
+        // 规则 2: 所有组件都有 Camel 实现 → CamelRouteExecutor（推荐）
         if (analysis.allHaveCamelImplementation()) {
-            return findExecutor(CamelRouteExecutor.ENGINE_ID).orElse(
-                findExecutor(ParallelStreamingExecutor.ENGINE_ID).orElse(
-                    findExecutor(StreamingExecutor.ENGINE_ID).orElse(defaultExecutor)
-                )
-            );
-        }
-        
-        // 规则 3: 配置了分片 → 并发引擎
-        if (analysis.hasSplitConfiguration()) {
-            return findExecutor(ParallelStreamingExecutor.ENGINE_ID).orElse(
-                findExecutor(StreamingExecutor.ENGINE_ID).orElse(defaultExecutor)
-            );
-        }
-        
-        // 规则 4: 所有组件都支持流式，且有 source + sink（数据同步场景）
-        if (analysis.allSupportStreaming() && analysis.hasSourceAndSink()) {
-            return findExecutor(StreamingExecutor.ENGINE_ID).orElse(defaultExecutor);
+            return findExecutor(CamelRouteExecutor.ENGINE_ID).orElse(defaultExecutor);
         }
         
         // 默认使用轻量引擎
@@ -71,11 +52,7 @@ public final class EngineSelector {
      */
     private Analysis analyze(OrchDefinition definition) {
         boolean hasLightweightOnly = false;
-        boolean allSupportStreaming = true;
         boolean allHaveCamel = true;
-        boolean hasSource = false;
-        boolean hasSink = false;
-        boolean hasSplitConfig = false;
         
         for (var node : definition.nodes) {
             var component = OrchComponents.find(node.component());
@@ -96,28 +73,14 @@ public final class EngineSelector {
             if (OrchComponents.lightweightOnly(c)) {
                 hasLightweightOnly = true;
             }
-            if (!OrchComponents.supportsStreaming(c)) {
-                allSupportStreaming = false;
-            }
             
             // 检查是否有 Camel 实现
             if (!hasCamelImplementation(c)) {
                 allHaveCamel = false;
             }
-            
-            // 检查组件类型
-            String category = c.category();
-            if (OrchComponents.CATEGORY_SOURCE.equals(category)) {
-                hasSource = true;
-                // 检查是否配置了 splitPk
-                if (node.config().has("splitPk") && !node.config().path("splitPk").asText().isBlank()) {
-                    hasSplitConfig = true;
-                }
-            }
-            if (OrchComponents.CATEGORY_SINK.equals(category)) hasSink = true;
         }
         
-        return new Analysis(hasLightweightOnly, allSupportStreaming, hasSource, hasSink, hasSplitConfig, allHaveCamel);
+        return new Analysis(hasLightweightOnly, allHaveCamel);
     }
     
     /**
@@ -144,12 +107,6 @@ public final class EngineSelector {
      */
     private record Analysis(
         boolean hasLightweightOnlyComponents,
-        boolean allSupportStreaming,
-        boolean hasSource,
-        boolean hasSink,
-        boolean hasSplitConfiguration,
         boolean allHaveCamelImplementation
-    ) {
-        boolean hasSourceAndSink() { return hasSource && hasSink; }
-    }
+    ) {}
 }

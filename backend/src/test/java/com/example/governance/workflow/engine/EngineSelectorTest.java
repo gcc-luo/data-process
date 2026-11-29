@@ -103,8 +103,8 @@ class EngineSelectorTest {
     }
     
     @Test
-    void selectStreamingForTransformChainWithoutCamel() throws Exception {
-        // source.mysql -> transform.clean -> sink.mysql，transform.clean 没有 Camel 实现，回退到流式引擎
+    void selectLightweightForTransformChainWithoutCamel() throws Exception {
+        // source.mysql -> transform.clean -> sink.mysql，transform.clean 没有 Camel 实现，回退到轻量引擎
         String def = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
             "{\"id\":\"s\",\"component\":\"source.mysql\",\"name\":\"源\",\"enabled\":true,\"config\":{\"sourceId\":1,\"readMode\":\"SQL\",\"sql\":\"SELECT * FROM t\"}}," +
             "{\"id\":\"c\",\"component\":\"transform.clean\",\"name\":\"清洗\",\"enabled\":true,\"config\":{\"operations\":[]}}," +
@@ -114,7 +114,7 @@ class EngineSelectorTest {
             "{\"id\":\"e2\",\"from\":\"c\",\"fromPort\":\"out\",\"to\":\"k\",\"toPort\":\"in\",\"kind\":\"DATA\"}]}";
         
         var executor = selector.select(OrchDefinition.parse(M.readTree(def)));
-        assertEquals("STREAMING", executor.engineId());
+        assertEquals("LIGHTWEIGHT", executor.engineId());
     }
     
     @Test
