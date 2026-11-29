@@ -4,7 +4,6 @@ import com.example.governance.workflow.OrchComponents;
 import com.example.governance.workflow.OrchDefinition;
 import com.fasterxml.jackson.databind.JsonNode;
 
-import org.apache.camel.AggregationStrategy;
 import org.apache.camel.Exchange;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.model.ProcessorDefinition;
@@ -17,9 +16,9 @@ import java.util.*;
  * 
  * <p>转换规则：
  * <ul>
- *   <li>Source 节点 → camel-sql 组件（流式读取）</li>
+ *   <li>Source 节点 → JdbcStreamingReader（流式读取）</li>
  *   <li>Transform 节点 → Camel Processor（过滤、脱敏等）</li>
- *   <li>Sink 节点 → camel-sql 组件（批量写入）</li>
+ *   <li>Sink 节点 → JdbcBatchWriter（批量写入）</li>
  * </ul>
  */
 public class OrchRouteBuilder extends RouteBuilder {
@@ -46,8 +45,8 @@ public class OrchRouteBuilder extends RouteBuilder {
     public void configure() throws Exception {
         // 全局错误处理
         errorHandler(deadLetterChannel("log:dead?level=ERROR")
-            .maximumRedeliveries(3)
-            .redeliveryDelay(1000)
+            .maximumRedeliveries(0)
+            .redeliveryDelay(0)
             .retryAttemptedLogLevel(org.apache.camel.LoggingLevel.WARN));
         
         // 分析 DAG 结构
@@ -62,19 +61,22 @@ public class OrchRouteBuilder extends RouteBuilder {
             .routeId(routeId)
             .log("开始执行编排任务");
         
-        // Source 节点
+        // Source 节点：使用 JdbcStreamingReader 读取数据，生成 List<RowBatch>
         route = applySource(route, chain.source);
+        
+        // 拆分为单个 RowBatch
+        route = route.split(body()).log("处理批次 ${exchangeProperty.CamelSplitIndex}");
         
         // Transform 节点
         for (var transform : chain.transforms) {
             route = applyTransform(route, transform);
         }
         
-        // Sink 节点
+        // Sink 节点：使用 JdbcBatchWriter 写入数据
         route = applySink(route, chain.sink);
         
         // 完成
-        route.log("编排任务执行完成");
+        route.log("批次处理完成");
     }
     
     private ProcessorDefinition<?> applySource(ProcessorDefinition<?> route, OrchDefinition.Node source) throws Exception {
@@ -89,31 +91,22 @@ public class OrchRouteBuilder extends RouteBuilder {
                     throw new IllegalArgumentException("数据源不存在: " + sourceId);
                 }
                 
-                // 注册 DataSource 到 Camel 注册表
-                String dsRef = "dataSource_" + sourceId;
-                getContext().getRegistry().bind(dsRef, ds);
+                final String sql = buildSourceSql(cfg);
+                final int fetchSize = Math.max(100, cfg.path("fetchSize").asInt(5000));
                 
-                String sql = buildSourceSql(cfg);
-                int fetchSize = cfg.path("fetchSize").asInt(5000);
-                
-                yield route
-                    // 使用 camel-sql 组件流式读取
-                    .to("sql:" + sql + "?dataSource=#" + dsRef + "&outputType=StreamList&fetchSize=" + fetchSize)
-                    // 流式拆分，每行一个 Exchange
-                    .split(body()).streaming()
-                    // 聚合为批次（每 2000 行一批）
-                    .aggregate(constant(true), new BatchAggregationStrategy())
-                        .completionSize(2000)
-                        .completionTimeout(5000)
-                    // 转换为 RowBatch
-                    .process(exchange -> {
-                        @SuppressWarnings("unchecked")
-                        List<Map<String, Object>> rows = exchange.getIn().getBody(List.class);
-                        if (rows == null) rows = List.of();
-                        List<String> columns = extractColumns(rows);
-                        exchange.getIn().setBody(new RowBatch(columns, rows, 0, false));
-                    })
-                    .log("读取 ${body.rows.size} 行数据");
+                yield route.process(exchange -> {
+                    try (var reader = new JdbcStreamingReader(ds, sql, List.of(), fetchSize, null)) {
+                        reader.open();
+                        List<String> columns = reader.getColumns();
+                        List<RowBatch> batches = new ArrayList<>();
+                        reader.readBatches(2000, batches::add);
+                        // 如果没有数据，发送一个空批次
+                        if (batches.isEmpty()) {
+                            batches.add(RowBatch.empty(columns, 0));
+                        }
+                        exchange.getIn().setBody(batches);
+                    }
+                }).log("读取完成，共 ${body.size} 个批次");
             }
             default -> throw new IllegalArgumentException("不支持的 Source 组件: " + component);
         };
@@ -126,14 +119,7 @@ public class OrchRouteBuilder extends RouteBuilder {
         return switch (component) {
             case "transform.filter" -> {
                 String expression = cfg.path("expression").asText();
-                yield route.filter(exchange -> {
-                    RowBatch batch = exchange.getIn().getBody(RowBatch.class);
-                    if (batch == null || batch.rows().isEmpty()) return false;
-                    // 简化：只检查第一行是否满足条件
-                    // 实际应该对每行应用过滤
-                    Map<String, Object> firstRow = batch.rows().get(0);
-                    return evaluateFilter(expression, firstRow);
-                }).process(exchange -> {
+                yield route.process(exchange -> {
                     RowBatch batch = exchange.getIn().getBody(RowBatch.class);
                     if (batch != null) {
                         List<Map<String, Object>> filtered = batch.rows().stream()
@@ -173,7 +159,6 @@ public class OrchRouteBuilder extends RouteBuilder {
                         List<Map<String, Object>> calculated = batch.rows().stream()
                             .map(row -> {
                                 Map<String, Object> newRow = new LinkedHashMap<>(row);
-                                // 简化：计算表达式的值
                                 Object value = evaluateCalc(expression, row);
                                 newRow.put(field, value);
                                 return newRow;
@@ -199,25 +184,27 @@ public class OrchRouteBuilder extends RouteBuilder {
                     throw new IllegalArgumentException("数据源不存在: " + sourceId);
                 }
                 
-                String table = cfg.path("table").asText();
+                final String table = cfg.path("table").asText();
+                final String writeMode = cfg.path("writeMode").asText("APPEND");
+                final int batchSize = Math.max(100, cfg.path("batchSize").asInt(2000));
                 
-                // 注册 DataSource
-                String dsRef = "dataSource_" + sourceId + "_sink";
-                getContext().getRegistry().bind(dsRef, ds);
+                // 收集 keyColumns（UPSERT 模式需要）
+                final List<String> keyColumns = new ArrayList<>();
+                JsonNode keys = cfg.path("keyColumns");
+                if (keys.isArray()) {
+                    for (JsonNode k : keys) keyColumns.add(k.asText());
+                }
                 
-                // 转换为 camel-sql 需要的格式
-                yield route
-                    .process(exchange -> {
-                        RowBatch batch = exchange.getIn().getBody(RowBatch.class);
-                        if (batch != null && !batch.rows().isEmpty()) {
-                            // 转换为 List<Map> 格式
-                            exchange.getIn().setBody(batch.rows());
-                            // 设置列名到 header
-                            exchange.getIn().setHeader("columns", batch.columns());
-                        }
-                    })
-                    .to("sql:INSERT INTO " + table + " (:#${headers.columns}) VALUES (:#${body})?dataSource=#" + dsRef + "&batch=true")
-                    .log("写入完成");
+                yield route.process(exchange -> {
+                    RowBatch batch = exchange.getIn().getBody(RowBatch.class);
+                    if (batch == null || batch.rows().isEmpty()) return;
+                    
+                    try (var writer = new JdbcBatchWriter(ds, table, writeMode, keyColumns, batchSize, null)) {
+                        writer.open(batch.columns());
+                        writer.writeBatch(batch);
+                        writer.commit();
+                    }
+                }).log("写入完成");
             }
             default -> throw new IllegalArgumentException("不支持的 Sink 组件: " + component);
         };
@@ -231,14 +218,7 @@ public class OrchRouteBuilder extends RouteBuilder {
         return cfg.path("sql").asText();
     }
     
-    private List<String> extractColumns(List<Map<String, Object>> rows) {
-        if (rows.isEmpty()) return List.of();
-        return new ArrayList<>(rows.get(0).keySet());
-    }
-    
     private boolean evaluateFilter(String expression, Map<String, Object> row) {
-        // 简化实现：解析简单的比较表达式
-        // 例如："amount >= 1000" 或 "status = 'PAID'"
         try {
             if (expression.contains(">=")) {
                 String[] parts = expression.split(">=");
@@ -246,6 +226,28 @@ public class OrchRouteBuilder extends RouteBuilder {
                 double threshold = Double.parseDouble(parts[1].trim());
                 Object value = row.get(field.toLowerCase());
                 if (value instanceof Number n) return n.doubleValue() >= threshold;
+                if (value instanceof java.math.BigDecimal bd) return bd.doubleValue() >= threshold;
+            } else if (expression.contains("<=")) {
+                String[] parts = expression.split("<=");
+                String field = parts[0].trim();
+                double threshold = Double.parseDouble(parts[1].trim());
+                Object value = row.get(field.toLowerCase());
+                if (value instanceof Number n) return n.doubleValue() <= threshold;
+                if (value instanceof java.math.BigDecimal bd) return bd.doubleValue() <= threshold;
+            } else if (expression.contains(">")) {
+                String[] parts = expression.split(">");
+                String field = parts[0].trim();
+                double threshold = Double.parseDouble(parts[1].trim());
+                Object value = row.get(field.toLowerCase());
+                if (value instanceof Number n) return n.doubleValue() > threshold;
+                if (value instanceof java.math.BigDecimal bd) return bd.doubleValue() > threshold;
+            } else if (expression.contains("<")) {
+                String[] parts = expression.split("<");
+                String field = parts[0].trim();
+                double threshold = Double.parseDouble(parts[1].trim());
+                Object value = row.get(field.toLowerCase());
+                if (value instanceof Number n) return n.doubleValue() < threshold;
+                if (value instanceof java.math.BigDecimal bd) return bd.doubleValue() < threshold;
             } else if (expression.contains("=")) {
                 String[] parts = expression.split("=");
                 String field = parts[0].trim();
@@ -260,8 +262,6 @@ public class OrchRouteBuilder extends RouteBuilder {
     }
     
     private Object evaluateCalc(String expression, Map<String, Object> row) {
-        // 简化实现：支持简单的算术表达式
-        // 例如："amount * 0.1" 或 "price * qty"
         try {
             if (expression.contains("*")) {
                 String[] parts = expression.split("\\*");
@@ -305,27 +305,4 @@ public class OrchRouteBuilder extends RouteBuilder {
     }
     
     private record Chain(OrchDefinition.Node source, OrchDefinition.Node sink, List<OrchDefinition.Node> transforms) {}
-    
-    /**
-     * 批次聚合策略：将多行数据聚合为 List
-     */
-    private static class BatchAggregationStrategy implements AggregationStrategy {
-        @Override
-        public Exchange aggregate(Exchange oldExchange, Exchange newExchange) {
-            if (oldExchange == null) {
-                List<Map<String, Object>> rows = new ArrayList<>();
-                Map<String, Object> row = newExchange.getIn().getBody(Map.class);
-                if (row != null) rows.add(row);
-                newExchange.getIn().setBody(rows);
-                return newExchange;
-            }
-            
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> rows = oldExchange.getIn().getBody(List.class);
-            Map<String, Object> row = newExchange.getIn().getBody(Map.class);
-            if (row != null) rows.add(row);
-            oldExchange.getIn().setBody(rows);
-            return oldExchange;
-        }
-    }
 }
