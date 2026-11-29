@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.apache.camel.Exchange;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.model.ProcessorDefinition;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.sql.DataSource;
 import java.util.*;
@@ -22,6 +24,7 @@ import java.util.*;
  * </ul>
  */
 public class OrchRouteBuilder extends RouteBuilder {
+    private static final Logger log = LoggerFactory.getLogger(OrchRouteBuilder.class);
     
     private final OrchDefinition definition;
     private final Map<Long, DataSource> dataSources;
@@ -97,9 +100,12 @@ public class OrchRouteBuilder extends RouteBuilder {
                 // 使用 camel-sql 组件流式读取
                 // outputType=StreamList: 返回 Stream<List<Map>>，支持大数据流式处理
                 yield route
+                    .log("Source: 执行 SQL: " + sql)
                     .to("sql:" + sql + "?dataSource=#" + dsRef + "&outputType=StreamList")
+                    .log("Source: 读取完成，结果类型：${body.getClass().getName}")
                     // 流式拆分：每行一个 Exchange，内存恒定
                     .split(body()).streaming()
+                    .log("Source: 处理行：${body}")
                     // 并发处理：使用 4 个线程并行处理
                     .threads(4);
             }
@@ -204,15 +210,17 @@ public class OrchRouteBuilder extends RouteBuilder {
                 // 使用 camel-sql 批量写入
                 // 动态构建列名和参数，使用 batch=true 实现批量插入
                 yield route
-                    // 聚合为批次（每 50 行一批）
+                    // 聚合为批次（每 10 行一批，适应小数据量）
                     .aggregate(constant(true), new BatchAggregationStrategy())
-                        .completionSize(50)
+                        .completionSize(10)
+                        .completionTimeout(2000)
                         .forceCompletionOnStop()
                     // 动态构建 SQL
                     .process(exchange -> {
                         @SuppressWarnings("unchecked")
                         List<Map<String, Object>> rows = exchange.getIn().getBody(List.class);
                         if (rows != null && !rows.isEmpty()) {
+                            log.info("Sink: 准备写入 {} 行到表 {}", rows.size(), table);
                             // 使用第一行的列名
                             List<String> columns = new ArrayList<>(rows.get(0).keySet());
                             String columnList = String.join(",", columns);
@@ -223,11 +231,13 @@ public class OrchRouteBuilder extends RouteBuilder {
                             String sql = "INSERT INTO " + table + " (" + columnList + ") VALUES (" + paramList + ")";
                             exchange.getIn().setHeader("CamelSqlQuery", sql);
                             exchange.getIn().setBody(rows);
+                        } else {
+                            log.info("Sink: 没有数据需要写入");
                         }
                     })
                     // 使用 camel-sql 批量写入
                     .to("sql:dummy?dataSource=#" + dsRef + "&batch=true")
-                    .log("批量写入完成：${body.size} 行");
+                    .log("Sink: 批量写入完成：${body.size} 行");
             }
             default -> throw new IllegalArgumentException("不支持的 Sink 组件：" + component);
         };

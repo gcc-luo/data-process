@@ -77,9 +77,19 @@ public final class CamelRouteExecutor implements TaskExecutor {
         camelContext.addRoutes(routeBuilder);
         
         try {
+            // 记录开始日志
+            if (context.sinks() != null) {
+                context.sinks().log().log("INFO", "开始执行 Camel Route: " + routeId);
+            }
+            
             // 执行路由
             try (ProducerTemplate template = camelContext.createProducerTemplate()) {
                 template.sendBody("direct:" + routeId, null);
+            }
+            
+            // 记录完成日志
+            if (context.sinks() != null) {
+                context.sinks().log().log("INFO", "Camel Route 执行完成：" + routeId);
             }
             
             // 构建成功状态
