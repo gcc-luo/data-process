@@ -18,7 +18,11 @@ import { menuIconPath } from './menu-icons.js'
 const status = ref('正在检查')
 const user = ref(null)
 const grantedPermissions = ref([])
-const canPermission = permission => grantedPermissions.value.includes(permission)
+const canPermission = permission => {
+  const result = grantedPermissions.value.includes(permission)
+  console.log('[DEBUG] canPermission:', permission, '=', result, '(total permissions:', grantedPermissions.value.length, ')')
+  return result
+}
 provide('canPermission', canPermission)
 const sessionLoading = ref(true)
 const username = ref('')
@@ -42,9 +46,15 @@ async function loadSession() {
     user.value = session.username
     profileInfo.value = session
     grantedPermissions.value = Array.isArray(session.permissions) ? session.permissions : []
+    console.log('[DEBUG] Session loaded:', {
+      username: session.username,
+      permissionsCount: grantedPermissions.value.length,
+      hasWorkflowTaskRead: grantedPermissions.value.includes('workflow.task.read')
+    })
     forcePassword.value = Boolean(session.mustChangePassword)
     if (forcePassword.value) { profileMode.value = 'password'; profileDialog.value = true }
   } else {
+    console.log('[DEBUG] Session load failed, status:', response.status)
     user.value = null
     grantedPermissions.value = []
   }

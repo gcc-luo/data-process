@@ -6,6 +6,24 @@
   <dependencies>
     <dependency><groupId>org.apache.poi</groupId><artifactId>poi-ooxml</artifactId><version>5.4.1</version></dependency>
     <dependency><groupId>org.apache.camel</groupId><artifactId>camel-core</artifactId><version>4.18.5</version></dependency>
+    <!-- Apache Camel Spring Boot Starter -->
+    <dependency>
+        <groupId>org.apache.camel.springboot</groupId>
+        <artifactId>camel-spring-boot-starter</artifactId>
+        <version>4.18.5</version>
+    </dependency>
+    <!-- Apache Camel SQL 组件 -->
+    <dependency>
+        <groupId>org.apache.camel</groupId>
+        <artifactId>camel-sql</artifactId>
+        <version>4.18.5</version>
+    </dependency>
+    <!-- Apache Camel Jackson 组件（JSON 处理） -->
+    <dependency>
+        <groupId>org.apache.camel</groupId>
+        <artifactId>camel-jackson</artifactId>
+        <version>4.18.5</version>
+    </dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>
     <dependency><groupId>org.springframework.security</groupId><artifactId>spring-security-test</artifactId><scope>test</scope></dependency>
