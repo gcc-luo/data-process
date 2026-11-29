@@ -40,7 +40,8 @@ class OrchTestRunApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.nodeStates[0].nodeKey").value("n_sql"))
                 .andExpect(jsonPath("$.nodeStates[0].state").value("SUCCEEDED"))
-                .andExpect(jsonPath("$.logs").isArray());
+                .andExpect(jsonPath("$.logs").isArray())
+                .andExpect(jsonPath("$.logs[0].nodeKey").value("n_sql"));
     }
 
     @Test void dryRunRejectsInvalidDefinition() throws Exception {
@@ -49,5 +50,16 @@ class OrchTestRunApiTest {
                 .content("{\"definition\":{\"schemaVersion\":1,\"nodes\":[],\"edges\":[]}}"))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.validation.valid").value(false));
+    }
+    @Test void validationReportsTheEngineForTheSubmittedDefinition() throws Exception {
+        var session = login();
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM data_sources WHERE id=2", Integer.class) == 0)
+            jdbc.update("INSERT INTO data_sources(id,name,source_type,version_profile,host,port,database_name,username,password_cipher) VALUES (2,'dst','MYSQL','MYSQL:8.x','localhost',3306,'db','u','cipher')");
+        String camel = OrchFixtures.sync(1, 2, "SELECT id FROM src", "dst", java.util.List.of("id"), "APPEND", java.util.List.of());
+        String fallback = OrchFixtures.sync(1, 1, "SELECT id FROM src", "dst", java.util.List.of("id"), "APPEND", java.util.List.of());
+        mvc.perform(post("/api/orch/validate").session(session).with(csrf()).contentType("application/json").content("{\"definition\":" + camel + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.valid").value(true)).andExpect(jsonPath("$.executionEngine").value("CAMEL_ROUTE"));
+        mvc.perform(post("/api/orch/validate").session(session).with(csrf()).contentType("application/json").content("{\"definition\":" + fallback + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.valid").value(true)).andExpect(jsonPath("$.executionEngine").value("LIGHTWEIGHT"));
     }
 }

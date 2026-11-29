@@ -7,6 +7,7 @@ const props = defineProps({ components: Array, disabled: Boolean })
 const emit = defineEmits(['add'])
 const search = ref('')
 const collapsed = ref({})
+const panelCollapsed = ref(false)
 
 const groups = computed(() => {
   const keyword = search.value.trim().toLowerCase()
@@ -29,15 +30,16 @@ function onClick(c) {
 </script>
 
 <template>
-  <aside class="palette">
+  <aside class="palette" :class="{ 'is-collapsed': panelCollapsed }">
     <div class="palette-head">
-      <svg viewBox="0 0 24 24" class="palette-logo"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3ZM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></svg>
-      <strong>组件库</strong>
+      <svg v-if="!panelCollapsed" viewBox="0 0 24 24" class="palette-logo"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3ZM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></svg>
+      <strong v-if="!panelCollapsed">组件库</strong>
+      <button type="button" class="palette-toggle" :aria-label="panelCollapsed ? '展开组件库' : '收起组件库'" :title="panelCollapsed ? '展开组件库' : '收起组件库'" :aria-expanded="!panelCollapsed" @click="panelCollapsed = !panelCollapsed">{{ panelCollapsed ? '›' : '‹' }}</button>
     </div>
-    <el-input v-model="search" clearable placeholder="搜索组件" size="small" class="palette-search">
+    <el-input v-if="!panelCollapsed" v-model="search" clearable placeholder="搜索组件" size="small" class="palette-search">
       <template #prefix><svg viewBox="0 0 24 24" class="search-icon"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM20 20l-4-4" /></svg></template>
     </el-input>
-    <div class="palette-groups">
+    <div v-if="!panelCollapsed" class="palette-groups">
       <div v-for="g in groups" :key="g.cat" class="palette-group">
         <button type="button" class="group-head" @click="toggle(g.cat)">
           <span class="group-title">{{ g.label }}<span class="group-count">{{ g.items.length }}</span></span>
@@ -57,14 +59,17 @@ function onClick(c) {
       </div>
       <p v-if="!groups.length" class="palette-empty">没有匹配的组件</p>
     </div>
-    <p class="palette-tip">拖拽或点击加入画布</p>
+    <p v-if="!panelCollapsed" class="palette-tip">拖拽或点击加入画布</p>
   </aside>
 </template>
 
 <style scoped>
 .palette{flex:0 0 212px;display:flex;flex-direction:column;min-height:0;overflow:hidden;background:#fff;border:1px solid var(--el-border-color-lighter);border-radius:8px;padding:10px}
+.palette.is-collapsed{flex-basis:44px;padding:10px 6px}
 .palette-head{display:flex;align-items:center;gap:7px;margin-bottom:8px}
 .palette-head strong{font-size:13px;color:#24344d}
+.palette-toggle{margin-left:auto;width:26px;height:26px;display:grid;place-items:center;border:0;background:transparent;border-radius:5px;color:#8192a5;font-size:20px;line-height:1;cursor:pointer}
+.palette-toggle:hover{background:#ecf5ff;color:#2f7fd1}.palette-toggle:focus-visible{outline:2px solid #2f7fd1;outline-offset:2px}
 .palette-logo{width:18px;height:18px;fill:none;stroke:#2f7fd1;stroke-width:1.5}
 .palette-search{margin-bottom:8px}
 .search-icon{width:14px;height:14px;fill:none;stroke:#9aa4b2;stroke-width:1.6}
@@ -93,5 +98,5 @@ function onClick(c) {
 .soon{flex:none;font-size:10px;color:#b08a3e;background:#fdf3e0;border-radius:3px;padding:0 4px;line-height:15px}
 .palette-empty{color:#9aa4b2;font-size:12px;text-align:center;padding:16px 0}
 .palette-tip{flex:none;margin-top:8px;color:#9aa4b2;font-size:11px}
-@media(max-width:900px){.palette{flex:none;width:100%;max-height:260px}}
+@media(max-width:900px){.palette{flex:none;width:100%;max-height:260px}.palette.is-collapsed{width:100%;height:44px;flex-basis:auto}.palette.is-collapsed .palette-head{margin:0}}
 </style>

@@ -625,7 +625,7 @@ public final class OrchTaskExecutor {
         for (int i = 0; i < cols.size(); i++) statement.setObject(i + 1, row.get(cols.get(i)));
     }
 
-    static Object convertType(Object value, String targetType) {
+    public static Object convertType(Object value, String targetType) {
         if (value == null) return null;
         return switch (targetType) {
             case "STRING" -> value instanceof String s ? s : String.valueOf(value);
@@ -649,7 +649,7 @@ public final class OrchTaskExecutor {
         };
     }
 
-    static Object convert(Object value) {
+    public static Object convert(Object value) {
         if (value == null) return null;
         if (value instanceof BigDecimal || value instanceof String || value instanceof Boolean) return value;
         if (value instanceof Number n) return new BigDecimal(n.toString());

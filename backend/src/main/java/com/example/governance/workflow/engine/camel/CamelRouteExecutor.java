@@ -9,17 +9,7 @@ import org.apache.camel.ProducerTemplate;
 import javax.sql.DataSource;
 import java.util.*;
 
-/**
- * 基于 Camel Route 的执行器
- * 
- * <p>特点：
- * <ul>
- *   <li>使用 Camel 生态组件（camel-sql、camel-kafka 等）</li>
- *   <li>自动流式处理和背压控制</li>
- *   <li>内置错误处理和重试机制</li>
- *   <li>可扩展支持更多组件</li>
- * </ul>
- */
+/** Executes supported linear and constrained branch/merge graphs through Camel routes. */
 public final class CamelRouteExecutor implements TaskExecutor {
     
     public static final String ENGINE_ID = "CAMEL_ROUTE";
@@ -39,23 +29,41 @@ public final class CamelRouteExecutor implements TaskExecutor {
     
     @Override
     public boolean canExecute(OrchDefinition definition) {
-        // 检查所有组件是否有对应的 Camel 实现
+        // 未实现的配置必须走兼容路径，不能悄然忽略。
+        Set<Long> sourceIds = new HashSet<>();
+        Set<Long> sinkIds = new HashSet<>();
         for (var node : definition.nodes) {
+            // 流式读取中途失败的节点重试尚不能安全重放，继续使用兼容路径。
+            if (!node.enabled() || node.retry().enabled()) return false;
+            var cfg = node.config();
+            long configuredId = cfg.path("sourceId").asLong();
+            if (configuredId > 0 && node.component().startsWith("source.")) sourceIds.add(configuredId);
+            if (configuredId > 0 && node.component().startsWith("sink.")) sinkIds.add(configuredId);
+            if (node.component().startsWith("sink.") && !Set.of("APPEND", "UPSERT").contains(cfg.path("writeMode").asText("APPEND"))) return false;
+            // 检查组件类型是否已实现。
             var component = OrchComponents.find(node.component());
             if (component.isEmpty() || !hasCamelImplementation(component.get())) {
                 return false;
             }
         }
-        return true;
+        // 同一连接流式读取期间写入的驱动行为尚未验证，暂走兼容路径。
+        if (!Collections.disjoint(sourceIds, sinkIds)) return false;
+        return new OrchRouteBuilder(definition, Map.of(), Map.of(), false, 0).supportsChain();
     }
     
     @Override
     public ExecutionResult execute(OrchDefinition definition, ExecutionContext context) throws Exception {
+        if (context.cancel() != null && context.cancel().isCancelled()) throw new InterruptedException("手动停止");
         long startTime = System.currentTimeMillis();
         var states = new ArrayList<ExecutionResult.NodeState>();
         
+        OrchDefinition.Node retrySource = definition.nodes.stream()
+            .filter(n -> n.component().startsWith("source.") && n.retry().enabled()).findFirst().orElse(null);
+        SourceRetryTracker sourceRetry = retrySource == null ? null : new SourceRetryTracker(retrySource, context);
+        if (sourceRetry != null) sourceRetry.start();
         // 准备 DataSources
         Map<Long, DataSource> dataSources = new HashMap<>();
+        DataSource targetDataSource = null;
         for (var node : definition.nodes) {
             var comp = OrchComponents.find(node.component());
             if (comp.isPresent()) {
@@ -63,20 +71,70 @@ public final class CamelRouteExecutor implements TaskExecutor {
                 if ("SOURCE".equals(category) || "SINK".equals(category)) {
                     long sourceId = node.config().path("sourceId").asLong();
                     if (!dataSources.containsKey(sourceId)) {
-                        dataSources.put(sourceId, dataSourceProvider.get(sourceId));
+                        if (sourceRetry != null && node.id().equals(retrySource.id())) {
+                            while (true) {
+                                try { dataSources.put(sourceId, dataSourceProvider.get(sourceId)); break; }
+                                catch (Exception ex) {
+                                    if (sourceRetry.remaining() == 0 || (context.cancel() != null && context.cancel().isCancelled())) {
+                                        sourceRetry.fail(ex); throw ex;
+                                    }
+                                    sourceRetry.fail(ex);
+                                    sourceRetry.waitBeforeNext();
+                                    sourceRetry.advance();
+                                }
+                            }
+                        } else dataSources.put(sourceId, dataSourceProvider.get(sourceId));
+                    }
+                    if ("SINK".equals(category)) {
+                        targetDataSource = dataSources.get(sourceId);
+                        if ("UPSERT".equals(node.config().path("writeMode").asText("APPEND"))) {
+                            targetDataSource = new CancellableDataSource(targetDataSource, context.cancel(), node.timeoutSeconds(), 0);
+                            dataSources.put(sourceId, targetDataSource);
+                        }
                     }
                 }
             }
         }
         
         // 创建 RouteBuilder
-        OrchRouteBuilder routeBuilder = new OrchRouteBuilder(definition, dataSources, context.variables(), context.dryRun(), context.previewLimit());
+        Map<String, Object> values = new LinkedHashMap<>();
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (var variable : definition.variables) {
+            Object value = context.variables().get(variable.name());
+            if ("WATERMARK".equals(variable.valueSource())) {
+                value = null;
+                for (var node : definition.nodes) if (node.config().path("watermarkVariable").asText("").equals(variable.name())) {
+                    value = context.watermarks() == null ? null : context.watermarks().find(context.taskId(), node.id()).map(WatermarkStore.Watermark::value).orElse(null);
+                    break;
+                }
+            }
+            if (value == null && variable.defaultValue() != null && !variable.defaultValue().isNull()) value = mapper.convertValue(variable.defaultValue(), Object.class);
+            if (value == null && "WATERMARK".equals(variable.valueSource())) value = "1970-01-01T00:00:00";
+            if (value == null && variable.required()) throw new IllegalArgumentException("缺少必填变量: " + variable.name());
+            values.put(variable.name(), value);
+        }
+        values.put(OrchDefinition.BUILTIN_BUSINESS_DATE, context.businessDate().toString());
+        String tie = null;
+        for (var node : definition.nodes) if (node.config().path("incremental").asBoolean(false)) {
+            tie = context.watermarks() == null ? null : context.watermarks().find(context.taskId(), node.id()).map(WatermarkStore.Watermark::tieBreaker).orElse(null);
+            break;
+        }
+        values.put("last_tie_breaker", tie);
+        OrchRouteBuilder routeBuilder = new OrchRouteBuilder(definition, dataSources, values, context.dryRun(), context.previewLimit(), context.cancel(), context.maxArtifactRows());
+        routeBuilder.setSourceRetry(sourceRetry);
         String routeId = routeBuilder.getRouteId();
         
-        // 添加路由到 CamelContext
-        camelContext.addRoutes(routeBuilder);
-        
+        boolean nodeStatesStarted = false;
+        boolean routeAdded = false;
         try {
+            camelContext.addRoutes(routeBuilder);
+            routeAdded = true;
+            // 流式节点并发存续，统一以路由启动时间作为节点开始时间。
+            if (context.nodeSink() != null) {
+                for (var node : definition.nodes) if (sourceRetry == null || !node.id().equals(retrySource.id())) context.nodeSink().start(node.id(), 1);
+                nodeStatesStarted = true;
+            }
+            if (context.cancel() != null && context.cancel().isCancelled()) throw new InterruptedException("手动停止");
             // 记录开始日志
             if (context.sinks() != null) {
                 context.sinks().log().log("INFO", "开始执行 Camel Route: " + routeId);
@@ -84,16 +142,42 @@ public final class CamelRouteExecutor implements TaskExecutor {
             
             // 执行路由
             try (ProducerTemplate template = camelContext.createProducerTemplate()) {
-                template.sendBody("direct:" + routeId, null);
+                if (context.dryRun()) {
+                    template.sendBody("direct:" + routeId, null);
+                } else {
+                    var transaction = new org.springframework.transaction.support.TransactionTemplate(
+                        new org.springframework.jdbc.datasource.DataSourceTransactionManager(targetDataSource));
+                    transaction.executeWithoutResult(status -> {
+                        routeBuilder.verifyTarget();
+                        template.sendBody("direct:" + routeId, null);
+                        if (routeBuilder.failure() != null) throw new IllegalStateException("Camel 路由执行失败", routeBuilder.failure());
+                        try { routeBuilder.flushTarget(); }
+                        catch (InterruptedException ex) { Thread.currentThread().interrupt(); throw new java.util.concurrent.CancellationException("手动停止"); }
+                        if (context.cancel() != null && context.cancel().isCancelled()) throw new java.util.concurrent.CancellationException("手动停止");
+                    });
+                }
             }
             
-            // 等待聚合批次完成后，再报告节点处理量。
+            if (context.cancel() != null && context.cancel().isCancelled()) throw new InterruptedException("手动停止");
+            if (!context.dryRun() && context.runId() != null && context.watermarks() != null) {
+                for (var entry : routeBuilder.watermarkMax().entrySet()) {
+                    context.watermarks().commit(context.taskId(), entry.getKey(), entry.getValue()[0], entry.getValue()[1], context.runId());
+                    if (context.sinks() != null) context.sinks().log().log("INFO", "节点 " + entry.getKey() + " 水位推进至 " + entry.getValue()[0]);
+                }
+            }
+
+            // 路由已同步处理完全部行，再报告节点处理量。
             camelContext.getRouteController().stopRoute(routeId);
+            if (context.cancel() != null && context.cancel().isCancelled()) throw new InterruptedException("手动停止");
+            if (routeBuilder.failure() != null) throw routeBuilder.failure();
             for (var node : definition.nodes) {
                 long count = routeBuilder.rows(node.id());
                 String suffix = context.dryRun() && node.component().startsWith("sink.") ? "；试运行，跳过目标写入" : "";
-                if (context.sinks() != null) context.sinks().logFor(node.id()).log("INFO",
-                    "节点 " + node.id() + " (" + node.name() + ") 处理 " + count + " 行" + suffix);
+                if (context.sinks() != null) {
+                    context.sinks().logFor(node.id()).log("INFO", "节点 " + node.id() + " (" + node.name() + ") 处理 " + count + " 行" + suffix);
+                    long[] stats = routeBuilder.cleanStats(node.id());
+                    if (stats != null) context.sinks().logFor(node.id()).log("INFO", "节点 " + node.id() + " 清洗统计: trim=" + stats[0] + " 去空行=" + stats[1] + " 去重=" + stats[2] + " 正则替换=" + stats[3]);
+                }
             }
 
             // 记录完成日志
@@ -104,12 +188,28 @@ public final class CamelRouteExecutor implements TaskExecutor {
             // 构建成功状态
             long duration = System.currentTimeMillis() - startTime;
             for (var node : definition.nodes) {
-                states.add(new ExecutionResult.NodeState(
-                    node.id(), "SUCCEEDED", 0, 0, duration / definition.nodes.size(), 1, null
-                ));
+                long rowsIn = routeBuilder.rows(node.id());
+                long rowsOut = node.component().startsWith("sink.")
+                    ? (context.dryRun() ? 0 : rowsIn) : routeBuilder.outputRows(node.id());
+                int attempt = sourceRetry != null && node.id().equals(retrySource.id()) ? sourceRetry.attempt() : 1;
+                states.add(new ExecutionResult.NodeState(node.id(), "SUCCEEDED", rowsIn, rowsOut, duration, attempt, null));
+                if (context.nodeSink() != null) context.nodeSink().success(node.id(), attempt, rowsIn, rowsOut, duration);
             }
-            
+            if (!context.dryRun() && context.sinks() != null) {
+                try { context.sinks().stats().accept(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(states)); }
+                catch (Exception ex) {
+                    try { context.sinks().log().log("WARN", "节点统计写入失败: " + ex.getMessage()); } catch (Exception ignored) { }
+                }
+            }
+
         } catch (Exception e) {
+            // 路由失败时，所有正在运行的节点不能保留 RUNNING。
+            if (nodeStatesStarted && context.nodeSink() != null) {
+                for (var node : definition.nodes) {
+                    int attempt = sourceRetry != null && node.id().equals(retrySource.id()) ? sourceRetry.attempt() : 1;
+                    context.nodeSink().failure(node.id(), attempt, e.getMessage(), System.currentTimeMillis() - startTime);
+                }
+            }
             // 构建失败状态
             for (var node : definition.nodes) {
                 states.add(new ExecutionResult.NodeState(
@@ -120,9 +220,14 @@ public final class CamelRouteExecutor implements TaskExecutor {
         } finally {
             // 清理路由
             try {
-                camelContext.getRouteController().stopRoute(routeId);
-                camelContext.removeRoute(routeId);
-            } catch (Exception ignored) {}
+                if (routeAdded) {
+                    camelContext.getRouteController().stopRoute(routeId);
+                    camelContext.removeRoute(routeId);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                routeBuilder.unbindDataSources();
+            }
         }
         
         return new ExecutionResult(states, routeBuilder.previews());
@@ -149,7 +254,7 @@ public final class CamelRouteExecutor implements TaskExecutor {
             // JDBC Sink
             case "sink.mysql", "sink.postgresql", "sink.oracle" -> true;
             // Transform
-            case "transform.filter", "transform.mask", "transform.calc", "transform.field-map" -> true;
+            case "transform.filter", "transform.mask", "transform.calc", "transform.field-map", "transform.clean", "control.branch", "control.merge" -> true;
             // 未来可以添加更多
             // case "source.kafka" -> true;
             // case "sink.kafka" -> true;

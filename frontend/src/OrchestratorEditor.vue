@@ -12,6 +12,7 @@ import OrchNode from './OrchNode.vue'
 import OrchInspector from './OrchInspector.vue'
 import OrchConsole from './OrchConsole.vue'
 import * as api from './orch-api.js'
+import { describeExecutionEngine, routeConnections, toggleWorkbenchDock, visibleNodeShift } from './orch-workbench.js'
 import { startOrchGuide, guideDismissed } from './orch-guide.js'
 import { indexComponents, newNode, normalizeNode, canConnect, edgeKind, newEdgeId, autoLayout, toVueNodes, toVueEdges, createHistory, clientValidate, configSummary } from './orch-graph.js'
 
@@ -28,6 +29,16 @@ const dirty = ref(false), saving = ref(false), validating = ref(false), publishi
 const selectedId = ref(null), selectedEdgeId = ref(null)
 const issues = ref([])
 const showIssues = ref(false)
+const dockTab = ref('validation')
+const dockExpanded = ref(false)
+function openDock(tab) { dockTab.value = tab; dockExpanded.value = true }
+function toggleDock(tab) {
+  const next = toggleWorkbenchDock({ tab: dockTab.value, expanded: dockExpanded.value }, tab)
+  dockTab.value = next.tab; dockExpanded.value = next.expanded
+}
+const validationResult = ref(null)
+const engineInfo = computed(() => describeExecutionEngine(validationResult.value ? (validationResult.value.executionEngine || 'UNKNOWN') : null))
+const routeEdges = computed(() => routeConnections(definition))
 const history = createHistory(30)
 const gridOn = ref(true), minimapOn = ref(false), canvasFullscreen = ref(false)
 const consoleOpen = ref(false)
@@ -89,7 +100,7 @@ const consoleDot = computed(() => {
   return 'idle'
 })
 
-const { onConnect, onNodeClick, onEdgeClick, onPaneClick, onNodesChange, onEdgesChange, onViewportChange, screenToFlowCoordinate, fitView, zoomIn, zoomOut } = useVueFlow(FLOW_ID)
+const { onConnect, onNodeClick, onEdgeClick, onPaneClick, onNodesChange, onEdgesChange, onViewportChange, screenToFlowCoordinate, fitView, zoomIn, zoomOut, getViewport, setViewport } = useVueFlow(FLOW_ID)
 
 function snapshot() { return JSON.parse(JSON.stringify({ nodes: definition.nodes, edges: definition.edges, variables: definition.variables })) }
 function restore(snap) { definition.nodes = snap.nodes; definition.edges = snap.edges; definition.variables = snap.variables }
@@ -115,6 +126,8 @@ async function load() {
     definition.nodes = (def.nodes || []).map(normalizeNode)
     definition.edges = def.edges || []
     definition.layout = def.layout || { zoom: 1, viewport: { x: 0, y: 0 } }
+    selectedId.value = null
+    validationResult.value = null
     dirty.value = false
     // 默认 100% 展示：仅在有节点时适应画布，且放大不超过 100%
     if (definition.nodes.length) setTimeout(() => fitView({ padding: 0.2, maxZoom: 1, duration: 200 }), 80)
@@ -147,7 +160,19 @@ onNodesChange(changes => {
 onEdgesChange(changes => {
   for (const c of changes) if (c.type === 'remove') { pushHistory(); definition.edges = definition.edges.filter(e => e.id !== c.id); markDirty() }
 })
-onNodeClick(({ node }) => { selectedId.value = node.id; selectedEdgeId.value = null })
+onNodeClick(({ node }) => {
+  selectedId.value = node.id; selectedEdgeId.value = null
+  nextTick(() => requestAnimationFrame(() => ensureSelectedVisible(node.id)))
+})
+function ensureSelectedVisible(id) {
+  if (selectedId.value !== id || !canvasEl.value) return
+  const el = [...canvasEl.value.querySelectorAll('.vue-flow__node[data-id]')].find(item => item.getAttribute('data-id') === id)
+  if (!el) return
+  const shift = visibleNodeShift(canvasEl.value.getBoundingClientRect(), el.getBoundingClientRect())
+  if (!shift.x && !shift.y) return
+  const viewport = getViewport()
+  setViewport({ ...viewport, x: viewport.x + shift.x, y: viewport.y + shift.y }, { duration: 150 })
+}
 onEdgeClick(({ edge }) => { selectedEdgeId.value = edge.id; selectedId.value = null })
 onPaneClick(() => { selectedId.value = null; selectedEdgeId.value = null })
 onViewportChange(({ zoom }) => { zoomPercent.value = Math.round(zoom * 100) })
@@ -219,9 +244,13 @@ async function save() {
 async function validate() {
   validating.value = true
   try {
-    const res = await api.validateTask(props.taskId)
+    const current = JSON.stringify(definition)
+    const res = await api.validateDefinition(JSON.parse(current))
+    if (current !== JSON.stringify(definition)) { ElMessage.warning('画布已变化，请重新校验'); return }
+    validationResult.value = res
     issues.value = [...(res.errors || []), ...(res.warnings || [])]
     showIssues.value = issues.value.length > 0
+    openDock('validation')
     if (res.valid) ElMessage.success('校验通过' + (res.warnings?.length ? `（${res.warnings.length} 条警告）` : ''))
     else ElMessage.error(`校验未通过：${res.errors.length} 个错误`)
   } catch (e) { ElMessage.error(e.message) } finally { validating.value = false }
@@ -236,7 +265,7 @@ async function doPublish() {
     ElMessage.success(`已发布版本 v${res.version}`)
     emit('saved')
   } catch (e) {
-    if (e.status === 422) { issues.value = e.payload?.validation?.errors || []; showIssues.value = true; ElMessage.error('校验未通过，不能发布') }
+    if (e.status === 422) { issues.value = e.payload?.validation?.errors || []; showIssues.value = true; openDock('validation'); ElMessage.error('校验未通过，不能发布') }
     else if (e.status === 409) { ElMessage.error('草稿已被他人修改，请刷新'); await load() }
     else ElMessage.error(e.message)
   } finally { publishing.value = false }
@@ -257,7 +286,7 @@ async function confirmRun() {
     runOpen.value = false
     activeRunId.value = res.id
     mode.value = 'run'
-    consoleOpen.value = true
+    openDock('logs')
     runLogs.value = []; lastLogId = 0
     await refreshRun()
     startPolling()
@@ -271,10 +300,10 @@ async function runTest() {
     for (const v of definition.variables) if (v.valueSource !== 'WATERMARK') variables[v.name] = v.defaultValue ?? ''
     testResult.value = await api.testRun({ definition, businessDate: runBusinessDate.value, variables })
     mode.value = 'test'
-    consoleOpen.value = true
+    openDock('logs')
     ElMessage.success('运行测试完成（未写入目标）')
   } catch (e) {
-    if (e.status === 422) { issues.value = e.payload?.validation?.errors || []; showIssues.value = true; ElMessage.error('校验未通过') }
+    if (e.status === 422) { issues.value = e.payload?.validation?.errors || []; showIssues.value = true; openDock('validation'); ElMessage.error('校验未通过') }
     else ElMessage.error(e.message)
   } finally { runBusy.value = false }
 }
@@ -457,7 +486,14 @@ function onKeydown(event) {
 }
 function onBeforeUnload(event) { if (dirty.value) { event.preventDefault(); event.returnValue = '' } }
 
-watch(() => definition.nodes.length, () => { /* metrics reactive */ })
+watch(definition, () => {
+  if (loading.value) return
+  validationResult.value = null
+  issues.value = []
+  showIssues.value = false
+  if (!readonly.value) dirty.value = true
+}, { deep: true, flush: 'sync' })
+watch(showIssues, value => { if (value) openDock('validation') })
 defineExpose({ hasUnsaved: () => dirty.value })
 
 onMounted(() => {
@@ -482,7 +518,7 @@ onBeforeUnmount(() => {
         <button v-if="can('workflow.task.update')" type="button" class="info-edit-btn" title="编辑任务信息（名称/目录/描述）" @click="openInfo">✎</button>
         <el-tag size="small" :type="publishedVersion > 0 ? 'success' : 'info'">{{ publishedVersion > 0 ? `已发布 v${publishedVersion}` : '草稿' }}</el-tag>
         <el-tag v-if="dirty" size="small" type="warning" effect="plain">未保存</el-tag>
-        <span class="engine-badge"><svg viewBox="0 0 24 24"><path d="M4 12c4-6 12-6 16 0-4 6-12 6-16 0Z" /></svg>执行引擎：Apache Camel</span>
+        <span class="engine-badge" :class="engineInfo.kind" :title="engineInfo.detail">执行方式：{{ engineInfo.label }}</span>
       </div>
       <div class="header-actions">
         <el-button size="small" class="ghost" :disabled="!canEdit" :loading="saving" @click="save">保存草稿</el-button>
@@ -505,21 +541,12 @@ onBeforeUnmount(() => {
       <span class="metric"><span class="m-dot orange"></span>最近执行 <strong>{{ metricLastRun }}</strong></span>
     </div>
 
-    <!-- validation issues -->
-    <div v-if="showIssues && issuesPanel.length" class="issues-panel">
-      <div class="issues-head"><strong>校验结果（{{ issuesPanel.length }}）</strong><el-button text size="small" @click="showIssues = false">收起</el-button></div>
-      <div v-for="(i, idx) in issuesPanel" :key="idx" class="issue" :class="i.severity === 'ERROR' ? 'error' : 'warn'" @click="i.targetType === 'node' && locateNode(i.targetId)">
-        <el-tag size="small" :type="i.severity === 'ERROR' ? 'danger' : 'warning'">{{ i.severity === 'ERROR' ? '错误' : '警告' }}</el-tag>
-        <span class="issue-target">{{ i.targetId || '编排' }}</span>
-        <span class="issue-msg">{{ i.message }}</span>
-      </div>
-    </div>
-
     <!-- body -->
     <div class="editor-body">
       <OrchPalette :components="components" :disabled="!canEdit" @add="onPaletteAdd" />
       <div class="canvas-wrap" :class="{ 'canvas-full': canvasFullscreen }">
         <div class="canvas-toolbar">
+          <span class="canvas-title">任务画布 <small>连线表示数据流向</small></span>
           <div class="tb-group">
             <button type="button" title="适应画布" @click="fitView({ padding: 0.2, maxZoom: 1, duration: 200 })">⤢ 适应</button>
             <button type="button" title="放大" @click="zoomIn()">＋</button>
@@ -535,6 +562,7 @@ onBeforeUnmount(() => {
             <button type="button" title="自动布局" @click="doAutoLayout">自动布局</button>
             <button type="button" :class="{ active: minimapOn }" title="小地图" @click="minimapOn = !minimapOn">小地图</button>
             <button type="button" :class="{ active: canvasFullscreen }" title="全屏" @click="canvasFullscreen = !canvasFullscreen">全屏</button>
+            <button type="button" @click="openDock('route')">查看执行路径</button>
           </div>
         </div>
         <div ref="canvasEl" class="canvas" @drop="onDrop" @dragover.prevent>
@@ -547,17 +575,45 @@ onBeforeUnmount(() => {
             <div v-if="!vueNodes.length" class="canvas-empty">从左侧组件库拖拽或点击组件开始编排</div>
           </VueFlow>
         </div>
+        <section class="workbench-dock" :class="{ expanded: dockExpanded }" aria-label="任务运行与校验">
+          <nav class="dock-tabs" aria-label="任务信息">
+            <button type="button" :class="{ active: dockExpanded && dockTab === 'validation' }" :aria-expanded="dockExpanded && dockTab === 'validation'" aria-controls="orch-dock-content" @click="toggleDock('validation')">校验结果<span v-if="issues.length" class="issue-count">{{ issues.length }}</span></button>
+            <button type="button" :class="{ active: dockExpanded && dockTab === 'logs' }" :aria-expanded="dockExpanded && dockTab === 'logs'" aria-controls="orch-dock-content" @click="toggleDock('logs')">运行日志</button>
+            <button type="button" :class="{ active: dockExpanded && dockTab === 'nodes' }" :aria-expanded="dockExpanded && dockTab === 'nodes'" aria-controls="orch-dock-content" @click="toggleDock('nodes')">节点状态</button>
+            <button type="button" :class="{ active: dockExpanded && dockTab === 'preview' }" :aria-expanded="dockExpanded && dockTab === 'preview'" aria-controls="orch-dock-content" @click="toggleDock('preview')">数据预览</button>
+            <button type="button" :class="{ active: dockExpanded && dockTab === 'route' }" :aria-expanded="dockExpanded && dockTab === 'route'" aria-controls="orch-dock-content" @click="toggleDock('route')">执行路径</button>
+            <div class="dock-actions"><button v-if="dockExpanded" type="button" @click="dockExpanded = false">收起</button><button type="button" @click="consoleOpen = true">展开控制台</button></div>
+          </nav>
+          <div v-show="dockExpanded" id="orch-dock-content" class="dock-content">
+            <template v-if="dockTab === 'validation'">
+              <div v-if="!validationResult && !issues.length" class="dock-empty"><strong>尚未校验当前画布</strong><span>点击“校验”，检查节点、连线及执行方式。</span></div>
+              <div v-else-if="validationResult?.valid && !issues.length" class="dock-validation"><span class="validation-icon">✓</span><div><strong>当前配置校验通过</strong><p>{{ engineInfo.detail }}。运行测试不会写入目标。</p></div></div>
+              <div v-else class="dock-issues">
+                <div v-if="validationResult?.valid" class="dock-valid-note">校验通过，存在 {{ issues.length }} 条提示 · {{ engineInfo.label }}</div>
+                <div v-for="(i, idx) in issuesPanel" :key="idx" class="issue" :class="i.severity === 'ERROR' ? 'error' : 'warn'" @click="i.targetType === 'node' && locateNode(i.targetId)">
+                  <el-tag size="small" :type="i.severity === 'ERROR' ? 'danger' : 'warning'">{{ i.severity === 'ERROR' ? '错误' : '警告' }}</el-tag>
+                  <span class="issue-target">{{ i.targetId || '编排' }}</span><span class="issue-msg">{{ i.message }}</span>
+                </div>
+              </div>
+            </template>
+            <div v-else-if="dockTab === 'route'" class="route-view">
+              <div class="route-heading"><strong>当前画布的数据流向</strong><span>{{ engineInfo.label }} · {{ engineInfo.detail }}</span></div>
+              <div v-if="!routeEdges.length" class="dock-empty">连接节点后显示数据流向。</div>
+              <div v-for="edge in routeEdges" :key="edge.id" class="route-row"><span>{{ edge.from }}</span><span class="route-arrow">{{ edge.port ? `— ${edge.port} →` : '→' }}</span><span>{{ edge.to }}</span><small v-if="edge.kind === 'CONTROL'">依赖</small></div>
+              <p class="route-note">这里展示画布连线，并非生成的 Camel 路由源码；执行方式以当前画布校验结果为准。</p>
+            </div>
+            <OrchConsole v-else :key="dockTab" compact :initial-tab="dockTab" :mode="mode" :run="runDetail" :logs="consoleLogs" :node-states="consoleNodeStates"
+                         :previews="consolePreviews" :run-id="activeRunId" :node-names="nodeNameMap" :busy="runBusy" :can-execute="can('workflow.task.execute')" :can-retry="can('workflow.task.retry')"
+                         @stop="stopRun" @refresh="refreshRun" @retry="retryRun" @locate="onConsoleLocate" @download="downloadLogs" />
+          </div>
+        </section>
       </div>
-    </div>
-
-    <!-- 节点配置抽屉：点击节点才从右侧滑出，平时隐藏，把空间让给画布 -->
-    <Transition name="orch-drawer">
-      <aside v-if="selectedNode" class="orch-drawer">
+      <aside v-if="selectedNode" class="inspector-panel">
         <OrchInspector :node="selectedNode" :component="selectedComponent" :sources="sources" :variables="definition.variables"
                        :readonly="!canEdit" :node-logs="selectedNodeLogs" :node-state="selectedNodeState" :source-fields="sourceFields" :target-fields="targetFields" :tables="tables" :tables-loading="tablesLoading"
                        @close="selectedId = null" @test-connection="testConnection" @new-datasource="ElMessage.info('请在数据资产模块新建数据源')" @load-tables="loadTables" @load-fields="loadFields" />
       </aside>
-    </Transition>
+    </div>
 
     <!-- 运行控制台：按需弹框，不再常驻底部挤压画布 -->
     <el-dialog v-model="consoleOpen" title="运行控制台" width="min(1080px,92vw)"
@@ -668,7 +724,7 @@ onBeforeUnmount(() => {
 .version-canvas{flex:1;min-width:0;height:420px;border:1px solid var(--el-border-color-lighter);border-radius:8px;background:#f8fafc;overflow:hidden}
 .version-inspector{flex:0 0 340px;height:420px;border:1px solid var(--el-border-color-lighter);border-radius:8px;overflow:hidden}
 .engine-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#d98a2b;background:#fdf3e0;border-radius:14px;padding:3px 10px}
-.engine-badge svg{width:14px;height:14px;fill:none;stroke:#d98a2b;stroke-width:1.6}
+.engine-badge.camel{color:#2c876a;background:#ebf8f0}.engine-badge.unknown{color:#76899e;background:#eff3f7}
 .header-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .header-actions :deep(.el-button){min-height:28px!important;height:28px;padding:0 12px;font-size:13px!important;border-radius:6px;margin-left:0;font-weight:500}
 .header-actions :deep(.el-button+.el-button){margin-left:0}
@@ -692,7 +748,8 @@ onBeforeUnmount(() => {
 .canvas-wrap{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;background:#fff;border:1px solid var(--el-border-color-lighter);border-radius:8px;overflow:hidden}
 /* 低于 Element Plus 弹层基准(2000+)，保证全屏画布上仍能打开控制台弹框/确认框 */
 .canvas-wrap.canvas-full{position:fixed;inset:16px;z-index:1900;box-shadow:0 12px 48px rgba(0,0,0,.25)}
-.canvas-toolbar{display:flex;align-items:center;gap:14px;padding:6px 10px;border-bottom:1px solid var(--el-border-color-lighter);flex-wrap:wrap}
+.canvas-toolbar{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--el-border-color-lighter);flex-wrap:wrap}
+.canvas-title{font-size:12px;font-weight:600;color:#344b66;margin-right:auto}.canvas-title small{font-weight:400;color:#9aa9b9;margin-left:8px}
 .tb-group{display:flex;align-items:center;gap:4px}
 .tb-group button{border:1px solid var(--el-border-color-lighter);background:#fff;border-radius:5px;padding:3px 9px;font-size:12px;color:#5a6b82;cursor:pointer}
 .tb-group button:hover:not(:disabled){color:var(--el-color-primary);border-color:var(--el-color-primary)}
@@ -708,10 +765,15 @@ onBeforeUnmount(() => {
 .console-dot.test{background:#8250df}
 @keyframes console-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media (prefers-reduced-motion: reduce){.console-dot.running{animation:none}}
-.orch-drawer{position:fixed;top:0;right:0;height:100vh;height:100dvh;width:460px;max-width:92vw;background:#fff;z-index:1500;box-shadow:-8px 0 28px rgba(20,40,70,.18);display:flex;flex-direction:column}
-.orch-drawer-enter-from,.orch-drawer-leave-to{transform:translateX(100%)}
-.orch-drawer-enter-active,.orch-drawer-leave-active{transition:transform .25s ease}
-@media(max-width:900px){.editor-body{flex-direction:column;overflow:auto}.metrics{gap:14px}.canvas-wrap{min-height:420px}}
+ .inspector-panel{flex:0 0 350px;min-width:0;min-height:0;background:#fff;border:1px solid var(--el-border-color-lighter);border-radius:8px;overflow:hidden}
+.workbench-dock{flex:none;display:flex;flex-direction:column;min-height:0;background:#fff;border-top:1px solid #e4ebf3}
+.workbench-dock.expanded{height:min(220px, 38%)}
+.dock-tabs{display:flex;align-items:stretch;gap:18px;min-height:38px;padding:0 14px;border-bottom:1px solid #eef2f6;overflow-x:auto}
+.dock-tabs button{border:0;border-bottom:2px solid transparent;background:none;white-space:nowrap;color:#8090a4;font-size:12px;cursor:pointer;padding:0 1px}.dock-tabs button.active{color:#2f7fd1;border-color:#2f7fd1;font-weight:600}.dock-actions{display:flex;align-items:stretch;gap:12px;margin-left:auto}.dock-actions button{color:#65809e}.issue-count{margin-left:4px;color:#e66060}
+.dock-content{flex:1;min-height:0;overflow:auto;padding:8px 14px}.dock-empty{display:flex;flex-direction:column;gap:6px;color:#93a2b3;font-size:12px;padding:13px 0}.dock-empty strong,.dock-validation strong{color:#405871;font-size:13px}.dock-validation{display:flex;gap:10px;padding:12px 0}.validation-icon{width:20px;height:20px;border-radius:50%;background:#e8f7ef;color:#2f9e71;display:grid;place-items:center;flex:none}.dock-validation p{margin:5px 0;color:#8a9aac;font-size:12px}.dock-valid-note{font-size:12px;color:#589171;padding:6px}.dock-issues{overflow:auto}.route-view{font-size:12px;color:#596d83}.route-heading{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:3px 0 8px}.route-heading strong{color:#344b66}.route-heading span,.route-note{color:#97a6b7}.route-row{display:flex;align-items:center;gap:8px;padding:4px 0}.route-arrow{color:#6f9bd2}.route-row small{color:#98a7b6}.route-note{margin:8px 0;font-size:11px}
+@media(max-width:1400px){.canvas-title small{display:none}.canvas-toolbar{gap:6px}.tb-group button{padding:3px 7px}}
+@media(max-width:1300px){.inspector-panel{flex-basis:310px}}
+@media(max-width:900px){.editor-body{flex-direction:column;overflow:auto}.metrics{gap:14px}.canvas-wrap{flex:none;min-height:580px}.inspector-panel{flex:none;min-height:320px;max-height:460px}.workbench-dock.expanded{height:190px}}
 </style>
 
 <style>

@@ -12,7 +12,11 @@ public final class RunCancelContext {
     private volatile Thread worker;
     public boolean isCancelled() { return cancelled.get(); }
     public void worker(Thread thread) { this.worker = thread; }
-    public void register(Statement active) { statements.add(active); }
+    public void register(Statement active) {
+        statements.add(active);
+        if (cancelled.get()) try { active.cancel(); } catch (SQLException ignored) { }
+    }
+    public void unregister(Statement active) { statements.remove(active); }
     /** worker 结束后摘除引用：迟到的 cancel 只置标志，不再 interrupt/cancel，避免误伤复用的池线程。 */
     public void detach() { worker = null; statements.clear(); }
     public void cancel() {

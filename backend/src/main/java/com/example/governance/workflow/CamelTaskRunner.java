@@ -68,6 +68,9 @@ public final class CamelTaskRunner implements WorkflowWorker.TaskRunner, AutoClo
         execute(task, new OrchTaskExecutor.Context(task.taskId(), null, businessDate, Map.of(), false), cancel, sinks, null, 0, maxArtifactRows);
     }
 
+    /** The same selector used by execution, exposed for validated editor definitions. */
+    public String executionEngine(OrchDefinition definition) { return engineSelector.select(definition).engineId(); }
+
     /** Full execution entry: run context, per-node state sink, dry-run preview limit and artifact cap. */
     public OrchTaskExecutor.Outcome execute(TaskVersionStore.Version task, OrchTaskExecutor.Context ctx, RunCancelContext cancel, ExecutionSinks sinks,
                         OrchTaskExecutor.NodeSink nodeSink, int previewLimit, int maxRows) throws Exception {

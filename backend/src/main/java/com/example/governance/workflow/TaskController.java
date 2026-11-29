@@ -131,7 +131,9 @@ public class TaskController {
         var issues = parsed.validate(sourceId -> sources.find(sourceId).map(com.example.governance.assets.DataSourceDefinition::type));
         var errors = issues.stream().filter(i -> "ERROR".equals(i.severity())).toList();
         var warnings = issues.stream().filter(i -> "WARNING".equals(i.severity())).toList();
-        return Map.of("valid", errors.isEmpty(), "errors", errors, "warnings", warnings);
+        if (!errors.isEmpty()) return Map.of("valid", false, "errors", errors, "warnings", warnings);
+        return Map.of("valid", true, "errors", errors, "warnings", warnings,
+                "executionEngine", java.util.Objects.toString(testRunner.executionEngine(parsed), "UNKNOWN"));
     }
 
     record PublishRequest(long expectedRevision, String comment) {}
@@ -334,7 +336,10 @@ public class TaskController {
         var cancel = new RunCancelContext();
         var logs = new java.util.concurrent.CopyOnWriteArrayList<Map<String, Object>>();
         var nodeStates = new java.util.concurrent.CopyOnWriteArrayList<OrchTaskExecutor.NodeState>();
-        RunLogSink collect = (level, message) -> logs.add(Map.of("lineNo", logs.size() + 1, "level", level, "message", message));
+        var lineNo = new java.util.concurrent.atomic.AtomicInteger();
+        RunLogSink collect = (level, message) -> {
+            synchronized (logs) { logs.add(Map.of("lineNo", lineNo.incrementAndGet(), "level", level, "message", message)); }
+        };
         var nodeSink = new OrchTaskExecutor.NodeSink() {
             @Override public void start(String nodeKey, int attempt) {}
             @Override public void success(String nodeKey, int attempt, long rowsIn, long rowsOut, long durationMs) {}
@@ -347,7 +352,9 @@ public class TaskController {
                 cancel.worker(Thread.currentThread());
                 if (cancel.isCancelled()) throw new InterruptedException("试运行已取消");
                 var ctx = new OrchTaskExecutor.Context(0, null, businessDate, variables, true);
-                var sinks = new ExecutionSinks(collect, json -> {}, nodeKey -> collect);
+                var sinks = new ExecutionSinks(collect, json -> {}, nodeKey -> (level, message) -> {
+                    synchronized (logs) { logs.add(Map.of("lineNo", lineNo.incrementAndGet(), "nodeKey", nodeKey, "level", level, "message", message)); }
+                });
                 return testRunner.execute(new TaskVersionStore.Version(0, 0, "ORCH", request.definition().toString()), ctx, cancel, sinks, nodeSink, 100, 1000);
             });
             try {

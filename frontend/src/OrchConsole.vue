@@ -5,10 +5,12 @@ import * as api from './orch-api.js'
 
 const props = defineProps({
   mode: { type: String, default: 'idle' }, run: Object, logs: Array, nodeStates: Array,
-  previews: Object, runId: [Number, String], nodeNames: Object, busy: Boolean, canExecute: Boolean, canRetry: Boolean
+  previews: Object, runId: [Number, String], nodeNames: Object, busy: Boolean, canExecute: Boolean, canRetry: Boolean,
+  compact: Boolean, initialTab: { type: String, default: 'logs' }
 })
 const emit = defineEmits(['stop', 'refresh', 'retry', 'locate', 'download'])
-const tab = ref('logs')
+const tab = ref(props.initialTab)
+watch(() => props.initialTab, value => { if (value) tab.value = value })
 const logNode = ref('')
 const logLevel = ref('')
 const logSearch = ref('')
@@ -83,7 +85,7 @@ defineExpose({ focusNode })
 </script>
 
 <template>
-  <section class="console">
+  <section class="console" :class="{ compact }">
     <div class="console-bar">
       <div class="console-summary">
         <svg viewBox="0 0 24 24" class="console-icon"><path d="M4 17l6-5-6-5M12 19h8" /></svg>
@@ -160,6 +162,10 @@ defineExpose({ focusNode })
 </template>
 
 <style scoped>
+.console.compact .console-tabs :deep(.el-tabs__header){display:none}
+.console.compact .console-bar{padding:4px 0}
+.console.compact .console-tabs{padding:6px 0 0}
+.console.compact .log-body{border-radius:5px}
 /* 嵌入运行控制台弹框：擑满 dialog body，边框与圆角由弹框提供 */
 .console{display:flex;flex-direction:column;min-height:0;height:100%;background:transparent;border:0;border-radius:0}
 .console-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 12px;border-bottom:1px solid var(--el-border-color-lighter);flex-wrap:wrap}
