@@ -23,8 +23,9 @@ public class WorkflowConfiguration {
     @Bean WatermarkStore watermarkStore(JdbcTemplate jdbc) { return new WatermarkStore(jdbc); }
     @Bean HttpTargetGuard httpTargetGuard(@org.springframework.beans.factory.annotation.Value("${governance.http.allowed-hosts:}") String allowedHosts) { return new HttpTargetGuard(allowedHosts); }
     @Bean(destroyMethod = "close") CamelTaskRunner camelTaskRunner(ExecutionDataSourceProvider provider, WatermarkStore watermarks, HttpTargetGuard guard,
-            @org.springframework.beans.factory.annotation.Value("${governance.orch.max-artifact-rows:50000}") int maxArtifactRows) throws Exception {
-        return new CamelTaskRunner(provider, watermarks, guard, maxArtifactRows);
+            @org.springframework.beans.factory.annotation.Value("${governance.orch.max-artifact-rows:50000}") int maxArtifactRows,
+            org.apache.camel.CamelContext camelContext) throws Exception {
+        return new CamelTaskRunner(provider, watermarks, guard, maxArtifactRows, null, camelContext);
     }
     @Bean ThreadPoolTaskScheduler taskScheduler() {
         var scheduler = new ThreadPoolTaskScheduler(); scheduler.setPoolSize(3); scheduler.setThreadNamePrefix("scheduler-");

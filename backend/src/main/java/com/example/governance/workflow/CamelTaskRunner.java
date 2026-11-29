@@ -1,9 +1,13 @@
 package com.example.governance.workflow;
 
 import com.example.governance.workflow.engine.*;
+import com.example.governance.workflow.engine.camel.CamelRouteExecutor;
+import com.example.governance.workflow.engine.concurrent.ParallelStreamingExecutor;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.camel.CamelContext;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import javax.sql.DataSource;
@@ -30,18 +34,34 @@ public final class CamelTaskRunner implements WorkflowWorker.TaskRunner, AutoClo
 
     public CamelTaskRunner(DataSourceProvider provider, WatermarkStore watermarks, HttpTargetGuard guard,
                            int maxArtifactRows, EngineSelector engineSelector) throws Exception {
+        this(provider, watermarks, guard, maxArtifactRows, engineSelector, null);
+    }
+
+    public CamelTaskRunner(DataSourceProvider provider, WatermarkStore watermarks, HttpTargetGuard guard,
+                           int maxArtifactRows, EngineSelector engineSelector, CamelContext camelContext) throws Exception {
         this.provider = provider;
         this.watermarks = watermarks;
         this.maxArtifactRows = maxArtifactRows;
         sql = new SqlTaskExecutor();
 
-        // 如果未提供引擎选择器，创建默认的（仅轻量引擎，保持向后兼容）
+        // 如果未提供引擎选择器，创建默认的（包含所有引擎）
         if (engineSelector == null) {
             var lightweight = new LightweightExecutor(sql, guard, maxArtifactRows);
-            this.engineSelector = new EngineSelector(
-                java.util.List.of(lightweight),
-                lightweight
-            );
+            var streaming = new StreamingExecutor();
+            var parallel = new ParallelStreamingExecutor();
+            var camelRoute = camelContext != null 
+                ? new CamelRouteExecutor(camelContext, provider) 
+                : null;
+            
+            var executors = new ArrayList<TaskExecutor>();
+            executors.add(lightweight);
+            executors.add(streaming);
+            executors.add(parallel);
+            if (camelRoute != null) {
+                executors.add(camelRoute);
+            }
+            
+            this.engineSelector = new EngineSelector(executors, lightweight);
         } else {
             this.engineSelector = engineSelector;
         }
