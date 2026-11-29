@@ -12,6 +12,7 @@ import java.util.Optional;
  * <p>选择规则：
  * <ol>
  *   <li>如果定义中包含仅支持 LIGHTWEIGHT 的组件 → 使用轻量引擎</li>
+ *   <li>如果 source 配置了 splitPk → 使用并发流式引擎</li>
  *   <li>如果所有组件都支持 STREAMING 且有 source + sink → 使用流式引擎</li>
  *   <li>默认使用轻量引擎（更稳定、功能更全）</li>
  * </ol>
@@ -37,9 +38,16 @@ public final class EngineSelector {
             return findExecutor(LightweightExecutor.ENGINE_ID).orElse(defaultExecutor);
         }
         
-        // 规则 2: 所有组件都支持流式，且有 source + sink（数据同步场景）
+        // 规则 2: 配置了分片 → 并发引擎
+        if (analysis.hasSplitConfiguration()) {
+            return findExecutor("PARALLEL_STREAMING").orElse(
+                findExecutor(StreamingExecutor.ENGINE_ID).orElse(defaultExecutor)
+            );
+        }
+        
+        // 规则 3: 所有组件都支持流式，且有 source + sink（数据同步场景）
         if (analysis.allSupportStreaming() && analysis.hasSourceAndSink()) {
-            return findExecutor("STREAMING").orElse(defaultExecutor);
+            return findExecutor(StreamingExecutor.ENGINE_ID).orElse(defaultExecutor);
         }
         
         // 默认使用轻量引擎
@@ -54,6 +62,7 @@ public final class EngineSelector {
         boolean allSupportStreaming = true;
         boolean hasSource = false;
         boolean hasSink = false;
+        boolean hasSplitConfig = false;
         
         for (var node : definition.nodes) {
             var component = OrchComponents.find(node.component());
@@ -78,11 +87,17 @@ public final class EngineSelector {
             
             // 检查组件类型
             String category = c.category();
-            if (OrchComponents.CATEGORY_SOURCE.equals(category)) hasSource = true;
-            if (OrchComponents.CATEGORY_SINK.equals(category)) hasSink = true;
+            if ("SOURCE".equals(category)) {
+                hasSource = true;
+                // 检查是否配置了 splitPk
+                if (node.config().has("splitPk") && !node.config().path("splitPk").asText().isBlank()) {
+                    hasSplitConfig = true;
+                }
+            }
+            if ("SINK".equals(category)) hasSink = true;
         }
         
-        return new Analysis(hasLightweightOnly, allSupportStreaming, hasSource, hasSink);
+        return new Analysis(hasLightweightOnly, allSupportStreaming, hasSource, hasSink, hasSplitConfig);
     }
     
     private Optional<TaskExecutor> findExecutor(String engineId) {
@@ -98,7 +113,8 @@ public final class EngineSelector {
         boolean hasLightweightOnlyComponents,
         boolean allSupportStreaming,
         boolean hasSource,
-        boolean hasSink
+        boolean hasSink,
+        boolean hasSplitConfiguration
     ) {
         boolean hasSourceAndSink() { return hasSource && hasSink; }
     }

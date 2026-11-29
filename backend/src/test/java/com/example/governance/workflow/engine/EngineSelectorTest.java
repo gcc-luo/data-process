@@ -14,6 +14,7 @@ class EngineSelectorTest {
     
     private TaskExecutor lightweight;
     private TaskExecutor streaming;
+    private TaskExecutor parallel;
     private EngineSelector selector;
     
     @BeforeEach
@@ -34,7 +35,15 @@ class EngineSelectorTest {
             @Override public long recommendedThreshold() { return 50000; }
         };
         
-        selector = new EngineSelector(List.of(lightweight, streaming), lightweight);
+        parallel = new TaskExecutor() {
+            @Override public String engineId() { return "PARALLEL_STREAMING"; }
+            @Override public boolean canExecute(OrchDefinition d) { return true; }
+            @Override public ExecutionResult execute(OrchDefinition d, ExecutionContext c) { return null; }
+            @Override public long maxCapacity() { return Long.MAX_VALUE; }
+            @Override public long recommendedThreshold() { return 100000; }
+        };
+        
+        selector = new EngineSelector(List.of(lightweight, streaming, parallel), lightweight);
     }
     
     @Test
@@ -94,5 +103,17 @@ class EngineSelectorTest {
         
         var executor = selector.select(OrchDefinition.parse(M.readTree(def)));
         assertEquals("LIGHTWEIGHT", executor.engineId());
+    }
+    
+    @Test
+    void selectParallelForSplitConfiguration() throws Exception {
+        // source 配置了 splitPk → 并发引擎
+        String def = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
+            "{\"id\":\"s\",\"component\":\"source.mysql\",\"name\":\"源\",\"enabled\":true,\"config\":{\"sourceId\":1,\"readMode\":\"TABLE\",\"table\":\"src\",\"splitPk\":\"id\"}}," +
+            "{\"id\":\"k\",\"component\":\"sink.mysql\",\"name\":\"写\",\"enabled\":true,\"config\":{\"sourceId\":2,\"table\":\"dst\",\"writeMode\":\"APPEND\"}}]," +
+            "\"edges\":[{\"id\":\"e1\",\"from\":\"s\",\"fromPort\":\"out\",\"to\":\"k\",\"toPort\":\"in\",\"kind\":\"DATA\"}]}";
+        
+        var executor = selector.select(OrchDefinition.parse(M.readTree(def)));
+        assertEquals("PARALLEL_STREAMING", executor.engineId());
     }
 }
