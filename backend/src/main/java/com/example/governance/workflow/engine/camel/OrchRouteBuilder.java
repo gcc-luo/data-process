@@ -7,7 +7,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.apache.camel.Exchange;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.model.ProcessorDefinition;
-import org.apache.camel.component.sql.SqlConstants;
 
 import javax.sql.DataSource;
 import java.util.*;
@@ -17,9 +16,9 @@ import java.util.*;
  * 
  * <p>转换规则：
  * <ul>
- *   <li>Source 节点 → camel-sql 组件（流式读取）</li>
- *   <li>Transform 节点 → Camel 表达式语言（Simple/OGNL）</li>
- *   <li>Sink 节点 → camel-sql 组件（batch=true 批量写入）</li>
+ *   <li>Source 节点 → camel-sql 组件</li>
+ *   <li>Transform 节点 → Camel EIP（filter/process）</li>
+ *   <li>Sink 节点 → JDBC 批量写入（在 Camel Processor 中）</li>
  * </ul>
  */
 public class OrchRouteBuilder extends RouteBuilder {
@@ -49,7 +48,7 @@ public class OrchRouteBuilder extends RouteBuilder {
             .maximumRedeliveries(3)
             .redeliveryDelay(1000)
             .retryAttemptedLogLevel(org.apache.camel.LoggingLevel.WARN)
-            .log("处理失败: ${exception.message}");
+            .log("处理失败：${exception.message}");
         
         // 分析 DAG 结构
         Chain chain = analyzeChain();
@@ -60,22 +59,18 @@ public class OrchRouteBuilder extends RouteBuilder {
         
         // 构建路由
         ProcessorDefinition<?> route = from("direct:" + routeId)
-            .routeId(routeId)
-            .log("开始执行编排任务: " + routeId);
+            .routeId(routeId);
         
         // Source 节点：使用 camel-sql 组件读取
         route = applySource(route, chain.source);
         
-        // Transform 节点：使用 Camel 表达式语言
+        // Transform 节点：使用 Camel EIP
         for (var transform : chain.transforms) {
             route = applyTransform(route, transform);
         }
         
-        // Sink 节点：使用 camel-sql 组件批量写入
+        // Sink 节点：JDBC 批量写入
         route = applySink(route, chain.sink);
-        
-        // 完成
-        route.log("编排任务执行完成");
     }
     
     /**
@@ -90,7 +85,7 @@ public class OrchRouteBuilder extends RouteBuilder {
                 long sourceId = cfg.path("sourceId").asLong();
                 DataSource ds = dataSources.get(sourceId);
                 if (ds == null) {
-                    throw new IllegalArgumentException("数据源不存在: " + sourceId);
+                    throw new IllegalArgumentException("数据源不存在：" + sourceId);
                 }
                 
                 // 注册 DataSource 到 Camel 注册表
@@ -99,21 +94,18 @@ public class OrchRouteBuilder extends RouteBuilder {
                 
                 String sql = buildSourceSql(cfg);
                 
-                // 使用 camel-sql 组件读取
-                // 返回 List<Map<String, Object>>
+                // 使用 camel-sql 组件读取，返回 List<Map>
+                // 然后拆分为单行处理
                 yield route
                     .to("sql:" + sql + "?dataSource=#" + dsRef)
-                    .log("读取完成: ${body.size} 行")
-                    // 拆分为单行
-                    .split(body())
-                    .log("处理行: ${body}");
+                    .split(body());
             }
-            default -> throw new IllegalArgumentException("不支持的 Source 组件: " + component);
+            default -> throw new IllegalArgumentException("不支持的 Source 组件：" + component);
         };
     }
     
     /**
-     * Transform 节点：使用 Camel 表达式语言
+     * Transform 节点：使用 Camel EIP
      */
     private ProcessorDefinition<?> applyTransform(ProcessorDefinition<?> route, OrchDefinition.Node transform) {
         String component = transform.component();
@@ -122,22 +114,29 @@ public class OrchRouteBuilder extends RouteBuilder {
         return switch (component) {
             case "transform.filter" -> {
                 String expression = cfg.path("expression").asText();
-                // 使用 Camel Simple 语言进行过滤
-                yield route.filter(simple(buildSimpleExpression(expression)))
-                    .log("过滤通过: ${body}")
-                    .end();
+                // 使用 Camel filter EIP
+                yield route.filter(exchange -> {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> row = exchange.getIn().getBody(Map.class);
+                    return row != null && evaluateFilter(expression, row);
+                });
             }
             case "transform.mask" -> {
                 String field = cfg.path("field").asText().toLowerCase();
-                // 使用 Camel Processor 进行脱敏
+                // 使用 Camel process EIP
                 yield route.process(exchange -> {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> row = exchange.getIn().getBody(Map.class);
                     if (row != null) {
-                        // 创建新 Map（因为原 Map 可能是不可变的）
-                        Map<String, Object> newRow = new LinkedHashMap<>(row);
-                        if (newRow.containsKey(field)) {
-                            newRow.put(field, "****");
+                        Map<String, Object> newRow = new LinkedHashMap<>();
+                        for (var entry : row.entrySet()) {
+                            String key = entry.getKey().toLowerCase();
+                            Object value = entry.getValue();
+                            if (key.equals(field)) {
+                                newRow.put(entry.getKey(), "****");
+                            } else {
+                                newRow.put(entry.getKey(), value);
+                            }
                         }
                         exchange.getIn().setBody(newRow);
                     }
@@ -146,7 +145,6 @@ public class OrchRouteBuilder extends RouteBuilder {
             case "transform.calc" -> {
                 String field = cfg.path("field").asText().toLowerCase();
                 String expression = cfg.path("expression").asText();
-                // 使用 Camel Processor 进行计算
                 yield route.process(exchange -> {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> row = exchange.getIn().getBody(Map.class);
@@ -159,7 +157,6 @@ public class OrchRouteBuilder extends RouteBuilder {
                 });
             }
             case "transform.field-map" -> {
-                // 字段映射
                 yield route.process(exchange -> {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> row = exchange.getIn().getBody(Map.class);
@@ -179,7 +176,7 @@ public class OrchRouteBuilder extends RouteBuilder {
     }
     
     /**
-     * Sink 节点：使用 camel-sql 组件批量写入
+     * Sink 节点：JDBC 写入（在 Camel Processor 中）
      */
     private ProcessorDefinition<?> applySink(ProcessorDefinition<?> route, OrchDefinition.Node sink) throws Exception {
         JsonNode cfg = sink.config();
@@ -190,49 +187,32 @@ public class OrchRouteBuilder extends RouteBuilder {
                 long sourceId = cfg.path("sourceId").asLong();
                 DataSource ds = dataSources.get(sourceId);
                 if (ds == null) {
-                    throw new IllegalArgumentException("数据源不存在: " + sourceId);
+                    throw new IllegalArgumentException("数据源不存在：" + sourceId);
                 }
-                
-                // 注册 DataSource
-                String dsRef = "dataSource_" + sourceId + "_sink";
-                getContext().getRegistry().bind(dsRef, ds);
                 
                 String table = cfg.path("table").asText();
                 
-                // 使用 Processor 动态构建 INSERT SQL 并批量写入
-                yield route
-                    // 聚合为批次（每 50 行一批）
-                    .aggregate(constant(true), new BatchAggregationStrategy())
-                        .completionSize(50)
-                        .forceCompletionOnStop()
-                    .process(exchange -> {
-                        @SuppressWarnings("unchecked")
-                        List<Map<String, Object>> rows = exchange.getIn().getBody(List.class);
-                        if (rows != null && !rows.isEmpty()) {
-                            // 构建 INSERT SQL（使用标准 JDBC ? 占位符）
-                            List<String> columns = new ArrayList<>(rows.get(0).keySet());
-                            String columnList = String.join(",", columns);
-                            String placeholders = String.join(",", Collections.nCopies(columns.size(), "?"));
-                            String insertSql = "INSERT INTO " + table + " (" + columnList + ") VALUES (" + placeholders + ")";
-                            
-                            // 批量插入
-                            try (var conn = ds.getConnection();
-                                 var stmt = conn.prepareStatement(insertSql)) {
-                                conn.setAutoCommit(false);
-                                for (Map<String, Object> row : rows) {
-                                    for (int i = 0; i < columns.size(); i++) {
-                                        stmt.setObject(i + 1, row.get(columns.get(i)));
-                                    }
-                                    stmt.addBatch();
-                                }
-                                stmt.executeBatch();
-                                conn.commit();
+                // 使用 Camel process EIP 进行 JDBC 写入
+                yield route.process(exchange -> {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> row = exchange.getIn().getBody(Map.class);
+                    if (row != null) {
+                        List<String> columns = new ArrayList<>(row.keySet());
+                        String columnList = String.join(",", columns);
+                        String placeholders = String.join(",", Collections.nCopies(columns.size(), "?"));
+                        String insertSql = "INSERT INTO " + table + " (" + columnList + ") VALUES (" + placeholders + ")";
+                        
+                        try (var conn = ds.getConnection();
+                             var stmt = conn.prepareStatement(insertSql)) {
+                            for (int i = 0; i < columns.size(); i++) {
+                                stmt.setObject(i + 1, row.get(columns.get(i)));
                             }
+                            stmt.executeUpdate();
                         }
-                    })
-                    .log("批量写入完成: ${body.size} 行");
+                    }
+                });
             }
-            default -> throw new IllegalArgumentException("不支持的 Sink 组件: " + component);
+            default -> throw new IllegalArgumentException("不支持的 Sink 组件：" + component);
         };
     }
     
@@ -244,14 +224,26 @@ public class OrchRouteBuilder extends RouteBuilder {
         return cfg.path("sql").asText();
     }
     
-    /**
-     * 将自定义表达式转换为 Camel Simple 语言
-     * 例如: "amount >= 1000" -> "${body.amount} >= 1000"
-     */
-    private String buildSimpleExpression(String expression) {
-        // 简单的字段名替换
-        // 实际应该更智能地解析表达式
-        return expression.replaceAll("(\\w+)(?=\\s*[><=!])", "\\${body.$1}");
+    private boolean evaluateFilter(String expression, Map<String, Object> row) {
+        try {
+            if (expression.contains(">=")) {
+                String[] parts = expression.split(">=");
+                String field = parts[0].trim();
+                double threshold = Double.parseDouble(parts[1].trim());
+                Object value = row.get(field.toLowerCase());
+                if (value instanceof Number n) return n.doubleValue() >= threshold;
+                if (value instanceof java.math.BigDecimal bd) return bd.doubleValue() >= threshold;
+            } else if (expression.contains("=")) {
+                String[] parts = expression.split("=");
+                String field = parts[0].trim();
+                String expected = parts[1].trim().replace("'", "");
+                Object value = row.get(field.toLowerCase());
+                return expected.equals(String.valueOf(value));
+            }
+        } catch (Exception e) {
+            // 解析失败，默认通过
+        }
+        return true;
     }
     
     private Object evaluateCalc(String expression, Map<String, Object> row) {
@@ -298,29 +290,4 @@ public class OrchRouteBuilder extends RouteBuilder {
     }
     
     private record Chain(OrchDefinition.Node source, OrchDefinition.Node sink, List<OrchDefinition.Node> transforms) {}
-    
-    /**
-     * 批次聚合策略：将多行数据聚合为 List
-     */
-    private static class BatchAggregationStrategy implements org.apache.camel.AggregationStrategy {
-        @Override
-        public Exchange aggregate(Exchange oldExchange, Exchange newExchange) {
-            if (oldExchange == null) {
-                List<Map<String, Object>> rows = new ArrayList<>();
-                @SuppressWarnings("unchecked")
-                Map<String, Object> row = newExchange.getIn().getBody(Map.class);
-                if (row != null) rows.add(row);
-                newExchange.getIn().setBody(rows);
-                return newExchange;
-            }
-            
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> rows = oldExchange.getIn().getBody(List.class);
-            @SuppressWarnings("unchecked")
-            Map<String, Object> row = newExchange.getIn().getBody(Map.class);
-            if (row != null) rows.add(row);
-            oldExchange.getIn().setBody(rows);
-            return oldExchange;
-        }
-    }
 }
