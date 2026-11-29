@@ -94,11 +94,14 @@ public class OrchRouteBuilder extends RouteBuilder {
                 
                 String sql = buildSourceSql(cfg);
                 
-                // 使用 camel-sql 组件读取，返回 List<Map>
-                // 然后拆分为单行处理
+                // 使用 camel-sql 组件流式读取
+                // outputType=StreamList: 返回 Stream<List<Map>>，支持大数据流式处理
                 yield route
-                    .to("sql:" + sql + "?dataSource=#" + dsRef)
-                    .split(body());
+                    .to("sql:" + sql + "?dataSource=#" + dsRef + "&outputType=StreamList")
+                    // 流式拆分：每行一个 Exchange，内存恒定
+                    .split(body()).streaming()
+                    // 并发处理：使用 4 个线程并行处理
+                    .threads(4);
             }
             default -> throw new IllegalArgumentException("不支持的 Source 组件：" + component);
         };
