@@ -156,6 +156,29 @@ class CamelRouteExecutorTest {
     }
     
     @Test
+    void dryRunReportsNodeActivityWithoutWritingTarget() throws Exception {
+        var source = db(); var target = db();
+        exec(source, "CREATE TABLE src(id INT)");
+        exec(source, "INSERT INTO src VALUES (1),(2)");
+        exec(target, "CREATE TABLE dst(id INT)");
+        String def = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
+            "{\"id\":\"s\",\"component\":\"source.mysql\",\"name\":\"源\",\"enabled\":true,\"config\":{\"sourceId\":1,\"readMode\":\"SQL\",\"sql\":\"SELECT id FROM src\"}}," +
+            "{\"id\":\"k\",\"component\":\"sink.mysql\",\"name\":\"写\",\"enabled\":true,\"config\":{\"sourceId\":2,\"table\":\"dst\"}}]," +
+            "\"edges\":[{\"id\":\"e\",\"from\":\"s\",\"fromPort\":\"out\",\"to\":\"k\",\"toPort\":\"in\",\"kind\":\"DATA\"}]}";
+        var logs = new java.util.concurrent.ConcurrentHashMap<String, java.util.List<String>>();
+        var sinks = new ExecutionSinks((level, message) -> {}, json -> {}, key ->
+            (level, message) -> logs.computeIfAbsent(key, ignored -> new java.util.concurrent.CopyOnWriteArrayList<>()).add(message));
+        var ctx = new ExecutionContext(1L, 1L, DATE, Map.of(), true, id -> id == 1 ? source : target,
+            new RunCancelContext(), sinks, ExecutionContext.noopNodeSink(), 100, Integer.MAX_VALUE, null);
+        var result = new CamelRouteExecutor(camelContext, id -> id == 1 ? source : target).execute(OrchDefinition.parse(M.readTree(def)), ctx);
+        assertEquals(2, result.previews().get("s").rows().size());
+        assertEquals(2, result.previews().get("k").rows().size());
+        assertEquals(0, new JdbcTemplate(target).queryForObject("SELECT COUNT(*) FROM dst", Integer.class));
+        assertTrue(logs.getOrDefault("s", java.util.List.of()).stream().anyMatch(line -> line.contains("2")));
+        assertTrue(logs.getOrDefault("k", java.util.List.of()).stream().anyMatch(line -> line.contains("2") && line.contains("试运行")));
+    }
+
+    @Test
     void camelRouteExecutorReportsCapacity() {
         var executor = new CamelRouteExecutor(camelContext, id -> null);
         assertEquals(Long.MAX_VALUE, executor.maxCapacity());

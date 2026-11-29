@@ -70,7 +70,7 @@ public final class CamelRouteExecutor implements TaskExecutor {
         }
         
         // 创建 RouteBuilder
-        OrchRouteBuilder routeBuilder = new OrchRouteBuilder(definition, dataSources, context.variables());
+        OrchRouteBuilder routeBuilder = new OrchRouteBuilder(definition, dataSources, context.variables(), context.dryRun(), context.previewLimit());
         String routeId = routeBuilder.getRouteId();
         
         // 添加路由到 CamelContext
@@ -87,6 +87,15 @@ public final class CamelRouteExecutor implements TaskExecutor {
                 template.sendBody("direct:" + routeId, null);
             }
             
+            // 等待聚合批次完成后，再报告节点处理量。
+            camelContext.getRouteController().stopRoute(routeId);
+            for (var node : definition.nodes) {
+                long count = routeBuilder.rows(node.id());
+                String suffix = context.dryRun() && node.component().startsWith("sink.") ? "；试运行，跳过目标写入" : "";
+                if (context.sinks() != null) context.sinks().logFor(node.id()).log("INFO",
+                    "节点 " + node.id() + " (" + node.name() + ") 处理 " + count + " 行" + suffix);
+            }
+
             // 记录完成日志
             if (context.sinks() != null) {
                 context.sinks().log().log("INFO", "Camel Route 执行完成：" + routeId);
@@ -116,7 +125,7 @@ public final class CamelRouteExecutor implements TaskExecutor {
             } catch (Exception ignored) {}
         }
         
-        return new ExecutionResult(states, Map.of());
+        return new ExecutionResult(states, routeBuilder.previews());
     }
     
     @Override

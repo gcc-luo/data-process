@@ -2,6 +2,7 @@ package com.example.governance.workflow.engine.camel;
 
 import com.example.governance.workflow.OrchComponents;
 import com.example.governance.workflow.OrchDefinition;
+import com.example.governance.workflow.engine.ExecutionResult;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import org.apache.camel.Exchange;
@@ -30,13 +31,45 @@ public class OrchRouteBuilder extends RouteBuilder {
     private final Map<Long, DataSource> dataSources;
     private final Map<String, Object> variables;
     private final String routeId;
+    private final boolean dryRun;
+    private final int previewLimit;
+    private final Map<String, List<Map<String, Object>>> samples = new java.util.concurrent.ConcurrentHashMap<>();
+    private void sample(String id, Exchange exchange) {
+        if (previewLimit <= 0) return;
+        Map<?, ?> row = exchange.getIn().getBody(Map.class);
+        if (row == null) return;
+        var list = samples.computeIfAbsent(id, key -> Collections.synchronizedList(new ArrayList<>()));
+        synchronized (list) {
+            if (list.size() < previewLimit) {
+                Map<String, Object> copy = new LinkedHashMap<>();
+                row.forEach((key, value) -> copy.put(String.valueOf(key), value));
+                list.add(copy);
+            }
+        }
+    }
+    public Map<String, ExecutionResult.Preview> previews() {
+        Map<String, ExecutionResult.Preview> result = new LinkedHashMap<>();
+        samples.forEach((id, rows) -> {
+            if (rows.isEmpty()) return;
+            List<String> columns = new ArrayList<>(rows.get(0).keySet());
+            List<List<Object>> values = new ArrayList<>();
+            for (var row : rows) values.add(columns.stream().map(row::get).toList());
+            result.put(id, new ExecutionResult.Preview(columns, values));
+        });
+        return result;
+    }
+    private final Map<String, java.util.concurrent.atomic.AtomicLong> rows = new java.util.concurrent.ConcurrentHashMap<>();
+    public long rows(String nodeId) { return rows.getOrDefault(nodeId, new java.util.concurrent.atomic.AtomicLong()).get(); }
+    private void count(String nodeId) { rows.computeIfAbsent(nodeId, k -> new java.util.concurrent.atomic.AtomicLong()).incrementAndGet(); }
     
     public OrchRouteBuilder(OrchDefinition definition, 
                             Map<Long, DataSource> dataSources,
-                            Map<String, Object> variables) {
+                            Map<String, Object> variables, boolean dryRun, int previewLimit) {
         this.definition = definition;
         this.dataSources = dataSources;
         this.variables = variables;
+        this.dryRun = dryRun;
+        this.previewLimit = Math.max(0, Math.min(previewLimit, 1000));
         this.routeId = "orch-" + System.currentTimeMillis();
     }
     
@@ -69,7 +102,8 @@ public class OrchRouteBuilder extends RouteBuilder {
         
         // Transform 节点：使用 Camel EIP
         for (var transform : chain.transforms) {
-            route = applyTransform(route, transform);
+            route = applyTransform(route.process(exchange -> count(transform.id())), transform);
+            route = route.process(exchange -> sample(transform.id(), exchange));
         }
         
         // Sink 节点：JDBC 批量写入
@@ -105,7 +139,7 @@ public class OrchRouteBuilder extends RouteBuilder {
                     .log("Source: 读取完成，结果类型：${body.getClass().getName}")
                     // 流式拆分：每行一个 Exchange，内存恒定
                     .split(body()).streaming()
-                    .log("Source: 处理行：${body}")
+                    .process(exchange -> { count(source.id()); sample(source.id(), exchange); })
                     // 并发处理：使用 4 个线程并行处理
                     .threads(4);
             }
@@ -192,6 +226,8 @@ public class OrchRouteBuilder extends RouteBuilder {
     private ProcessorDefinition<?> applySink(ProcessorDefinition<?> route, OrchDefinition.Node sink) throws Exception {
         JsonNode cfg = sink.config();
         String component = sink.component();
+        route = route.process(exchange -> { count(sink.id()); sample(sink.id(), exchange); });
+        if (dryRun) return route;
         
         return switch (component) {
             case "sink.mysql", "sink.postgresql", "sink.oracle" -> {
