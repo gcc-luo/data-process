@@ -223,7 +223,7 @@ public final class OrchDefinition {
             boolean dml = isSql && "DML".equals(n.config().path("sqlMode").asText("SELECT"));
             boolean isMerge = "control.merge".equals(c.type());
             boolean isBranch = "control.branch".equals(c.type());
-            if (isSource || dml) hasTrigger = true;
+            if (isSource || isSql) hasTrigger = true;
             if (isSink || dml) terminals.add(n.id());
             if (isSource) {
                 if (di > 0) issues.add(Issue.error("EDGE_INCOMPATIBLE_PORT", "node", n.id(), null, "来源节点不能有数据入边"));
@@ -255,7 +255,7 @@ public final class OrchDefinition {
             if (!n.enabled()) issues.add(Issue.warn("NODE_DISABLED", "node", n.id(), "enabled", "节点已禁用，运行时将跳过"));
         }
         if (nodes.isEmpty()) issues.add(Issue.error("WORKFLOW_EMPTY", "workflow", null, null, "编排至少需要一个节点"));
-        else if (!hasTrigger) issues.add(Issue.error("NO_EXECUTABLE_SOURCE", "workflow", null, null, "编排需要至少一个来源节点或 DML SQL 脚本作为执行起点"));
+        else if (!hasTrigger) issues.add(Issue.error("NO_EXECUTABLE_SOURCE", "workflow", null, null, "编排需要至少一个来源节点或 SQL 脚本作为执行起点"));
         // every node must reach a terminal (sink / DML), otherwise data has no landing semantics
         var reaches = new HashSet<String>(terminals);
         var pending = new ArrayDeque<>(terminals);

@@ -38,12 +38,20 @@ public final class CamelRouteExecutor implements TaskExecutor {
         // 未实现的配置必须走兼容路径，不能悄然忽略。
         Set<Long> sourceIds = new HashSet<>();
         Set<Long> sinkIds = new HashSet<>();
+        int sqlNodes = 0;
         for (var node : definition.nodes) {
             // 流式读取中途失败的节点重试尚不能安全重放，继续使用兼容路径。
             if (!node.enabled() || node.retry().enabled()) return false;
             var cfg = node.config();
+            if ("transform.sql".equals(node.component())) {
+                sqlNodes++;
+                // DML 是终止步骤，等待终止型 DML 路由实现前继续走兼容执行器。
+                if (!"SELECT".equals(cfg.path("sqlMode").asText("SELECT"))) return false;
+                // SQL 脚本只能作为唯一的触发起点，不能接收任何上游边。
+                if (sqlNodes > 1 || definition.edges.stream().anyMatch(edge -> edge.to().equals(node.id()))) return false;
+            }
             long configuredId = cfg.path("sourceId").asLong();
-            if (configuredId > 0 && node.component().startsWith("source.")) sourceIds.add(configuredId);
+            if (configuredId > 0 && (node.component().startsWith("source.") || isSqlSelect(node))) sourceIds.add(configuredId);
             if (configuredId > 0 && node.component().startsWith("sink.")) sinkIds.add(configuredId);
             if (node.component().startsWith("sink.") && !Set.of("APPEND", "UPSERT").contains(cfg.path("writeMode").asText("APPEND"))) return false;
             // 检查组件类型是否已实现。
@@ -76,7 +84,7 @@ public final class CamelRouteExecutor implements TaskExecutor {
             var comp = OrchComponents.find(node.component());
             if (comp.isPresent()) {
                 String category = comp.get().category();
-                if (("SOURCE".equals(category) || "SINK".equals(category)) && isJdbcComponent(node)) {
+                if (("SOURCE".equals(category) || "SINK".equals(category) || isSqlSelect(node)) && isJdbcComponent(node)) {
                     long sourceId = node.config().path("sourceId").asLong();
                     if (!dataSources.containsKey(sourceId)) {
                         if (sourceRetry != null && node.id().equals(retrySource.id())) {
@@ -260,13 +268,18 @@ public final class CamelRouteExecutor implements TaskExecutor {
         return 10000;  // 1 万行以上推荐使用 Camel Route
     }
 
-    /** 只有 JDBC 组件才按 sourceId 解析连接；HTTP 节点的 sourceId=0 不是连接标识。 */
+    /** 只有 JDBC 语义组件才按 sourceId 解析连接；HTTP 节点的 sourceId=0 不是连接标识。 */
     private static boolean isJdbcComponent(OrchDefinition.Node node) {
         var component = OrchComponents.find(node.component());
         if (component.isEmpty()) return false;
         if ("JDBC".equals(component.get().engine())) return true;
         return Set.of("source.mysql", "source.postgresql", "source.oracle",
-                      "sink.mysql", "sink.postgresql", "sink.oracle").contains(node.component());
+                      "sink.mysql", "sink.postgresql", "sink.oracle", "transform.sql").contains(node.component());
+    }
+
+    private static boolean isSqlSelect(OrchDefinition.Node node) {
+        return "transform.sql".equals(node.component())
+            && "SELECT".equals(node.config().path("sqlMode").asText("SELECT"));
     }
     
     /**
@@ -284,7 +297,7 @@ public final class CamelRouteExecutor implements TaskExecutor {
             // HTTP Sink
             case "sink.http" -> true;
             // Transform
-            case "transform.filter", "transform.mask", "transform.calc", "transform.field-map", "transform.clean", "control.branch", "control.merge" -> true;
+            case "transform.sql", "transform.filter", "transform.mask", "transform.calc", "transform.field-map", "transform.clean", "control.branch", "control.merge" -> true;
             // 未来可以添加更多
             // case "source.kafka" -> true;
             // case "sink.kafka" -> true;

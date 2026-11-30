@@ -245,64 +245,19 @@ public class OrchRouteBuilder extends RouteBuilder {
 
         return switch (component) {
             case "source.mysql", "source.postgresql", "source.oracle" -> {
-                long sourceId = cfg.path("sourceId").asLong();
-                DataSource ds = dataSources.get(sourceId);
-                if (ds == null) {
-                    throw new IllegalArgumentException("数据源不存在：" + sourceId);
-                }
-
-                // 注册 DataSource 到 Camel 注册表
-                String dsRef = routeId + "_source_" + sourceId;
-                getContext().getRegistry().bind(dsRef, new CancellableDataSource(ds, cancel, source.timeoutSeconds(), cfg.path("fetchSize").asInt(500)));
-                boundDataSources.add(dsRef);
-
-                String sql = buildSourceSql(cfg);
-                var parsed = SqlParameters.parse(sql);
-                Map<String, String> types = new HashMap<>();
-                for (var variable : definition.variables) types.put(variable.name(), variable.type());
-                types.put(OrchDefinition.BUILTIN_BUSINESS_DATE, "DATE");
-                types.put("last_tie_breaker", "STRING");
-                List<Object> parameters = new ArrayList<>();
-                for (String name : parsed.names()) {
-                    if (!variables.containsKey(name)) throw new IllegalArgumentException("缺少参数值: " + name);
-                    parameters.add(SqlParameters.convert(types.get(name), variables.get(name), name));
-                }
-
-                // 使用 camel-sql 组件流式读取
-                // outputType=StreamList: 返回 Stream<List<Map>>，支持大数据流式处理
-                yield route
-                    .log("Source: 执行 SQL: " + sql)
-                    .process(exchange -> {
-                        exchange.setProperty("orch.currentNode", source.id());
-                        exchange.setProperty("orch.sourceQueryActive", true);
-                        exchange.getIn().setHeader("CamelSqlQuery", parsed.jdbcSql());
-                        exchange.getIn().setBody(parameters);
-                    })
-                    .to("sql:dummy?dataSource=#" + dsRef + "&outputType=StreamList&usePlaceholder=false")
-                    .process(exchange -> exchange.setProperty("orch.sourceQueryActive", false))
-                    .log("Source: 读取完成，结果类型：${body.getClass().getName}")
-                    // 流式拆分：每行一个 Exchange，内存恒定
-                    .split(body()).streaming().stopOnException()
-                    .process(exchange -> {
-                        checkCancelled();
-                        Map<?, ?> row = exchange.getIn().getBody(Map.class);
-                        if (row != null) {
-                            Map<String, Object> normalized = new LinkedHashMap<>();
-                            row.forEach((key, value) -> normalized.put(String.valueOf(key).toLowerCase(Locale.ROOT), OrchTaskExecutor.convert(value)));
-                            exchange.getIn().setBody(normalized);
-                        }
-                        if (cfg.path("incremental").asBoolean(false) && row != null) {
-                            Map<String, Object> normalized = exchange.getIn().getBody(Map.class);
-                            String field = cfg.path("watermarkColumn").asText("").toLowerCase(Locale.ROOT);
-                            String tieField = cfg.path("tieBreakerColumn").asText("").toLowerCase(Locale.ROOT);
-                            Object raw = normalized.get(field), rawTie = normalized.get(tieField);
-                            String watermark = raw == null ? null : String.valueOf(raw);
-                            String tie = rawTie == null ? null : String.valueOf(rawTie);
-                            String[] current = watermarkMax.get(source.id());
-                            if (watermark != null && (current == null || WatermarkStore.greater(watermark, tie, current[0], current[1]))) watermarkMax.put(source.id(), new String[]{watermark, tie});
-                        }
-                        count(source.id()); countOutput(source.id()); sample(source.id(), exchange);
-                    });
+                yield applySqlRead(route, source, buildSourceSql(cfg), cfg.path("sourceId").asLong(),
+                    cfg.path("fetchSize").asInt(500), true);
+            }
+            case "transform.sql" -> {
+                String sql = cfg.path("sql").asText("");
+                if (sql.isBlank()) throw new IllegalArgumentException("节点 " + source.id() + " 的 SQL 不能为空");
+                if (!"SELECT".equals(cfg.path("sqlMode").asText("SELECT")))
+                    throw new IllegalArgumentException("节点 " + source.id() + " 的 SQL 脚本不是 SELECT 模式，不能作为 Camel 来源");
+                if (SqlParameters.hasMultipleStatements(sql))
+                    throw new IllegalArgumentException("节点 " + source.id() + " 的 SQL 不允许多语句");
+                if (!Set.of("SELECT", "WITH").contains(SqlParameters.firstKeyword(sql)))
+                    throw new IllegalArgumentException("节点 " + source.id() + " 的查询 SQL 必须以 SELECT/WITH 开头");
+                yield applySqlRead(route, source, sql, cfg.path("sourceId").asLong(), cfg.path("fetchSize").asInt(500), false);
             }
             case "source.http" -> {
                 var fetcher = new HttpSourceFetcher(httpTargetGuard);
@@ -332,6 +287,71 @@ public class OrchRouteBuilder extends RouteBuilder {
             }
             default -> throw new IllegalArgumentException("不支持的 Source 组件：" + component);
         };
+    }
+
+    /**
+     * JDBC 读取流水线：source.* 与 SELECT 模式 transform.sql 共用。
+     * trackWatermark=false 时不读取 transform.sql 不支持的增量水位配置。
+     */
+    private ProcessorDefinition<?> applySqlRead(ProcessorDefinition<?> route, OrchDefinition.Node source,
+                                                String sql, long sourceId, int fetchSize,
+                                                boolean trackWatermark) throws Exception {
+        JsonNode cfg = source.config();
+        DataSource ds = dataSources.get(sourceId);
+        if (ds == null) {
+            throw new IllegalArgumentException("数据源不存在：" + sourceId);
+        }
+
+        // 注册 DataSource 到 Camel 注册表
+        String dsRef = routeId + "_source_" + sourceId;
+        getContext().getRegistry().bind(dsRef, new CancellableDataSource(ds, cancel, source.timeoutSeconds(), fetchSize));
+        boundDataSources.add(dsRef);
+
+        var parsed = SqlParameters.parse(sql);
+        Map<String, String> types = new HashMap<>();
+        for (var variable : definition.variables) types.put(variable.name(), variable.type());
+        types.put(OrchDefinition.BUILTIN_BUSINESS_DATE, "DATE");
+        types.put("last_tie_breaker", "STRING");
+        List<Object> parameters = new ArrayList<>();
+        for (String name : parsed.names()) {
+            if (!variables.containsKey(name)) throw new IllegalArgumentException("缺少参数值: " + name);
+            parameters.add(SqlParameters.convert(types.get(name), variables.get(name), name));
+        }
+
+        // 使用 camel-sql 组件流式读取
+        // outputType=StreamList: 返回 Stream<List<Map>>，支持大数据流式处理
+        return route
+            .log("Source: 执行 SQL: " + sql)
+            .process(exchange -> {
+                exchange.setProperty("orch.currentNode", source.id());
+                exchange.setProperty("orch.sourceQueryActive", true);
+                exchange.getIn().setHeader("CamelSqlQuery", parsed.jdbcSql());
+                exchange.getIn().setBody(parameters);
+            })
+            .to("sql:dummy?dataSource=#" + dsRef + "&outputType=StreamList&usePlaceholder=false")
+            .process(exchange -> exchange.setProperty("orch.sourceQueryActive", false))
+            .log("Source: 读取完成，结果类型：${body.getClass().getName}")
+            // 流式拆分：每行一个 Exchange，内存恒定
+            .split(body()).streaming().stopOnException()
+            .process(exchange -> {
+                checkCancelled();
+                Map<?, ?> row = exchange.getIn().getBody(Map.class);
+                if (row != null) {
+                    Map<String, Object> normalized = new LinkedHashMap<>();
+                    row.forEach((key, value) -> normalized.put(String.valueOf(key).toLowerCase(Locale.ROOT), OrchTaskExecutor.convert(value)));
+                    exchange.getIn().setBody(normalized);
+                    if (trackWatermark && cfg.path("incremental").asBoolean(false)) {
+                        String field = cfg.path("watermarkColumn").asText("").toLowerCase(Locale.ROOT);
+                        String tieField = cfg.path("tieBreakerColumn").asText("").toLowerCase(Locale.ROOT);
+                        Object raw = normalized.get(field), rawTie = normalized.get(tieField);
+                        String watermark = raw == null ? null : String.valueOf(raw);
+                        String tie = rawTie == null ? null : String.valueOf(rawTie);
+                        String[] current = watermarkMax.get(source.id());
+                        if (watermark != null && (current == null || WatermarkStore.greater(watermark, tie, current[0], current[1]))) watermarkMax.put(source.id(), new String[]{watermark, tie});
+                    }
+                }
+                count(source.id()); countOutput(source.id()); sample(source.id(), exchange);
+            });
     }
 
     /**
@@ -634,7 +654,8 @@ public class OrchRouteBuilder extends RouteBuilder {
         }
         OrchDefinition.Node source = ordered.get(0);
         OrchDefinition.Node sink = ordered.get(ordered.size() - 1);
-        if (!"SOURCE".equals(OrchComponents.find(source.component()).orElseThrow().category()) ||
+        String sourceCategory = OrchComponents.find(source.component()).orElseThrow().category();
+        if ((!"SOURCE".equals(sourceCategory) && !isSqlSelectTrigger(source)) ||
             !"SINK".equals(OrchComponents.find(sink.component()).orElseThrow().category())) {
             throw new IllegalArgumentException("需要完整的 source -> sink 链路");
         }
@@ -646,6 +667,11 @@ public class OrchRouteBuilder extends RouteBuilder {
             transforms.add(node);
         }
         return new Chain(source, sink, transforms);
+    }
+
+    private static boolean isSqlSelectTrigger(OrchDefinition.Node node) {
+        return "transform.sql".equals(node.component())
+            && "SELECT".equals(node.config().path("sqlMode").asText("SELECT"));
     }
 
     private record Chain(OrchDefinition.Node source, OrchDefinition.Node sink, List<OrchDefinition.Node> transforms) {}

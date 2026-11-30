@@ -114,6 +114,18 @@ class EngineSelectorTest {
     }
 
     @Test
+    void selectCamelRouteForSqlSelectSource() throws Exception {
+        // SELECT 模式的 SQL 脚本可直接作为链路起点
+        String def = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
+            "{\"id\":\"q\",\"component\":\"transform.sql\",\"name\":\"SQL\",\"enabled\":true,\"config\":{\"sourceId\":1,\"sqlMode\":\"SELECT\",\"sql\":\"SELECT id FROM t\"}}," +
+            "{\"id\":\"k\",\"component\":\"sink.mysql\",\"name\":\"写\",\"enabled\":true,\"config\":{\"sourceId\":2,\"table\":\"dst\",\"writeMode\":\"APPEND\"}}]," +
+            "\"edges\":[{\"id\":\"e1\",\"from\":\"q\",\"fromPort\":\"out\",\"to\":\"k\",\"toPort\":\"in\",\"kind\":\"DATA\"}]}";
+
+        var executor = selector.select(OrchDefinition.parse(M.readTree(def)));
+        assertEquals("CAMEL_ROUTE", executor.engineId());
+    }
+
+    @Test
     void selectCamelRouteForSupportedComponents() throws Exception {
         // source.mysql -> transform.filter -> sink.mysql，所有组件都有 Camel 实现
         String def = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
