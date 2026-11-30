@@ -31,7 +31,7 @@ class DispatchRejectionTest {
         var jdbc = new JdbcTemplate(db); var tx = new DataSourceTransactionManager(db); var tasks = new TaskVersionStore(jdbc, tx);
         long task = OrchFixtures.published(tasks, "task", "{}"); var defs = new WorkflowDefinitionStore(jdbc, tx);
         long workflow = defs.create("flow", List.of(new WorkflowDefinitionStore.Node("n", task, 1)), List.of());
-        var runs = new WorkflowRunStore(jdbc, tx, defs);
+        var runs = new WorkflowRunStore(jdbc, tx, defs, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class));
         var dispatcher = new WorkflowDispatcher(runs, mock(WorkflowWorker.class), runnable -> { throw new java.util.concurrent.RejectedExecutionException(); });
         long id = new TransactionTemplate(tx).execute(status -> {
             long run = runs.create(workflow, 1, LocalDate.now());

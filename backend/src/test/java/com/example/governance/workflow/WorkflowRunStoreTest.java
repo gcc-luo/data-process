@@ -18,7 +18,7 @@ class WorkflowRunStoreTest {
         long task = OrchFixtures.published(new TaskVersionStore(jdbc, tx), "task", "{}");
         var definitions = new WorkflowDefinitionStore(jdbc, tx);
         long workflow = definitions.create("daily", List.of(new WorkflowDefinitionStore.Node("a", task, 1), new WorkflowDefinitionStore.Node("b", task, 1)), List.of(new WorkflowGraph.Edge("a", "b")));
-        var runs = new WorkflowRunStore(jdbc, tx, definitions);
+        var runs = new WorkflowRunStore(jdbc, tx, definitions, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class));
         long run = runs.create(workflow, 1, LocalDate.of(2026, 11, 16));
         assertEquals(List.of("a"), runs.claimReady(run));
         assertTrue(runs.claimReady(run).isEmpty());
@@ -34,7 +34,7 @@ class WorkflowRunStoreTest {
         long task = OrchFixtures.published(new TaskVersionStore(jdbc, tx), "task", "{}");
         var definitions = new WorkflowDefinitionStore(jdbc, tx);
         long workflow = definitions.create("daily", List.of(new WorkflowDefinitionStore.Node("a", task, 1)), List.of());
-        var runs = new WorkflowRunStore(jdbc, tx, definitions);
+        var runs = new WorkflowRunStore(jdbc, tx, definitions, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class));
         long run = runs.create(workflow, 1, LocalDate.of(2026, 11, 16));
         var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
         var start = new java.util.concurrent.CountDownLatch(1);
@@ -51,7 +51,7 @@ class WorkflowRunStoreTest {
         long task = OrchFixtures.published(new TaskVersionStore(jdbc, tx), "task", "{}");
         var definitions = new WorkflowDefinitionStore(jdbc, tx);
         long workflow = definitions.create("daily", List.of(new WorkflowDefinitionStore.Node("a", task, 1)), List.of());
-        var runs = new WorkflowRunStore(jdbc, tx, definitions);
+        var runs = new WorkflowRunStore(jdbc, tx, definitions, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class));
         long run = runs.create(workflow, 1, LocalDate.of(2026, 11, 16));
         runs.claimReady(run);
         assertEquals(1, runs.markInterrupted());
@@ -65,7 +65,7 @@ class WorkflowRunStoreTest {
         long task = OrchFixtures.published(new TaskVersionStore(jdbc, tx), "task", "{}");
         var definitions = new WorkflowDefinitionStore(jdbc, tx);
         long workflow = definitions.create("daily", List.of(new WorkflowDefinitionStore.Node("a", task, 1), new WorkflowDefinitionStore.Node("b", task, 1)), List.of(new WorkflowGraph.Edge("a", "b")));
-        var runs = new WorkflowRunStore(jdbc, tx, definitions);
+        var runs = new WorkflowRunStore(jdbc, tx, definitions, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class));
         long run = runs.create(workflow, 1, LocalDate.of(2026, 11, 16));
         runs.claimReady(run); runs.finish(run, "a", true);
         runs.claimReady(run); runs.finish(run, "b", false);
@@ -82,7 +82,7 @@ class WorkflowRunStoreTest {
         long task = OrchFixtures.published(new TaskVersionStore(jdbc, tx), "task", "{}");
         var definitions = new WorkflowDefinitionStore(jdbc, tx);
         long workflow = definitions.create("daily", List.of(new WorkflowDefinitionStore.Node("a", task, 1)), List.of());
-        var runs = new WorkflowRunStore(jdbc, tx, definitions);
+        var runs = new WorkflowRunStore(jdbc, tx, definitions, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class));
         long run = runs.create(workflow, 1, LocalDate.of(2026, 11, 16));
         runs.claimReady(run); runs.finish(run, "a", false);
         var now = java.time.Instant.parse("2026-11-16T00:00:00Z");
@@ -103,7 +103,7 @@ class WorkflowRunStoreTest {
         var definitions = new WorkflowDefinitionStore(jdbc, tx);
         long a = definitions.create("a", List.of(new WorkflowDefinitionStore.Node("n",task,1)), List.of());
         long b = definitions.create("b", List.of(new WorkflowDefinitionStore.Node("n",task,1)), List.of());
-        var runs = new WorkflowRunStore(jdbc, tx, definitions);
+        var runs = new WorkflowRunStore(jdbc, tx, definitions, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class));
         long first = runs.create(a,1,LocalDate.of(2026,11,15));
         long second = runs.create(a,1,LocalDate.of(2026,11,16));
         runs.create(b,1,LocalDate.of(2026,11,16));

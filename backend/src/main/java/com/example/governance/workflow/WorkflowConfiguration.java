@@ -14,18 +14,25 @@ import org.springframework.transaction.PlatformTransactionManager;
 @Configuration
 @EnableScheduling
 public class WorkflowConfiguration {
+    static final String BUILTIN_COMPONENT_OWNER = "builtin";
+    @Bean com.example.governance.workflow.catalog.ComponentCatalog componentCatalog() {
+        var catalog = new com.example.governance.workflow.catalog.ComponentCatalog();
+        catalog.replace(BUILTIN_COMPONENT_OWNER, catalog.snapshot(), "initial", OrchComponents.all());
+        return catalog;
+    }
     @Bean TaskVersionStore taskVersionStore(JdbcTemplate jdbc, PlatformTransactionManager tx) { return new TaskVersionStore(jdbc, tx); }
     @Bean OrchDraftStore orchDraftStore(JdbcTemplate jdbc, PlatformTransactionManager tx) { return new OrchDraftStore(jdbc, tx); }
     @Bean TaskDirectoryStore taskDirectoryStore(JdbcTemplate jdbc, PlatformTransactionManager tx) { return new TaskDirectoryStore(jdbc, tx); }
     @Bean WorkflowDefinitionStore workflowDefinitionStore(JdbcTemplate jdbc, PlatformTransactionManager tx) { return new WorkflowDefinitionStore(jdbc, tx); }
-    @Bean WorkflowRunStore workflowRunStore(JdbcTemplate jdbc, PlatformTransactionManager tx, WorkflowDefinitionStore definitions) { return new WorkflowRunStore(jdbc, tx, definitions); }
+    @Bean WorkflowRunStore workflowRunStore(JdbcTemplate jdbc, PlatformTransactionManager tx, WorkflowDefinitionStore definitions,
+                                            TaskVersionStore tasks, CamelTaskRunner runner) { return new WorkflowRunStore(jdbc, tx, definitions, tasks, runner); }
     @Bean ExecutionDataSourceProvider executionDataSourceProvider(DataSourceStore sources, com.example.governance.assets.driver.ConnectionFactory factory) { return new ExecutionDataSourceProvider(sources, factory); }
     @Bean WatermarkStore watermarkStore(JdbcTemplate jdbc) { return new WatermarkStore(jdbc); }
     @Bean HttpTargetGuard httpTargetGuard(@org.springframework.beans.factory.annotation.Value("${governance.http.allowed-hosts:}") String allowedHosts) { return new HttpTargetGuard(allowedHosts); }
     @Bean(destroyMethod = "close") CamelTaskRunner camelTaskRunner(ExecutionDataSourceProvider provider, WatermarkStore watermarks, HttpTargetGuard guard,
             @org.springframework.beans.factory.annotation.Value("${governance.orch.max-artifact-rows:50000}") int maxArtifactRows,
-            org.apache.camel.CamelContext camelContext) throws Exception {
-        return new CamelTaskRunner(provider, watermarks, guard, maxArtifactRows, null, camelContext);
+            org.apache.camel.CamelContext camelContext, com.example.governance.workflow.catalog.ComponentCatalog catalog) throws Exception {
+        return new CamelTaskRunner(provider, watermarks, guard, maxArtifactRows, null, camelContext, catalog);
     }
     @Bean ThreadPoolTaskScheduler taskScheduler() {
         var scheduler = new ThreadPoolTaskScheduler(); scheduler.setPoolSize(3); scheduler.setThreadNamePrefix("scheduler-");
@@ -45,5 +52,5 @@ public class WorkflowConfiguration {
     @Bean TaskScheduleStore taskScheduleStore(JdbcTemplate jdbc, PlatformTransactionManager tx, TaskVersionStore tasks, TaskRunService runs) { return new TaskScheduleStore(jdbc, tx, tasks, runs); }
     @Bean TaskSchedulePoller taskSchedulePoller(TaskScheduleStore schedules) { return new TaskSchedulePoller(schedules); }
     @Bean WorkflowRetryPoller workflowRetryPoller(WorkflowRunStore runs, WorkflowDispatcher dispatcher) { return new WorkflowRetryPoller(runs, dispatcher); }
-    @Bean TaskDefinitionValidator taskDefinitionValidator(DataSourceStore sources) { return new TaskDefinitionValidator(sources); }
+    @Bean TaskDefinitionValidator taskDefinitionValidator(DataSourceStore sources, com.example.governance.workflow.catalog.ComponentCatalog catalog) { return new TaskDefinitionValidator(sources, catalog); }
 }

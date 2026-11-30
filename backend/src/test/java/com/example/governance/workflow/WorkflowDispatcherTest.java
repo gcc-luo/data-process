@@ -21,7 +21,7 @@ class WorkflowDispatcherTest {
         long task = OrchFixtures.published(tasks, "daily", OrchFixtures.dml(1, "INSERT INTO output_data(business_day) VALUES (:business_date)"));
         var definitions = new WorkflowDefinitionStore(jdbc, tx);
         long workflow = definitions.create("daily", List.of(new WorkflowDefinitionStore.Node("a", task, 1)), List.of());
-        var runs = new WorkflowRunStore(jdbc, tx, definitions);
+        var runs = new WorkflowRunStore(jdbc, tx, definitions, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class));
         long run = runs.create(workflow, 1, LocalDate.of(2026, 11, 16));
         try (var runner = new CamelTaskRunner(id -> business)) {
             var worker = new WorkflowWorker(runs, definitions, tasks, runner);

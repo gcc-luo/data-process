@@ -14,13 +14,19 @@ public final class WorkflowRunStore {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final WorkflowDefinitionStore definitions;
-    public WorkflowRunStore(JdbcTemplate jdbc, PlatformTransactionManager manager, WorkflowDefinitionStore definitions) {
+    private final TaskVersionStore tasks;
+    private final CamelTaskRunner runner;
+    public WorkflowRunStore(JdbcTemplate jdbc, PlatformTransactionManager manager, WorkflowDefinitionStore definitions,
+                            TaskVersionStore tasks, CamelTaskRunner runner) {
         this.jdbc = jdbc; this.transaction = new TransactionTemplate(manager); this.definitions = definitions;
+        this.tasks = java.util.Objects.requireNonNull(tasks, "tasks");
+        this.runner = java.util.Objects.requireNonNull(runner, "runner");
     }
     public long create(long workflowId, int version, LocalDate date) {
         if (date == null) throw new IllegalArgumentException("Business date is required");
         return transaction.execute(status -> {
             var definition = definitions.get(workflowId, version).orElseThrow(() -> new IllegalArgumentException("Unknown workflow version"));
+            requireExecutableComponents(definition, null);
             var key = new GeneratedKeyHolder();
             jdbc.update(connection -> {
                 var statement = connection.prepareStatement("INSERT INTO workflow_runs(workflow_id,workflow_version,business_date,state,created_at) VALUES (?,?,?,'PENDING',CURRENT_TIMESTAMP)", new String[]{"id"});
@@ -113,11 +119,26 @@ public final class WorkflowRunStore {
         if (now == null || limit < 1 || limit > 100) throw new IllegalArgumentException("Invalid retry query");
         return jdbc.query("SELECT DISTINCT n.run_id FROM workflow_run_nodes n JOIN workflow_runs r ON r.id=n.run_id WHERE n.state='RETRY_WAIT' AND n.next_retry_epoch<=? AND r.state IN ('WAITING','RUNNING') ORDER BY n.run_id LIMIT " + limit + "", (rs, row) -> rs.getLong(1), now.toEpochMilli());
     }
+    /** Run-id keyset page; reading never changes a retry's due time or state. */
+    public List<Long> dueRetriesAfter(java.time.Instant now, long afterId, int limit) {
+        return dueRetriesAfter(now, afterId, limit, Long.MAX_VALUE);
+    }
+    public long maxRunId() { return jdbc.queryForObject("SELECT COALESCE(MAX(id),0) FROM workflow_runs", Long.class); }
+    public List<Long> dueRetriesAfter(java.time.Instant now, long afterId, int limit, long upperId) {
+        if (now == null || afterId < 0 || upperId < 1 || limit < 1 || limit > 100) throw new IllegalArgumentException("Invalid retry query");
+        return jdbc.query("SELECT DISTINCT n.run_id FROM workflow_run_nodes n JOIN workflow_runs r ON r.id=n.run_id WHERE n.state='RETRY_WAIT' AND n.next_retry_epoch<=? AND r.state IN ('WAITING','RUNNING') AND n.run_id>? AND n.run_id<=? ORDER BY n.run_id LIMIT " + limit,
+                (rs, row) -> rs.getLong(1), now.toEpochMilli(), afterId, upperId);
+    }
     public boolean activateDueRetries(long runId, java.time.Instant now) {
         if (now == null) throw new IllegalArgumentException("Time is required");
         return transaction.execute(status -> {
             var run = lock(runId);
             if (!Set.of("WAITING", "RUNNING").contains(run.state())) return false;
+            var dueNodes = new HashSet<>(jdbc.queryForList("SELECT node_key FROM workflow_run_nodes WHERE run_id=? AND state='RETRY_WAIT' AND next_retry_epoch<=?", String.class, runId, now.toEpochMilli()));
+            if (!dueNodes.isEmpty()) {
+                dueNodes.addAll(jdbc.queryForList("SELECT node_key FROM workflow_run_nodes WHERE run_id=? AND state='PENDING'", String.class, runId));
+                requireExecutableComponents(definitions.get(run.workflowId(), run.version()).orElseThrow(), dueNodes);
+            }
             int updated = jdbc.update("UPDATE workflow_run_nodes SET state='PENDING',next_retry_epoch=NULL WHERE run_id=? AND state='RETRY_WAIT' AND next_retry_epoch<=?", runId, now.toEpochMilli());
             if (updated > 0) jdbc.update("UPDATE workflow_runs SET state=CASE WHEN EXISTS (SELECT 1 FROM workflow_run_nodes WHERE run_id=? AND state='RUNNING') THEN 'RUNNING' ELSE 'PENDING' END WHERE id=?", runId, runId);
             return updated > 0;
@@ -136,6 +157,8 @@ public final class WorkflowRunStore {
         transaction.executeWithoutResult(status -> {
             var run = lock(runId);
             if (!Set.of("FAILED", "INTERRUPTED").contains(run.state())) throw new IllegalStateException("Run cannot be retried");
+            var retryNodes = new HashSet<>(jdbc.queryForList("SELECT node_key FROM workflow_run_nodes WHERE run_id=? AND state IN ('FAILED','INTERRUPTED','RETRY_WAIT','PENDING')", String.class, runId));
+            if (!retryNodes.isEmpty()) requireExecutableComponents(definitions.get(run.workflowId(), run.version()).orElseThrow(), retryNodes);
             jdbc.update("UPDATE workflow_run_nodes SET state='PENDING',started_at=NULL,finished_at=NULL,next_retry_epoch=NULL WHERE run_id=? AND state IN ('FAILED','INTERRUPTED','RETRY_WAIT')", runId);
             jdbc.update("UPDATE workflow_runs SET state='PENDING' WHERE id=?", runId);
         });
@@ -151,6 +174,21 @@ public final class WorkflowRunStore {
     public String status(long runId) { return jdbc.queryForObject("SELECT state FROM workflow_runs WHERE id=?", String.class, runId); }
     public int currentAttempt(long runId, String node) {
         return jdbc.queryForObject("SELECT COALESCE(MAX(attempt_no),1) FROM workflow_node_attempts WHERE run_id=? AND node_key=?", Integer.class, runId, node);
+    }
+    public void requireWorkflowExecutableComponents(long workflowId, int version) {
+        requireExecutableComponents(definitions.get(workflowId, version)
+                .orElseThrow(() -> new IllegalArgumentException("Unknown workflow version")), null);
+    }
+    private void requireExecutableComponents(WorkflowDefinitionStore.Definition definition, Set<String> selectedNodes) {
+        for (var node : definition.nodes()) {
+            if (selectedNodes != null && !selectedNodes.contains(node.key())) continue;
+            var task = tasks.findVersion(node.taskId(), node.taskVersion())
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown task version: " + node.key()));
+            try { runner.requireExecutableComponents(task); }
+            catch (OrchDefinition.ComponentUnavailableException ex) {
+                throw new OrchDefinition.ComponentUnavailableException(node.key(), ex);
+            }
+        }
     }
     public RunLogSink nodeLogSink(long runId, String node) { return new DbRunLogSink(jdbc, "WORKFLOW_NODE", runId, node, currentAttempt(runId, node)); }
     /** 传入业务日志 sink：stats 写入失败的 WARN 与业务日志共用行号计数。 */

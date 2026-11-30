@@ -1,6 +1,7 @@
 package com.example.governance.workflow;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.example.governance.workflow.catalog.ComponentCatalog;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -36,6 +37,14 @@ public final class OrchDefinition {
     public record Issue(String code, String severity, String targetType, String targetId, String field, String message) {
         public static Issue error(String code, String targetType, String targetId, String field, String message) { return new Issue(code, "ERROR", targetType, targetId, field, message); }
         public static Issue warn(String code, String targetType, String targetId, String field, String message) { return new Issue(code, "WARNING", targetType, targetId, field, message); }
+    }
+    public static final class ComponentUnavailableException extends IllegalArgumentException {
+        public ComponentUnavailableException(String nodeId, String component) {
+            super("节点 " + nodeId + " 的组件不可执行: " + component);
+        }
+        public ComponentUnavailableException(String workflowNodeId, ComponentUnavailableException cause) {
+            super("工作流节点 " + workflowNodeId + "：" + cause.getMessage(), cause);
+        }
     }
     public record Layout(double zoom, double viewportX, double viewportY) {}
 
@@ -115,10 +124,39 @@ public final class OrchDefinition {
 
     /** Full semantic validation; empty error list means publishable. */
     public List<Issue> validate(DataSourceResolver sources) {
+        return validate(sources, OrchComponents::find);
+    }
+
+    /** Validate against one catalog snapshot. Plugin registrations remain unavailable until runtime factories exist. */
+    public List<Issue> validate(DataSourceResolver sources, ComponentCatalog.Snapshot snapshot) {
+        java.util.Objects.requireNonNull(snapshot, "snapshot");
+        return validate(sources, type -> snapshot.find(type)
+                .filter(entry -> WorkflowConfiguration.BUILTIN_COMPONENT_OWNER.equals(entry.owner()))
+                .filter(entry -> OrchComponents.find(type).filter(entry.component()::equals).isPresent())
+                .map(ComponentCatalog.Entry::component));
+    }
+
+    /** Reject unsupported runtime components before any node or external I/O is executed. */
+    void requireExecutableComponents(ComponentCatalog.Snapshot snapshot) {
+        for (Node node : nodes) {
+            var builtin = OrchComponents.find(node.component());
+            boolean available = builtin.isPresent() && builtin.get().enabled();
+            if (snapshot != null) {
+                available = available && snapshot.find(node.component())
+                        .filter(entry -> WorkflowConfiguration.BUILTIN_COMPONENT_OWNER.equals(entry.owner()))
+                        .filter(entry -> builtin.filter(entry.component()::equals).isPresent())
+                        .map(entry -> entry.component().enabled()).orElse(false);
+            }
+            if (!available) throw new ComponentUnavailableException(node.id(), node.component());
+        }
+    }
+
+    private List<Issue> validate(DataSourceResolver sources,
+            java.util.function.Function<String, Optional<OrchComponents.Component>> lookup) {
         var issues = new ArrayList<Issue>();
         var components = new HashMap<String, OrchComponents.Component>();
         for (Node n : nodes) {
-            var def = OrchComponents.find(n.component());
+            var def = lookup.apply(n.component());
             if (def.isEmpty()) { issues.add(Issue.error("COMPONENT_NOT_SUPPORTED", "node", n.id(), "component", "未知组件: " + n.component())); continue; }
             var c = def.get();
             components.put(n.id(), c);

@@ -21,7 +21,7 @@ class TaskConcurrencyIntegrationTest {
         Flyway.configure().dataSource(db).load().migrate(); var jdbc = new JdbcTemplate(db); var tx = new DataSourceTransactionManager(db);
         var tasks = new TaskVersionStore(jdbc,tx); long task=OrchFixtures.published(tasks,"task","{}");
         var defs=new WorkflowDefinitionStore(jdbc,tx); long flow=defs.create("flow",List.of(new WorkflowDefinitionStore.Node("a",task,1)),List.of());
-        var runs=new WorkflowRunStore(jdbc,tx,defs); long run=runs.create(flow,1,LocalDate.now());
+        var runs=new WorkflowRunStore(jdbc, tx, defs, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class)); long run=runs.create(flow,1,LocalDate.now());
         var started=new CountDownLatch(1); var release=new CountDownLatch(1); var active=new AtomicInteger();
         var runner=mock(CamelTaskRunner.class);
         // 任务路径经七参重载、工作流路径经四参重载；mock 不走真实委托，历史重载一并打桩

@@ -62,6 +62,22 @@ public final class WorkflowScheduleStore {
         if (now == null || limit < 1 || limit > 100) throw new IllegalArgumentException("Invalid due query");
         return jdbc.query("SELECT id FROM workflow_schedules WHERE enabled=TRUE AND next_fire_epoch<=? ORDER BY next_fire_epoch,id LIMIT " + limit + "", (rs, row) -> rs.getLong(1), now.toEpochMilli());
     }
+    public record DueSchedule(long id, long nextFireEpoch) {}
+    public long maxScheduleId() { return jdbc.queryForObject("SELECT COALESCE(MAX(id),0) FROM workflow_schedules", Long.class); }
+    /** Keyset page for a fair bounded poll; reading never advances a schedule. */
+    public List<DueSchedule> dueAfter(Instant now, Long afterEpoch, long afterId, int limit) {
+        return dueAfter(now, afterEpoch, afterId, limit, Long.MAX_VALUE);
+    }
+    public List<DueSchedule> dueAfter(Instant now, Long afterEpoch, long afterId, int limit, long upperId) {
+        if (now == null || limit < 1 || limit > 100 || afterId < 0 || upperId < 1 || (afterEpoch == null && afterId != 0))
+            throw new IllegalArgumentException("Invalid due query");
+        String sql = "SELECT id,next_fire_epoch FROM workflow_schedules WHERE enabled=TRUE AND next_fire_epoch<=? AND id<=?";
+        if (afterEpoch != null) sql += " AND (next_fire_epoch>? OR (next_fire_epoch=? AND id>?))";
+        sql += " ORDER BY next_fire_epoch,id LIMIT " + limit;
+        var mapper = (org.springframework.jdbc.core.RowMapper<DueSchedule>) (rs, row) -> new DueSchedule(rs.getLong(1), rs.getLong(2));
+        return afterEpoch == null ? jdbc.query(sql, mapper, now.toEpochMilli(), upperId)
+                : jdbc.query(sql, mapper, now.toEpochMilli(), upperId, afterEpoch, afterEpoch, afterId);
+    }
     public Optional<Long> fireDue(long scheduleId, Instant now) {
         if (now == null) throw new IllegalArgumentException("Time is required");
         return tx.execute(status -> {

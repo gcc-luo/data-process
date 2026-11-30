@@ -39,9 +39,16 @@ public class TaskRunService {
     }
     @Transactional
     public long start(long taskId, int version, LocalDate date, Authentication auth) { return start(taskId, version, date, null, auth); }
+    /** Preflight for a schedule without creating or dispatching a run. */
+    public void requireExecutableComponents(long taskId, int version) {
+        var task = tasks.findVersion(taskId, version).orElseThrow(() -> new IllegalArgumentException("Invalid task version"));
+        runner.requireExecutableComponents(task);
+    }
     @Transactional
     public long start(long taskId, int version, LocalDate date, com.fasterxml.jackson.databind.JsonNode variables, Authentication auth) {
-        if (date == null || tasks.findVersion(taskId, version).isEmpty()) throw new IllegalArgumentException("Invalid task version or business date");
+        if (date == null) throw new IllegalArgumentException("Invalid task version or business date");
+        var task = tasks.findVersion(taskId, version).orElseThrow(() -> new IllegalArgumentException("Invalid task version or business date"));
+        runner.requireExecutableComponents(task);
         String parameters = null;
         if (variables != null && !variables.isNull()) {
             if (!variables.isObject()) throw new IllegalArgumentException("运行变量必须是对象");
@@ -72,6 +79,8 @@ public class TaskRunService {
         if (rows.isEmpty() || rows.get(0).taskId() != taskId) throw new IllegalArgumentException("Unknown task run");
         var run = rows.get(0);
         if (!java.util.Set.of("FAILED", "INTERRUPTED").contains(run.state())) throw new IllegalStateException("Task run cannot be retried");
+        var pinned = tasks.findVersion(taskId, run.version()).orElseThrow(() -> new IllegalArgumentException("Invalid task version"));
+        runner.requireExecutableComponents(pinned);
         int attempt = Math.addExact(run.attempt(), 1);
         jdbc.update("UPDATE task_runs SET state='PENDING',attempt_no=?,started_at=NULL,finished_at=NULL,error_message=NULL WHERE id=?",attempt,runId);
         jdbc.update("INSERT INTO task_run_attempts(run_id,attempt_no,state) VALUES (?,?,'PENDING')",runId,attempt);

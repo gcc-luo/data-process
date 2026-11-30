@@ -42,8 +42,9 @@ public class WorkflowController {
     }
     record RunRequest(int version, LocalDate businessDate) {}
     @PostMapping("/api/workflows/{id}/runs")
-    ResponseEntity<Map<String, Long>> start(@PathVariable long id, @RequestBody RunRequest request, Authentication authentication) {
+    ResponseEntity<?> start(@PathVariable long id, @RequestBody RunRequest request, Authentication authentication) {
         try { return ResponseEntity.accepted().body(Map.of("id", runService.start(id, request.version(), request.businessDate(), authentication))); }
+        catch (OrchDefinition.ComponentUnavailableException ex) { return ResponseEntity.unprocessableEntity().body(Map.of("error", ex.getMessage())); }
         catch (IllegalArgumentException ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid workflow run"); }
     }
     @GetMapping("/api/workflows/{id}/runs")
@@ -54,8 +55,9 @@ public class WorkflowController {
     @GetMapping("/api/runs/{id}")
     WorkflowRunStore.RunView run(@PathVariable long id) { return runs.view(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)); }
     @PostMapping("/api/runs/{id}/retry")
-    ResponseEntity<Void> retry(@PathVariable long id, Authentication authentication) {
+    ResponseEntity<?> retry(@PathVariable long id, Authentication authentication) {
         try { runService.retry(id, authentication); return ResponseEntity.accepted().build(); }
+        catch (OrchDefinition.ComponentUnavailableException ex) { return ResponseEntity.unprocessableEntity().body(Map.of("error", ex.getMessage())); }
         catch (IllegalArgumentException ex) { throw new ResponseStatusException(HttpStatus.NOT_FOUND); }
         catch (IllegalStateException ex) { throw new ResponseStatusException(HttpStatus.CONFLICT, "Run cannot be retried"); }
     }
@@ -84,8 +86,9 @@ public class WorkflowController {
     }
     record BackfillRequest(int version, LocalDate startDate, LocalDate endDate) {}
     @PostMapping("/api/workflows/{id}/backfill")
-    ResponseEntity<Map<String, List<Long>>> backfill(@PathVariable long id, @RequestBody BackfillRequest request, Authentication authentication) {
+    ResponseEntity<?> backfill(@PathVariable long id, @RequestBody BackfillRequest request, Authentication authentication) {
         try { return ResponseEntity.accepted().body(Map.of("ids", runService.backfill(id, request.version(), request.startDate(), request.endDate(), authentication))); }
+        catch (OrchDefinition.ComponentUnavailableException ex) { return ResponseEntity.unprocessableEntity().body(Map.of("error", ex.getMessage())); }
         catch (IllegalArgumentException ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid backfill configuration"); }
     }
     record VersionRequest(List<WorkflowDefinitionStore.Node> nodes, List<WorkflowGraph.Edge> edges) {}

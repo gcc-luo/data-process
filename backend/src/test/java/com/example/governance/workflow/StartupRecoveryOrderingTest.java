@@ -56,7 +56,7 @@ class StartupRecoveryOrderingTest {
         long task = OrchFixtures.published(new TaskVersionStore(jdbc, tx), "pending", "{}");
         var defs = new WorkflowDefinitionStore(jdbc, tx);
         long workflow = defs.create("pending", List.of(new WorkflowDefinitionStore.Node("n", task, 1)), List.of());
-        long run = new WorkflowRunStore(jdbc, tx, defs).create(workflow, 1, LocalDate.of(2026, 11, 16));
+        long run = new WorkflowRunStore(jdbc, tx, defs, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class)).create(workflow, 1, LocalDate.of(2026, 11, 16));
         jdbc.update("INSERT INTO task_runs(id,task_id,task_version,business_date,state,created_at,attempt_no) VALUES (101,?,1,?,'PENDING',CURRENT_TIMESTAMP,1)", task, java.sql.Date.valueOf(LocalDate.of(2026, 11, 16)));
         jdbc.update("INSERT INTO task_run_attempts(run_id,attempt_no,state) VALUES (101,1,'PENDING')");
         int port; try (var reserved = new ServerSocket(0)) { port = reserved.getLocalPort(); }

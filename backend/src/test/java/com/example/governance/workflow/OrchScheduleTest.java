@@ -12,6 +12,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Task cron schedule: upsert validation, due firing advances atomically, unpublished tasks skip. */
 class OrchScheduleTest {
+    @Test void dueKeysetPagesWithoutChangingScheduleTime() {
+        var db = OrchFixtures.h2(); var jdbc = new JdbcTemplate(db); var tx = new DataSourceTransactionManager(db);
+        var tasks = new TaskVersionStore(jdbc, tx);
+        long a = OrchFixtures.published(tasks, "a", "{}");
+        long b = OrchFixtures.published(tasks, "b", "{}");
+        var schedules = new TaskScheduleStore(jdbc, tx, tasks, runs(jdbc, tasks));
+        var now = Instant.parse("2026-11-21T00:00:00Z");
+        var first = schedules.upsert(a, "0 * * * * *", "UTC", true, now.minusSeconds(60));
+        var second = schedules.upsert(b, "0 * * * * *", "UTC", true, now.minusSeconds(60));
+        var page = schedules.dueAfter(now, null, 0, 1);
+        assertEquals(first.id(), page.get(0).id());
+        var rest = schedules.dueAfter(now, page.get(0).nextFireEpoch(), page.get(0).id(), 1);
+        assertEquals(second.id(), rest.get(0).id());
+        assertEquals(2, schedules.due(now, 10).size());
+    }
     private TaskRunService runs(JdbcTemplate jdbc, TaskVersionStore tasks) {
         var executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(1); executor.setMaxPoolSize(1); executor.setQueueCapacity(10); executor.initialize();

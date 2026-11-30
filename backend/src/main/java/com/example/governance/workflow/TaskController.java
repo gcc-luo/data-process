@@ -2,6 +2,7 @@ package com.example.governance.workflow;
 
 import com.example.governance.assets.DataSourceStore;
 import com.example.governance.security.AuditLog;
+import com.example.governance.workflow.catalog.ComponentCatalog;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -31,9 +32,11 @@ public class TaskController {
     private final CamelTaskRunner testRunner;
     private final TaskScheduleStore schedules;
     private final OrchQueryService queryService;
+    private final ComponentCatalog componentCatalog;
 
-    public TaskController(TaskVersionStore tasks, OrchDraftStore drafts, DataSourceStore sources, AuditLog audit, TaskRunService runs, CamelTaskRunner testRunner, TaskScheduleStore schedules, OrchQueryService queryService) {
+    public TaskController(TaskVersionStore tasks, OrchDraftStore drafts, DataSourceStore sources, AuditLog audit, TaskRunService runs, CamelTaskRunner testRunner, TaskScheduleStore schedules, OrchQueryService queryService, ComponentCatalog componentCatalog) {
         this.runs = runs; this.tasks = tasks; this.drafts = drafts; this.sources = sources; this.audit = audit; this.testRunner = testRunner; this.schedules = schedules; this.queryService = queryService;
+        this.componentCatalog = componentCatalog;
     }
 
     public record LastRunView(String state, java.time.LocalDateTime startedAt, java.time.LocalDateTime finishedAt) {}
@@ -128,7 +131,7 @@ public class TaskController {
         catch (IllegalArgumentException ex) {
             return Map.of("valid", false, "errors", List.of(Map.of("code", "DEFINITION_INVALID", "severity", "ERROR", "targetType", "workflow", "targetId", "", "field", "", "message", ex.getMessage())), "warnings", List.of());
         }
-        var issues = parsed.validate(sourceId -> sources.find(sourceId).map(com.example.governance.assets.DataSourceDefinition::type));
+        var issues = parsed.validate(sourceId -> sources.find(sourceId).map(com.example.governance.assets.DataSourceDefinition::type), componentCatalog.snapshot());
         var errors = issues.stream().filter(i -> "ERROR".equals(i.severity())).toList();
         var warnings = issues.stream().filter(i -> "WARNING".equals(i.severity())).toList();
         if (!errors.isEmpty()) return Map.of("valid", false, "errors", errors, "warnings", warnings);
@@ -216,11 +219,12 @@ public class TaskController {
 
     record RunRequest(Integer version, java.time.LocalDate businessDate, JsonNode variables) {}
     @PostMapping("/api/tasks/{id}/runs")
-    ResponseEntity<Map<String, Long>> run(@PathVariable long id, @RequestBody RunRequest request, Authentication auth) {
+    ResponseEntity<?> run(@PathVariable long id, @RequestBody RunRequest request, Authentication auth) {
         try {
             int version = request.version() == null ? publishedVersion(id) : request.version();
             return ResponseEntity.accepted().body(Map.of("id", runs.start(id, version, request.businessDate(), request.variables(), auth)));
-        } catch (IllegalArgumentException ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage()); }
+        } catch (OrchDefinition.ComponentUnavailableException ex) { return ResponseEntity.unprocessableEntity().body(Map.of("error", ex.getMessage())); }
+        catch (IllegalArgumentException ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage()); }
         catch (IllegalStateException ex) { throw new ResponseStatusException(HttpStatus.CONFLICT, ex.getMessage()); }
     }
 
@@ -241,14 +245,22 @@ public class TaskController {
     List<TaskRunService.View> runs(@PathVariable long id) { return runs.list(id); }
 
     @PostMapping("/api/tasks/{id}/runs/{runId}/retry")
-    ResponseEntity<Void> retry(@PathVariable long id, @PathVariable long runId, Authentication auth) {
+    ResponseEntity<?> retry(@PathVariable long id, @PathVariable long runId, Authentication auth) {
         try { runs.retry(id, runId, auth); return ResponseEntity.accepted().build(); }
+        catch (OrchDefinition.ComponentUnavailableException ex) { return ResponseEntity.unprocessableEntity().body(Map.of("error", ex.getMessage())); }
         catch (IllegalArgumentException ex) { throw new ResponseStatusException(HttpStatus.NOT_FOUND); }
         catch (IllegalStateException ex) { throw new ResponseStatusException(HttpStatus.CONFLICT, "Task run cannot be retried"); }
     }
 
     @GetMapping("/api/orch/components")
-    List<OrchComponents.Component> components() { return OrchComponents.all(); }
+    List<OrchComponents.Component> components() {
+        // External registrations are not executable yet: expose only the existing built-in set.
+        return componentCatalog.snapshot().entries().stream()
+                .filter(entry -> WorkflowConfiguration.BUILTIN_COMPONENT_OWNER.equals(entry.owner()))
+                .filter(entry -> OrchComponents.find(entry.component().type()).filter(entry.component()::equals).isPresent())
+                .map(ComponentCatalog.Entry::component)
+                .toList();
+    }
 
     record SchemaRequest(Long sourceId, String sql, JsonNode values, JsonNode types) {}
     @PostMapping("/api/orch/schema")

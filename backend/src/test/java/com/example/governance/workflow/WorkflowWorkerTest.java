@@ -24,7 +24,7 @@ class WorkflowWorkerTest {
         long second = OrchFixtures.published(tasks, "second", orch("fail"));
         var definitions = new WorkflowDefinitionStore(jdbc, tx);
         long workflow = definitions.create("daily", List.of(new WorkflowDefinitionStore.Node("a", first, 1), new WorkflowDefinitionStore.Node("b", second, 1)), List.of(new WorkflowGraph.Edge("a", "b")));
-        var runs = new WorkflowRunStore(jdbc, tx, definitions);
+        var runs = new WorkflowRunStore(jdbc, tx, definitions, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class));
         long run = runs.create(workflow, 1, LocalDate.of(2026, 11, 16));
         tasks.addVersion(first, orch("new"));
         var seen = new ArrayList<String>();
@@ -45,7 +45,7 @@ class WorkflowWorkerTest {
         long task = OrchFixtures.published(tasks, "task", "{\"schemaVersion\":1,\"nodes\":[],\"edges\":[],\"retry\":{\"safe\":true,\"maxRetries\":1,\"delaySeconds\":30}}");
         var definitions = new WorkflowDefinitionStore(jdbc, tx);
         long workflow = definitions.create("daily", List.of(new WorkflowDefinitionStore.Node("a", task, 1)), List.of());
-        var runs = new WorkflowRunStore(jdbc, tx, definitions); long run = runs.create(workflow, 1, LocalDate.of(2026, 11, 16));
+        var runs = new WorkflowRunStore(jdbc, tx, definitions, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class)); long run = runs.create(workflow, 1, LocalDate.of(2026, 11, 16));
         var now = java.time.Instant.parse("2026-11-16T00:00:00Z"); var count = new java.util.concurrent.atomic.AtomicInteger();
         var worker = new WorkflowWorker(runs, definitions, tasks, (version, date) -> { if (count.getAndIncrement() == 0) throw new IllegalStateException(); }, java.time.Clock.fixed(now, java.time.ZoneOffset.UTC));
         worker.process(run); assertEquals("WAITING", runs.status(run));
@@ -59,7 +59,7 @@ class WorkflowWorkerTest {
         long first = OrchFixtures.published(tasks, "first", "{}"); long second = OrchFixtures.published(tasks, "second", "{}"); long join = OrchFixtures.published(tasks, "join", "{}");
         var definitions = new WorkflowDefinitionStore(jdbc, tx);
         long workflow = definitions.create("parallel", List.of(new WorkflowDefinitionStore.Node("a", first, 1), new WorkflowDefinitionStore.Node("b", second, 1), new WorkflowDefinitionStore.Node("c", join, 1)), List.of(new WorkflowGraph.Edge("a", "c"), new WorkflowGraph.Edge("b", "c")));
-        var runs = new WorkflowRunStore(jdbc, tx, definitions); long run = runs.create(workflow, 1, LocalDate.now());
+        var runs = new WorkflowRunStore(jdbc, tx, definitions, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class)); long run = runs.create(workflow, 1, LocalDate.now());
         var started = new java.util.concurrent.CountDownLatch(2); var completed = new java.util.concurrent.atomic.AtomicInteger();
         var worker = new WorkflowWorker(runs, definitions, tasks, (task, date) -> {
             if (task.taskId() == join) { if (completed.get() != 2) throw new IllegalStateException("join before branches"); return; }
@@ -72,7 +72,7 @@ class WorkflowWorkerTest {
         Flyway.configure().dataSource(db).load().migrate(); var jdbc = new JdbcTemplate(db); var tx = new DataSourceTransactionManager(db);
         var tasks = new TaskVersionStore(jdbc, tx); long task = OrchFixtures.published(tasks, "task", "{}");
         var definitions = new WorkflowDefinitionStore(jdbc, tx); long flow = definitions.create("flow", List.of(new WorkflowDefinitionStore.Node("a",task,1)), List.of());
-        var runs = new WorkflowRunStore(jdbc, tx, definitions); long one = runs.create(flow,1,LocalDate.now()), two = runs.create(flow,1,LocalDate.now());
+        var runs = new WorkflowRunStore(jdbc, tx, definitions, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class)); long one = runs.create(flow,1,LocalDate.now()), two = runs.create(flow,1,LocalDate.now());
         var firstStarted = new java.util.concurrent.CountDownLatch(1); var release = new java.util.concurrent.CountDownLatch(1); var entered = new java.util.concurrent.atomic.AtomicInteger();
         WorkflowWorker.TaskRunner runner = (version, date) -> { entered.incrementAndGet(); firstStarted.countDown(); if (!release.await(3, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException(); };
         var limiter = new TaskExecutionLimiter(1);

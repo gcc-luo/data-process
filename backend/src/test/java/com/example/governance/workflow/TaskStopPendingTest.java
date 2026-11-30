@@ -52,7 +52,7 @@ class TaskStopPendingTest {
         assertEquals("INTERRUPTED", jdbc.queryForObject("SELECT state FROM task_run_attempts WHERE run_id=? AND attempt_no=1", String.class, runId));
         // 手动执行捕获的 worker：claim 失败不执行业务，也不覆盖终态
         worker.getValue().run();
-        Mockito.verifyNoInteractions(runner);
+        Mockito.verify(runner, Mockito.never()).execute(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyInt(), Mockito.anyInt());
         assertEquals("INTERRUPTED", jdbc.queryForObject("SELECT state FROM task_runs WHERE id=?", String.class, runId));
         assertEquals("手动停止", jdbc.queryForObject("SELECT error_message FROM task_runs WHERE id=?", String.class, runId));
     }

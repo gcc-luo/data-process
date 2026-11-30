@@ -2,6 +2,7 @@ package com.example.governance.workflow;
 
 import com.example.governance.workflow.engine.*;
 import com.example.governance.workflow.engine.camel.CamelRouteExecutor;
+import com.example.governance.workflow.catalog.ComponentCatalog;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.camel.CamelContext;
@@ -21,6 +22,7 @@ public final class CamelTaskRunner implements WorkflowWorker.TaskRunner, AutoClo
     private final EngineSelector engineSelector;
     private final WatermarkStore watermarks;
     private final int maxArtifactRows;
+    private final ComponentCatalog componentCatalog;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public CamelTaskRunner(DataSourceProvider provider) throws Exception {
@@ -38,9 +40,16 @@ public final class CamelTaskRunner implements WorkflowWorker.TaskRunner, AutoClo
 
     public CamelTaskRunner(DataSourceProvider provider, WatermarkStore watermarks, HttpTargetGuard guard,
                            int maxArtifactRows, EngineSelector engineSelector, CamelContext camelContext) throws Exception {
+        this(provider, watermarks, guard, maxArtifactRows, engineSelector, camelContext, null);
+    }
+
+    public CamelTaskRunner(DataSourceProvider provider, WatermarkStore watermarks, HttpTargetGuard guard,
+                           int maxArtifactRows, EngineSelector engineSelector, CamelContext camelContext,
+                           ComponentCatalog componentCatalog) throws Exception {
         this.provider = provider;
         this.watermarks = watermarks;
         this.maxArtifactRows = maxArtifactRows;
+        this.componentCatalog = componentCatalog;
         sql = new SqlTaskExecutor();
 
         // 如果未提供引擎选择器，创建默认的（包含所有引擎）
@@ -71,6 +80,17 @@ public final class CamelTaskRunner implements WorkflowWorker.TaskRunner, AutoClo
     /** The same selector used by execution, exposed for validated editor definitions. */
     public String executionEngine(OrchDefinition definition) { return engineSelector.select(definition).engineId(); }
 
+    /** Cheap preflight for pinned tasks; execution repeats it using a fresh snapshot. */
+    public void requireExecutableComponents(TaskVersionStore.Version task) {
+        if (task == null || !"ORCH".equals(task.type())) throw new IllegalArgumentException("Unsupported task type");
+        try {
+            var definition = OrchDefinition.parse(mapper.readTree(task.configuration()));
+            definition.requireExecutableComponents(componentCatalog == null ? null : componentCatalog.snapshot());
+        } catch (java.io.IOException ex) {
+            throw new IllegalArgumentException("Invalid task configuration", ex);
+        }
+    }
+
     /** Full execution entry: run context, per-node state sink, dry-run preview limit and artifact cap. */
     public OrchTaskExecutor.Outcome execute(TaskVersionStore.Version task, OrchTaskExecutor.Context ctx, RunCancelContext cancel, ExecutionSinks sinks,
                         OrchTaskExecutor.NodeSink nodeSink, int previewLimit, int maxRows) throws Exception {
@@ -78,6 +98,7 @@ public final class CamelTaskRunner implements WorkflowWorker.TaskRunner, AutoClo
         if (config == null || !config.isObject() || ctx.businessDate() == null) throw new IllegalArgumentException("Invalid task configuration");
         if (!"ORCH".equals(task.type())) throw new IllegalArgumentException("Unsupported task type");
         var definition = OrchDefinition.parse(config);
+        definition.requireExecutableComponents(componentCatalog == null ? null : componentCatalog.snapshot());
 
         // 选择执行引擎
         TaskExecutor executor = engineSelector.select(definition);

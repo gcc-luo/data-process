@@ -25,6 +25,7 @@ public class WorkflowRunService {
     @Transactional
     public List<Long> backfill(long workflowId, int version, LocalDate start, LocalDate end, Authentication authentication) {
         if (start == null || end == null || end.isBefore(start) || ChronoUnit.DAYS.between(start, end) >= 31) throw new IllegalArgumentException("Invalid date range");
+        runs.requireWorkflowExecutableComponents(workflowId, version);
         var definition = definitions.get(workflowId, version).orElseThrow(() -> new IllegalArgumentException("Unknown workflow version"));
         for (var node : definition.nodes()) {
             var task = tasks.findVersion(node.taskId(), node.taskVersion()).orElseThrow(() -> new IllegalArgumentException("Unknown task"));

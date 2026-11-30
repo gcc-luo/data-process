@@ -55,6 +55,23 @@ public final class TaskScheduleStore {
                 (rs, row) -> rs.getLong(1), now.toEpochMilli());
     }
 
+    public record DueSchedule(long id, long nextFireEpoch) {}
+    public long maxScheduleId() { return jdbc.queryForObject("SELECT COALESCE(MAX(id),0) FROM task_schedules", Long.class); }
+    /** Keyset page for fair bounded polling; reading does not advance the schedule. */
+    public List<DueSchedule> dueAfter(Instant now, Long afterEpoch, long afterId, int limit) {
+        return dueAfter(now, afterEpoch, afterId, limit, Long.MAX_VALUE);
+    }
+    public List<DueSchedule> dueAfter(Instant now, Long afterEpoch, long afterId, int limit, long upperId) {
+        if (now == null || limit < 1 || limit > 100 || afterId < 0 || upperId < 1 || (afterEpoch == null && afterId != 0))
+            throw new IllegalArgumentException("Invalid due query");
+        String sql = "SELECT id,next_fire_epoch FROM task_schedules WHERE enabled=TRUE AND next_fire_epoch<=? AND id<=?";
+        if (afterEpoch != null) sql += " AND (next_fire_epoch>? OR (next_fire_epoch=? AND id>?))";
+        sql += " ORDER BY next_fire_epoch,id LIMIT " + limit;
+        var mapper = (org.springframework.jdbc.core.RowMapper<DueSchedule>) (rs, row) -> new DueSchedule(rs.getLong(1), rs.getLong(2));
+        return afterEpoch == null ? jdbc.query(sql, mapper, now.toEpochMilli(), upperId)
+                : jdbc.query(sql, mapper, now.toEpochMilli(), upperId, afterEpoch, afterEpoch, afterId);
+    }
+
     /** Advance and fire one due schedule; returns the created run id, or empty when not due/disabled/unpublished. */
     public Optional<Long> fireDue(long scheduleId, Instant now) {
         return tx.execute(status -> {

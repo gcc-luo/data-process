@@ -20,7 +20,8 @@ class MySqlMigrationTest {
             long task = tasks.create("mysql task", "SQL", "{}");
             var definitions = new com.example.governance.workflow.WorkflowDefinitionStore(jdbc, tx);
             long workflow = definitions.create("mysql flow", java.util.List.of(new com.example.governance.workflow.WorkflowDefinitionStore.Node("a", task, 1)), java.util.List.of());
-            var runs = new com.example.governance.workflow.WorkflowRunStore(jdbc, tx, definitions);
+            var runner = org.mockito.Mockito.mock(com.example.governance.workflow.CamelTaskRunner.class);
+            var runs = new com.example.governance.workflow.WorkflowRunStore(jdbc, tx, definitions, tasks, runner);
             long run = runs.create(workflow, 1, java.time.LocalDate.of(2026, 11, 16));
             assertEquals(java.util.List.of("a"), runs.claimReady(run)); runs.finish(run, "a", true); assertEquals("SUCCEEDED", runs.status(run));
             assertTrue(runs.dueRetries(java.time.Instant.now(), 5).isEmpty());
