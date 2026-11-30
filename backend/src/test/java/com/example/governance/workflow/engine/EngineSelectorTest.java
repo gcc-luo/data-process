@@ -144,15 +144,15 @@ class EngineSelectorTest {
     }
 
     @Test
-    void selectLightweightForHttpSource() throws Exception {
-        // source.http 仅支持轻量模式
+    void selectCamelRouteForHttpSource() throws Exception {
+        // source.http -> sink.mysql 现由 Camel 路由完整支持
         String def = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
             "{\"id\":\"h\",\"component\":\"source.http\",\"name\":\"API\",\"enabled\":true,\"config\":{\"method\":\"GET\",\"url\":\"http://example.com\"}}," +
             "{\"id\":\"k\",\"component\":\"sink.mysql\",\"name\":\"写\",\"enabled\":true,\"config\":{\"sourceId\":1,\"table\":\"dst\",\"writeMode\":\"APPEND\"}}]," +
             "\"edges\":[{\"id\":\"e1\",\"from\":\"h\",\"fromPort\":\"out\",\"to\":\"k\",\"toPort\":\"in\",\"kind\":\"DATA\"}]}";
 
         var executor = selector.select(OrchDefinition.parse(M.readTree(def)));
-        assertEquals("LIGHTWEIGHT", executor.engineId());
+        assertEquals("CAMEL_ROUTE", executor.engineId());
     }
 
     @Test

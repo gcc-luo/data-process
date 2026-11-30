@@ -16,10 +16,16 @@ public final class CamelRouteExecutor implements TaskExecutor {
     
     private final CamelContext camelContext;
     private final CamelTaskRunner.DataSourceProvider dataSourceProvider;
+    private final HttpTargetGuard httpTargetGuard;
     
     public CamelRouteExecutor(CamelContext camelContext, CamelTaskRunner.DataSourceProvider dataSourceProvider) {
+        this(camelContext, dataSourceProvider, new HttpTargetGuard(""));
+    }
+
+    public CamelRouteExecutor(CamelContext camelContext, CamelTaskRunner.DataSourceProvider dataSourceProvider, HttpTargetGuard httpTargetGuard) {
         this.camelContext = camelContext;
         this.dataSourceProvider = dataSourceProvider;
+        this.httpTargetGuard = httpTargetGuard == null ? new HttpTargetGuard("") : httpTargetGuard;
     }
     
     @Override
@@ -55,6 +61,7 @@ public final class CamelRouteExecutor implements TaskExecutor {
     public ExecutionResult execute(OrchDefinition definition, ExecutionContext context) throws Exception {
         if (context.cancel() != null && context.cancel().isCancelled()) throw new InterruptedException("手动停止");
         long startTime = System.currentTimeMillis();
+        String executionToken = context.runId() != null ? String.valueOf(context.runId()) : UUID.randomUUID().toString();
         var states = new ArrayList<ExecutionResult.NodeState>();
         
         OrchDefinition.Node retrySource = definition.nodes.stream()
@@ -64,11 +71,12 @@ public final class CamelRouteExecutor implements TaskExecutor {
         // 准备 DataSources
         Map<Long, DataSource> dataSources = new HashMap<>();
         DataSource targetDataSource = null;
+        boolean hasJdbcSink = false;
         for (var node : definition.nodes) {
             var comp = OrchComponents.find(node.component());
             if (comp.isPresent()) {
                 String category = comp.get().category();
-                if ("SOURCE".equals(category) || "SINK".equals(category)) {
+                if (("SOURCE".equals(category) || "SINK".equals(category)) && isJdbcComponent(node)) {
                     long sourceId = node.config().path("sourceId").asLong();
                     if (!dataSources.containsKey(sourceId)) {
                         if (sourceRetry != null && node.id().equals(retrySource.id())) {
@@ -86,6 +94,7 @@ public final class CamelRouteExecutor implements TaskExecutor {
                         } else dataSources.put(sourceId, dataSourceProvider.get(sourceId));
                     }
                     if ("SINK".equals(category)) {
+                        hasJdbcSink = true;
                         targetDataSource = dataSources.get(sourceId);
                         if ("UPSERT".equals(node.config().path("writeMode").asText("APPEND"))) {
                             targetDataSource = new CancellableDataSource(targetDataSource, context.cancel(), node.timeoutSeconds(), 0);
@@ -120,8 +129,9 @@ public final class CamelRouteExecutor implements TaskExecutor {
             break;
         }
         values.put("last_tie_breaker", tie);
-        OrchRouteBuilder routeBuilder = new OrchRouteBuilder(definition, dataSources, values, context.dryRun(), context.previewLimit(), context.cancel(), context.maxArtifactRows());
+        OrchRouteBuilder routeBuilder = new OrchRouteBuilder(definition, dataSources, values, context.dryRun(), context.previewLimit(), context.cancel(), context.maxArtifactRows(), httpTargetGuard);
         routeBuilder.setSourceRetry(sourceRetry);
+        routeBuilder.setTaskIdentity(context.taskId(), executionToken);
         String routeId = routeBuilder.getRouteId();
         
         boolean nodeStatesStarted = false;
@@ -144,7 +154,7 @@ public final class CamelRouteExecutor implements TaskExecutor {
             try (ProducerTemplate template = camelContext.createProducerTemplate()) {
                 if (context.dryRun()) {
                     template.sendBody("direct:" + routeId, null);
-                } else {
+                } else if (hasJdbcSink) {
                     var transaction = new org.springframework.transaction.support.TransactionTemplate(
                         new org.springframework.jdbc.datasource.DataSourceTransactionManager(targetDataSource));
                     transaction.executeWithoutResult(status -> {
@@ -153,8 +163,15 @@ public final class CamelRouteExecutor implements TaskExecutor {
                         if (routeBuilder.failure() != null) throw new IllegalStateException("Camel 路由执行失败", routeBuilder.failure());
                         try { routeBuilder.flushTarget(); }
                         catch (InterruptedException ex) { Thread.currentThread().interrupt(); throw new java.util.concurrent.CancellationException("手动停止"); }
+                        catch (RuntimeException ex) { throw ex; }
+                        catch (Exception ex) { throw new IllegalStateException("目标写入失败: " + ex.getMessage(), ex); }
                         if (context.cancel() != null && context.cancel().isCancelled()) throw new java.util.concurrent.CancellationException("手动停止");
                     });
+                } else {
+                    template.sendBody("direct:" + routeId, null);
+                    if (routeBuilder.failure() != null) throw new IllegalStateException("Camel 路由执行失败", routeBuilder.failure());
+                    try { routeBuilder.flushTarget(); }
+                    catch (InterruptedException ex) { Thread.currentThread().interrupt(); throw ex; }
                 }
             }
             
@@ -242,6 +259,15 @@ public final class CamelRouteExecutor implements TaskExecutor {
     public long recommendedThreshold() {
         return 10000;  // 1 万行以上推荐使用 Camel Route
     }
+
+    /** 只有 JDBC 组件才按 sourceId 解析连接；HTTP 节点的 sourceId=0 不是连接标识。 */
+    private static boolean isJdbcComponent(OrchDefinition.Node node) {
+        var component = OrchComponents.find(node.component());
+        if (component.isEmpty()) return false;
+        if ("JDBC".equals(component.get().engine())) return true;
+        return Set.of("source.mysql", "source.postgresql", "source.oracle",
+                      "sink.mysql", "sink.postgresql", "sink.oracle").contains(node.component());
+    }
     
     /**
      * 检查组件是否有 Camel 实现
@@ -251,8 +277,12 @@ public final class CamelRouteExecutor implements TaskExecutor {
         return switch (type) {
             // JDBC Source
             case "source.mysql", "source.postgresql", "source.oracle" -> true;
+            // HTTP Source
+            case "source.http" -> true;
             // JDBC Sink
             case "sink.mysql", "sink.postgresql", "sink.oracle" -> true;
+            // HTTP Sink
+            case "sink.http" -> true;
             // Transform
             case "transform.filter", "transform.mask", "transform.calc", "transform.field-map", "transform.clean", "control.branch", "control.merge" -> true;
             // 未来可以添加更多

@@ -3,6 +3,8 @@ package com.example.governance.workflow.engine.camel;
 import com.example.governance.workflow.OrchComponents;
 import com.example.governance.workflow.OrchDefinition;
 import com.example.governance.workflow.OrchTaskExecutor;
+import com.example.governance.workflow.HttpSourceFetcher;
+import com.example.governance.workflow.HttpTargetGuard;
 import com.example.governance.workflow.RunCancelContext;
 import com.example.governance.workflow.DatabaseSyncExecutor;
 import com.example.governance.workflow.FlowExpression;
@@ -69,7 +71,11 @@ public class OrchRouteBuilder extends RouteBuilder {
         finally { org.springframework.jdbc.datasource.DataSourceUtils.releaseConnection(connection, ds); }
     }
     private JdbcBatchSink batchSink;
-    public void flushTarget() throws InterruptedException { if (batchSink != null) batchSink.flush(); }
+    private HttpBatchSink httpSink;
+    public void flushTarget() throws Exception {
+        if (batchSink != null) batchSink.flush();
+        if (httpSink != null) httpSink.flush();
+    }
     private final RunCancelContext cancel;
     private void checkCancelled() throws InterruptedException {
         if (cancel != null && cancel.isCancelled()) throw new InterruptedException("手动停止");
@@ -81,6 +87,13 @@ public class OrchRouteBuilder extends RouteBuilder {
     private final int maxArtifactRows;
     private final boolean dryRun;
     private final int previewLimit;
+    private final HttpTargetGuard httpTargetGuard;
+    private long taskId;
+    private String executionToken;
+    public void setTaskIdentity(long taskId, String executionToken) {
+        this.taskId = taskId;
+        this.executionToken = executionToken;
+    }
     private final Map<String, List<Map<String, Object>>> samples = new java.util.concurrent.ConcurrentHashMap<>();
     private void sample(String id, Exchange exchange) {
         if (previewLimit <= 0) return;
@@ -126,6 +139,12 @@ public class OrchRouteBuilder extends RouteBuilder {
 
     public OrchRouteBuilder(OrchDefinition definition, Map<Long, DataSource> dataSources,
                             Map<String, Object> variables, boolean dryRun, int previewLimit, RunCancelContext cancel, int maxArtifactRows) {
+        this(definition, dataSources, variables, dryRun, previewLimit, cancel, maxArtifactRows, new HttpTargetGuard(""));
+    }
+
+    public OrchRouteBuilder(OrchDefinition definition, Map<Long, DataSource> dataSources,
+                            Map<String, Object> variables, boolean dryRun, int previewLimit, RunCancelContext cancel,
+                            int maxArtifactRows, HttpTargetGuard httpTargetGuard) {
         this.maxArtifactRows = maxArtifactRows > 0 ? maxArtifactRows : 50000;
         this.cancel = cancel;
         this.definition = definition;
@@ -133,6 +152,7 @@ public class OrchRouteBuilder extends RouteBuilder {
         this.variables = variables;
         this.dryRun = dryRun;
         this.previewLimit = Math.max(0, Math.min(previewLimit, 1000));
+        this.httpTargetGuard = httpTargetGuard == null ? new HttpTargetGuard("") : httpTargetGuard;
         this.routeId = "orch-" + UUID.randomUUID();
     }
 
@@ -284,6 +304,32 @@ public class OrchRouteBuilder extends RouteBuilder {
                         count(source.id()); countOutput(source.id()); sample(source.id(), exchange);
                     });
             }
+            case "source.http" -> {
+                var fetcher = new HttpSourceFetcher(httpTargetGuard);
+                var fetchCancel = cancel == null ? new RunCancelContext() : cancel;
+                yield route
+                    .process(exchange -> {
+                        checkCancelled();
+                        exchange.setProperty("orch.currentNode", source.id());
+                        var fetched = fetcher.fetch(cfg, fetchCancel);
+                        if (fetched.size() > maxArtifactRows) {
+                            throw new IllegalArgumentException("节点 " + source.id() + " 输出超过内存交接上限 " + maxArtifactRows + " 行");
+                        }
+                        var normalized = new ArrayList<Map<String, Object>>(fetched.size());
+                        for (var row : fetched) {
+                            var lower = new LinkedHashMap<String, Object>();
+                            row.forEach((key, value) -> lower.put(String.valueOf(key).toLowerCase(Locale.ROOT), value));
+                            normalized.add(lower);
+                        }
+                        exchange.getIn().setBody(normalized);
+                    })
+                    .split(body()).streaming().stopOnException()
+                    .process(exchange -> {
+                        checkCancelled();
+                        exchange.setProperty("orch.currentNode", source.id());
+                        count(source.id()); countOutput(source.id()); sample(source.id(), exchange);
+                    });
+            }
             default -> throw new IllegalArgumentException("不支持的 Source 组件：" + component);
         };
     }
@@ -415,7 +461,7 @@ public class OrchRouteBuilder extends RouteBuilder {
                     if (!skip) exchange.getIn().setBody(mapped);
                 }).filter(exchange -> !Boolean.TRUE.equals(exchange.getProperty(skipKey)));
             }
-            default -> route;
+            default -> throw new IllegalArgumentException("不支持的 Transform 组件：" + component + "（节点 " + transform.id() + "）");
         };
     }
 
@@ -472,6 +518,10 @@ public class OrchRouteBuilder extends RouteBuilder {
 
                 batchSink = new JdbcBatchSink(ds, table, cfg.path("batchSize").asInt(500), sink.timeoutSeconds(), cancel);
                 yield route.process(exchange -> batchSink.add(exchange.getIn().getBody(Map.class)));
+            }
+            case "sink.http" -> {
+                httpSink = new HttpBatchSink(sink.id(), cfg, taskId, executionToken, httpTargetGuard, cancel);
+                yield route.process(exchange -> httpSink.add(exchange.getIn().getBody(Map.class)));
             }
             default -> throw new IllegalArgumentException("不支持的 Sink 组件：" + component);
         };

@@ -959,11 +959,18 @@ class CamelRouteExecutorTest {
             "\"edges\":[{\"id\":\"e\",\"from\":\"s\",\"to\":\"k\"}]}";
         assertTrue(executor.canExecute(OrchDefinition.parse(M.readTree(supported))));
         
-        // 不支持的组件（source.http）
-        String unsupported = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
-            "{\"id\":\"h\",\"component\":\"source.http\",\"name\":\"API\",\"enabled\":true,\"config\":{}}," +
+        // source.http 链路现由 Camel 路由支持
+        String httpSource = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
+            "{\"id\":\"h\",\"component\":\"source.http\",\"name\":\"API\",\"enabled\":true,\"config\":{\"method\":\"GET\"}}," +
             "{\"id\":\"k\",\"component\":\"sink.mysql\",\"name\":\"写\",\"enabled\":true,\"config\":{}}]," +
-            "\"edges\":[]}";
+            "\"edges\":[{\"id\":\"e\",\"from\":\"h\",\"to\":\"k\"}]}";
+        assertTrue(executor.canExecute(OrchDefinition.parse(M.readTree(httpSource))));
+
+        // 真正不支持的组件（disabled source.kafka）
+        String unsupported = "{\"schemaVersion\":1,\"variables\":[],\"nodes\":[" +
+            "{\"id\":\"h\",\"component\":\"source.kafka\",\"name\":\"Kafka\",\"enabled\":true,\"config\":{}}," +
+            "{\"id\":\"k\",\"component\":\"sink.mysql\",\"name\":\"写\",\"enabled\":true,\"config\":{}}]," +
+            "\"edges\":[{\"id\":\"e\",\"from\":\"h\",\"to\":\"k\"}]}";
         assertFalse(executor.canExecute(OrchDefinition.parse(M.readTree(unsupported))));
     }
 }

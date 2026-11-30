@@ -56,7 +56,7 @@ public final class CamelTaskRunner implements WorkflowWorker.TaskRunner, AutoClo
         if (engineSelector == null) {
             var lightweight = new LightweightExecutor(sql, guard, maxArtifactRows);
             var camelRoute = camelContext != null 
-                ? new CamelRouteExecutor(camelContext, provider) 
+                ? new CamelRouteExecutor(camelContext, provider, guard)
                 : null;
             
             var executors = new ArrayList<TaskExecutor>();
