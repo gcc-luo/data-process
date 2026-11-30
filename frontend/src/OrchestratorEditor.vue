@@ -2,15 +2,14 @@
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { VueFlow, useVueFlow } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
-import { MiniMap } from '@vue-flow/minimap'
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
-import '@vue-flow/minimap/dist/style.css'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import OrchPalette from './OrchPalette.vue'
 import OrchNode from './OrchNode.vue'
 import OrchInspector from './OrchInspector.vue'
 import OrchConsole from './OrchConsole.vue'
+import OrchScheduleDialog from './OrchScheduleDialog.vue'
 import * as api from './orch-api.js'
 import { describeExecutionEngine, routeConnections, visibleNodeShift } from './orch-workbench.js'
 import { startOrchGuide, guideDismissed } from './orch-guide.js'
@@ -35,7 +34,7 @@ const validationResult = ref(null)
 const engineInfo = computed(() => describeExecutionEngine(validationResult.value ? (validationResult.value.executionEngine || 'UNKNOWN') : null))
 const routeEdges = computed(() => routeConnections(definition))
 const history = createHistory(30)
-const minimapOn = ref(false), canvasFullscreen = ref(false)
+const canvasFullscreen = ref(false)
 const consoleOpen = ref(false)
 const nodeTypes = { orchNode: OrchNode }
 
@@ -51,7 +50,7 @@ let pollTimer = null, lastLogId = 0
 // ---- dialogs ----
 const publishOpen = ref(false), publishComment = ref('')
 const runOpen = ref(false), runBusinessDate = ref(new Date().toLocaleDateString('sv-SE')), runVariables = reactive({})
-const scheduleOpen = ref(false), scheduleForm = reactive({ cron: '0 0 0 * * *', zone: 'Asia/Shanghai', enabled: true })
+const scheduleOpen = ref(false)
 const directories = ref([])
 const taskDirectoryId = ref(null), taskDescription = ref('')
 const infoOpen = ref(false), infoBusy = ref(false), infoForm = reactive({ name: '', directoryId: null, description: '' })
@@ -443,16 +442,7 @@ async function restoreVersion(row) {
     setTimeout(() => fitView({ padding: 0.2, maxZoom: 1, duration: 200 }), 80)
   } catch (e) { ElMessage.error(e.message) }
 }
-async function openSchedule() {
-  try { const s = await api.fetchSchedule(props.taskId); if (s) { scheduleForm.cron = s.cron; scheduleForm.zone = s.zone; scheduleForm.enabled = s.enabled } } catch { /* none */ }
-  scheduleOpen.value = true
-}
-async function saveSchedule() {
-  try { await api.saveSchedule(props.taskId, { ...scheduleForm }); ElMessage.success('定时计划已保存'); scheduleOpen.value = false } catch (e) { ElMessage.error(e.message) }
-}
-async function removeSchedule() {
-  try { await api.deleteSchedule(props.taskId); ElMessage.success('定时计划已删除'); scheduleOpen.value = false } catch (e) { ElMessage.error(e.message) }
-}
+function openSchedule() { scheduleOpen.value = true }
 
 // ---- navigation / shortcuts ----
 async function back() {
@@ -548,7 +538,6 @@ onBeforeUnmount(() => {
           </div>
           <div class="tb-group">
             <button type="button" title="自动布局" @click="doAutoLayout">自动布局</button>
-            <button type="button" :class="{ active: minimapOn }" title="小地图" @click="minimapOn = !minimapOn">小地图</button>
             <button type="button" :class="{ active: canvasFullscreen }" title="全屏" @click="canvasFullscreen = !canvasFullscreen">全屏</button>
             <button type="button" @click="openConsole('route')">查看执行路径</button>
           </div>
@@ -559,7 +548,6 @@ onBeforeUnmount(() => {
                    :min-zoom="0.4" :max-zoom="1.5" :nodes-draggable="canEdit" :nodes-connectable="canEdit" :edges-updatable="canEdit"
                    :delete-key-code="null">
             <Background :gap="20" :size="1" pattern-color="#d6e0ea" />
-            <MiniMap v-if="minimapOn" position="bottom-right" :pannable="true" :zoomable="true" />
             <div v-if="!vueNodes.length" class="canvas-empty">从左侧组件库拖拽或点击组件开始编排</div>
           </VueFlow>
         </div>
@@ -654,16 +642,7 @@ onBeforeUnmount(() => {
       <template #footer><el-button @click="infoOpen = false">取消</el-button><el-button type="primary" :loading="infoBusy" @click="saveInfo">保存</el-button></template>
     </el-dialog>
 
-    <!-- schedule dialog -->
-    <el-dialog v-model="scheduleOpen" title="定时计划" width="min(480px,95vw)">
-      <el-form label-position="top">
-        <el-form-item label="Cron 表达式（Spring 6 字段）"><el-input v-model="scheduleForm.cron" placeholder="0 0 0 * * *" /></el-form-item>
-        <el-form-item label="时区"><el-input v-model="scheduleForm.zone" placeholder="Asia/Shanghai" /></el-form-item>
-        <el-form-item label="启用"><el-switch v-model="scheduleForm.enabled" /></el-form-item>
-      </el-form>
-      <el-alert type="info" :closable="false" show-icon title="定时运行固定使用已发布版本；错过的触发不补跑。" />
-      <template #footer><el-button type="danger" text @click="removeSchedule">删除计划</el-button><el-button @click="scheduleOpen = false">取消</el-button><el-button type="primary" @click="saveSchedule">保存</el-button></template>
-    </el-dialog>
+    <OrchScheduleDialog v-model="scheduleOpen" :task-id="props.taskId" @saved="emit('saved')" />
   </section>
 </template>
 
