@@ -14,7 +14,7 @@ import OrchConsole from './OrchConsole.vue'
 import * as api from './orch-api.js'
 import { describeExecutionEngine, routeConnections, visibleNodeShift } from './orch-workbench.js'
 import { startOrchGuide, guideDismissed } from './orch-guide.js'
-import { indexComponents, newNode, normalizeNode, canConnect, edgeKind, newEdgeId, autoLayout, toVueNodes, toVueEdges, createHistory, clientValidate, configSummary } from './orch-graph.js'
+import { indexComponents, newNode, normalizeNode, canConnect, edgeKind, newEdgeId, autoLayout, toVueNodes, toVueEdges, applyNodePositionChanges, createHistory, clientValidate, configSummary } from './orch-graph.js'
 
 const props = defineProps({ taskId: [Number, String], sources: Array })
 const emit = defineEmits(['back', 'saved'])
@@ -35,7 +35,7 @@ const validationResult = ref(null)
 const engineInfo = computed(() => describeExecutionEngine(validationResult.value ? (validationResult.value.executionEngine || 'UNKNOWN') : null))
 const routeEdges = computed(() => routeConnections(definition))
 const history = createHistory(30)
-const gridOn = ref(true), minimapOn = ref(false), canvasFullscreen = ref(false)
+const minimapOn = ref(false), canvasFullscreen = ref(false)
 const consoleOpen = ref(false)
 const nodeTypes = { orchNode: OrchNode }
 
@@ -94,7 +94,7 @@ const consoleDot = computed(() => {
   return 'idle'
 })
 
-const { onConnect, onNodeClick, onEdgeClick, onPaneClick, onNodesChange, onEdgesChange, onViewportChange, screenToFlowCoordinate, fitView, zoomIn, zoomOut, getViewport, setViewport } = useVueFlow(FLOW_ID)
+const { onConnect, onNodeClick, onEdgeClick, onPaneClick, onNodesChange, onEdgesChange, onViewportChange, screenToFlowCoordinate, findNode, fitView, zoomIn, zoomOut, getViewport, setViewport } = useVueFlow(FLOW_ID)
 
 function snapshot() { return JSON.parse(JSON.stringify({ nodes: definition.nodes, edges: definition.edges, variables: definition.variables })) }
 function restore(snap) { definition.nodes = snap.nodes; definition.edges = snap.edges; definition.variables = snap.variables }
@@ -143,13 +143,8 @@ onConnect(params => {
   markDirty()
 })
 onNodesChange(changes => {
-  for (const c of changes) {
-    if (c.type === 'position' && c.position && c.dragging === false) {
-      const n = definition.nodes.find(n => n.id === c.id)
-      if (n) { n.position = { x: c.position.x, y: c.position.y }; markDirty() }
-    }
-    if (c.type === 'remove') removeNode(c.id, false)
-  }
+  if (applyNodePositionChanges(definition, changes, id => findNode(id)?.position)) markDirty()
+  for (const c of changes) if (c.type === 'remove') removeNode(c.id, false)
 })
 onEdgesChange(changes => {
   for (const c of changes) if (c.type === 'remove') { pushHistory(); definition.edges = definition.edges.filter(e => e.id !== c.id); markDirty() }
@@ -552,7 +547,6 @@ onBeforeUnmount(() => {
             <button type="button" title="重做 (Ctrl+Shift+Z)" :disabled="!history.canRedo()" @click="doRedo">↷</button>
           </div>
           <div class="tb-group">
-            <button type="button" :class="{ active: gridOn }" title="网格" @click="gridOn = !gridOn">网格</button>
             <button type="button" title="自动布局" @click="doAutoLayout">自动布局</button>
             <button type="button" :class="{ active: minimapOn }" title="小地图" @click="minimapOn = !minimapOn">小地图</button>
             <button type="button" :class="{ active: canvasFullscreen }" title="全屏" @click="canvasFullscreen = !canvasFullscreen">全屏</button>
@@ -564,7 +558,7 @@ onBeforeUnmount(() => {
           <VueFlow :id="FLOW_ID" :nodes="vueNodes" :edges="vueEdges" :node-types="nodeTypes" :default-viewport="{ zoom: 1 }"
                    :min-zoom="0.4" :max-zoom="1.5" :nodes-draggable="canEdit" :nodes-connectable="canEdit" :edges-updatable="canEdit"
                    :delete-key-code="null">
-            <Background v-if="gridOn" :gap="20" :size="1" pattern-color="#d6e0ea" />
+            <Background :gap="20" :size="1" pattern-color="#d6e0ea" />
             <MiniMap v-if="minimapOn" position="bottom-right" :pannable="true" :zoomable="true" />
             <div v-if="!vueNodes.length" class="canvas-empty">从左侧组件库拖拽或点击组件开始编排</div>
           </VueFlow>

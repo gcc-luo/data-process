@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   indexComponents, activeOutputPorts, defaultConfig, newNodeId, newNode, normalizeNode, wouldCycle,
   canConnect, edgeKind, newEdgeId, autoLayout, configSummary, isConfigured,
-  toVueNodes, toVueEdges, previewTable, createHistory, clientValidate, sqlPlaceholderNames
+  toVueNodes, toVueEdges, applyNodePositionChanges, previewTable, createHistory, clientValidate, sqlPlaceholderNames
 } from '../src/orch-graph.js'
 
 const COMPONENTS = [
@@ -129,6 +129,21 @@ test('previewTable indexes columns to avoid name clashes', () => {
   const t = previewTable({ columns: ['id', 'id'], rows: [[1, 2]] })
   assert.deepEqual(t.columns.map(c => c.prop), ['col_0', 'col_1'])
   assert.deepEqual(t.rows[0], { col_0: 1, col_1: 2 })
+})
+
+test('拖拽结束的 position 变更不带坐标时，用画布实时位置写回定义', () => {
+  const d = def([node('a', 'source.mysql')], [])
+  // VueFlow 1.x 拖拽结束的 change 为 { id, type: 'position', dragging: false, from }，不含 position
+  const changed = applyNodePositionChanges(d, [{ id: 'a', type: 'position', dragging: false, from: { x: 0, y: 0 } }], () => ({ x: 320, y: 180 }))
+  assert.equal(changed, true)
+  assert.deepEqual(d.nodes[0].position, { x: 320, y: 180 })
+})
+
+test('拖拽过程中的 position 变更不写回', () => {
+  const d = def([node('a', 'source.mysql')], [])
+  const changed = applyNodePositionChanges(d, [{ id: 'a', type: 'position', dragging: true, position: { x: 50, y: 60 }, from: { x: 0, y: 0 } }], () => ({ x: 50, y: 60 }))
+  assert.equal(changed, false)
+  assert.deepEqual(d.nodes[0].position, { x: 0, y: 0 })
 })
 
 test('createHistory undo/redo restores snapshots and caps at 30', () => {

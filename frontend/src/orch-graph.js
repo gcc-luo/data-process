@@ -272,6 +272,20 @@ export function toVueNodes(definition, byType, { nodeStates = new Map(), selecte
   })
 }
 
+/** 把 VueFlow 的位置变更写回定义。拖拽结束的变更不带 position，需要从画布节点读取最终坐标。 */
+export function applyNodePositionChanges(definition, changes, livePositionOf = () => null) {
+  let changed = false
+  for (const c of changes || []) {
+    if (c.type !== 'position' || c.dragging !== false) continue
+    const n = (definition.nodes || []).find(n => n.id === c.id)
+    const position = livePositionOf(c.id) || c.position
+    if (!n || !position) continue
+    n.position = { x: position.x, y: position.y }
+    changed = true
+  }
+  return changed
+}
+
 export function toVueEdges(definition, { selectedEdgeId = null } = {}) {
   return (definition.edges || []).map(e => ({
     id: e.id,
