@@ -14,7 +14,7 @@ export function startOrchGuide() {
     { element: '.orch-editor .canvas-wrap', popover: { title: '② 编排画布', description: '拖动节点调整位置；从节点右侧连接点拖到下一节点左侧建立连线。工具栏支持缩放、适应、自动布局、小地图与撤销重做。', side: 'over', align: 'center' } },
     { element: '.orch-editor .canvas', popover: { title: '③ 节点配置', description: '点击画布节点，在右侧配置基础参数、重试策略并查看节点日志；关闭配置后画布会自动拓宽。', side: 'over', align: 'center' } },
     { element: '.orch-editor .header-actions', popover: { title: '④ 保存与发布', description: '保存草稿（Ctrl+S）→ 校验 → 发布生成不可变版本；「版本历史」可查看与回滚。「运行测试」不写目标，「运行」执行已发布版本。', side: 'bottom', align: 'center' } },
-    { element: '.orch-editor .workbench-dock', popover: { title: '⑤ 校验与运行结果', description: '画布底部查看当前配置的校验结果、运行日志、节点状态、数据预览和执行路径；也可以展开运行控制台。', side: 'top', align: 'center' } }
+    { element: '.orch-editor .console-btn', popover: { title: '⑤ 校验与运行结果', description: '点击顶部“运行控制台”，查看校验结果、运行日志、节点状态、数据预览和执行路径。', side: 'bottom', align: 'center' } }
   ]
   const instance = driver({
     showProgress: true,

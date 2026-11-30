@@ -100,6 +100,7 @@ async function submitUpload() {
   } catch (e) { error.value = e.message } finally { uploading.value = false }
 }
 async function deleteDriver(item) {
+  try { await ElMessageBox.confirm('确定删除驱动「' + item.name + '」？', '删除驱动', { type: 'warning' }) } catch { return }
   error.value = ''
   try {
     const response = await authorizedRequest(`/api/drivers/${item.id}`, { method: 'DELETE' })
@@ -121,6 +122,7 @@ async function load() {
   } catch (e) { error.value = e.message }
 }
 async function deleteSource(item) {
+  try { await ElMessageBox.confirm('确定删除数据源「' + item.name + '」？被引用的数据源无法删除。', '删除数据源', { type: 'warning' }) } catch { return }
   error.value = ''
   try {
     const response = await authorizedRequest(`/api/data-sources/${item.id}`, { method: 'DELETE' })
@@ -131,6 +133,7 @@ async function deleteSource(item) {
 }
 async function deleteSelectedSources() {
   if (!selectedSources.value.length || batchDeleting.value) return
+  try { await ElMessageBox.confirm('确定删除选中的 ' + selectedSources.value.length + ' 个数据源？被引用的数据源将保留。', '批量删除数据源', { type: 'warning' }) } catch { return }
   batchDeleting.value = true; error.value = ''; message.value = ''
   try {
     const response = await authorizedRequest('/api/data-sources/batch-delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: selectedSources.value.map(item => item.id) }) })
@@ -176,6 +179,7 @@ async function refreshDataset(item) {
   } catch (e) { error.value = e.message }
 }
 async function deleteDataset(item) {
+  try { await ElMessageBox.confirm('确定删除数据集「' + item.name + '」的登记信息？业务表不会删除。', '删除数据集', { type: 'warning' }) } catch { return }
   error.value = ''
   try {
     const response = await authorizedRequest(`/api/datasets/${item.id}`, { method: 'DELETE' })
@@ -241,6 +245,7 @@ async function openPolicy(dataset) {
   } catch (e) { error.value = e.message }
 }
 async function revokePolicy() {
+  try { await ElMessageBox.confirm('确定撤销该角色对数据集的授权？撤销后该角色将无法查询此数据集。', '撤销授权', { type: 'warning' }) } catch { return }
   try {
     const response = await authorizedRequest(`/api/datasets/${policyDataset.value.id}/policies/${policyForm.value.roleId}`, { method: 'DELETE' })
     if (!response.ok) throw new Error('撤销权限失败，请刷新后重试')
@@ -315,11 +320,11 @@ watch(() => props.view, loadForView)
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <el-alert v-if="message" :title="message" type="success" :closable="false" show-icon />
     <template v-if="view === 'sources'">
-        <div class="toolbar list-query-toolbar"><div class="list-query-controls"><el-input v-model="sourceSearch" clearable placeholder="搜索名称、主机或数据库" @keyup.enter="applySourceQuery"/><el-button type="primary" @click="applySourceQuery">查询</el-button></div><div class="list-query-actions"><el-button v-if="can('datasource.source.create')" type="primary" @click="createSource">新增</el-button><el-popconfirm v-if="can('datasource.source.delete')" :title="`确定删除选中的 ${selectedSources.length} 个数据源？被引用的数据源将保留。`" width="280" @confirm="deleteSelectedSources"><template #reference><el-button type="danger" :disabled="!selectedSources.length" :loading="batchDeleting">批量删除</el-button></template></el-popconfirm><el-button class="refresh-button" title="刷新" aria-label="刷新" @click="load"><RefreshIcon /></el-button></div></div>
+        <div class="toolbar list-query-toolbar"><div class="list-query-controls"><el-input v-model="sourceSearch" clearable placeholder="搜索名称、主机或数据库" @keyup.enter="applySourceQuery"/><el-button type="primary" @click="applySourceQuery">查询</el-button></div><div class="list-query-actions"><el-button v-if="can('datasource.source.create')" type="primary" @click="createSource">新增</el-button><el-button v-if="can('datasource.source.delete')" type="danger" :disabled="!selectedSources.length" :loading="batchDeleting" @click="deleteSelectedSources">批量删除</el-button><el-button class="refresh-button" title="刷新" aria-label="刷新" @click="load"><RefreshIcon /></el-button></div></div>
         <el-table :data="sourcesPage.rows" empty-text="暂无数据源" row-key="id" @selection-change="selectedSources = $event">
           <el-table-column v-if="can('datasource.source.delete')" type="selection" width="45"/>
           <el-table-column prop="name" label="名称" min-width="150"/><el-table-column prop="type" label="类型" min-width="100"/><el-table-column prop="profileName" label="版本" min-width="120"/><el-table-column prop="host" label="主机" min-width="150"/><el-table-column prop="port" label="端口" width="85"/><el-table-column prop="database" label="数据库 / 服务名" min-width="150"/><el-table-column prop="username" label="用户名" min-width="110"/>
-          <el-table-column label="操作" min-width="300" fixed="right"><template #default="scope"><el-button v-if="can('datasource.source.test')" text type="primary" @click="testConnection(scope.row)">测试连接</el-button><el-button v-if="can('datasource.source.update')" text @click="editSource(scope.row)">编辑</el-button><el-popconfirm v-if="can('datasource.source.delete')" :title="`确定删除数据源 ${scope.row.name}？`" @confirm="deleteSource(scope.row)"><template #reference><el-button text type="danger">删除</el-button></template></el-popconfirm><div class="status-text">{{ scope.row.testStatus }}</div></template></el-table-column>
+          <el-table-column label="操作" min-width="300" fixed="right"><template #default="scope"><el-button v-if="can('datasource.source.test')" text type="primary" @click="testConnection(scope.row)">测试连接</el-button><el-button v-if="can('datasource.source.update')" text @click="editSource(scope.row)">编辑</el-button><el-button v-if="can('datasource.source.delete')" text type="danger" @click="deleteSource(scope.row)">删除</el-button><div class="status-text">{{ scope.row.testStatus }}</div></template></el-table-column>
         </el-table>
         <div class="pagination"><el-pagination :current-page="sourcesPage.page" :page-size="sourceSize" :page-sizes="[10, 20, 50]" :total="sourcesPage.total" layout="total, sizes, prev, pager, next" @current-change="sourcePage = $event" @size-change="sourceSize = $event; sourcePage = 1"/></div>
     </template>
@@ -327,7 +332,7 @@ watch(() => props.view, loadForView)
         <div class="toolbar list-query-toolbar"><div class="list-query-controls"><el-input v-model="datasetSearch" clearable placeholder="搜索数据集名称或表名" @keyup.enter="applyDatasetQuery"/><el-button type="primary" @click="applyDatasetQuery">查询</el-button></div><div class="list-query-actions"><el-button v-if="can('datasource.dataset.create') && can('datasource.source.read') && can('datasource.source.test')" type="primary" @click="openCatalog()">登记数据集</el-button><el-button class="refresh-button" title="刷新" aria-label="刷新" @click="refreshDatasetList"><RefreshIcon /></el-button></div></div>
         <el-table :data="datasetsPage.rows" empty-text="暂无数据集" row-key="id">
           <el-table-column prop="name" label="名称" min-width="150"/><el-table-column prop="sourceId" label="数据源编号" width="110"/><el-table-column label="Schema" min-width="120"><template #default="scope">{{ scope.row.schema || scope.row.catalog }}</template></el-table-column><el-table-column prop="table" label="表名" min-width="150"/><el-table-column label="字段" width="90"><template #default="scope">{{ scope.row.fields.length }} 个</template></el-table-column>
-          <el-table-column label="操作" min-width="310" fixed="right"><template #default="scope"><el-button v-if="can('datasource.dataset.read')" text @click="showFields(scope.row)">字段详情</el-button><el-button v-if="can('datasource.dataset.manage_policy')" text type="primary" @click="openPolicy(scope.row)">数据范围</el-button><el-button v-if="can('datasource.dataset.refresh')" text @click="refreshDataset(scope.row)">重新采集</el-button><el-popconfirm v-if="can('datasource.dataset.delete')" :title="`确定删除数据集 ${scope.row.name} 的登记信息？业务表不会删除。`" @confirm="deleteDataset(scope.row)"><template #reference><el-button text type="danger">删除</el-button></template></el-popconfirm><div class="status-text">{{ scope.row.refreshStatus }}</div></template></el-table-column>
+          <el-table-column label="操作" min-width="310" fixed="right"><template #default="scope"><el-button v-if="can('datasource.dataset.read')" text @click="showFields(scope.row)">字段详情</el-button><el-button v-if="can('datasource.dataset.manage_policy')" text type="primary" @click="openPolicy(scope.row)">数据范围</el-button><el-button v-if="can('datasource.dataset.refresh')" text @click="refreshDataset(scope.row)">重新采集</el-button><el-button v-if="can('datasource.dataset.delete')" text type="danger" @click="deleteDataset(scope.row)">删除</el-button><div class="status-text">{{ scope.row.refreshStatus }}</div></template></el-table-column>
         </el-table>
         <div class="pagination"><el-pagination :current-page="datasetsPage.page" :page-size="datasetSize" :page-sizes="[10, 20, 50]" :total="datasetsPage.total" layout="total, sizes, prev, pager, next" @current-change="datasetPage = $event" @size-change="datasetSize = $event; datasetPage = 1"/></div>
     </template>
@@ -339,7 +344,7 @@ watch(() => props.view, loadForView)
           <el-table-column prop="driverClass" label="驱动类" min-width="190"/>
           <el-table-column prop="versionLabel" label="版本" width="90"/>
           <el-table-column label="来源" width="90"><template #default="scope"><el-tag :type="scope.row.builtin ? 'info' : 'success'" size="small">{{ scope.row.builtin ? '内置' : '上传' }}</el-tag></template></el-table-column>
-          <el-table-column label="操作" width="100" fixed="right"><template #default="scope"><el-popconfirm v-if="can('datasource.driver.delete') && !scope.row.builtin" :title="`确定删除驱动 ${scope.row.name}？`" @confirm="deleteDriver(scope.row)"><template #reference><el-button text type="danger">删除</el-button></template></el-popconfirm><span v-else class="status-text">{{ scope.row.builtin ? '不可删除' : '' }}</span></template></el-table-column>
+          <el-table-column label="操作" width="100" fixed="right"><template #default="scope"><el-button v-if="can('datasource.driver.delete') && !scope.row.builtin" text type="danger" @click="deleteDriver(scope.row)">删除</el-button><span v-else class="status-text">{{ scope.row.builtin ? '不可删除' : '' }}</span></template></el-table-column>
         </el-table>
         <div class="pagination"><el-pagination :current-page="driversPage.page" :page-size="driverSize" :page-sizes="[10, 20, 50]" :total="driversPage.total" layout="total, sizes, prev, pager, next" @current-change="driverPage = $event" @size-change="driverSize = $event; driverPage = 1"/></div>
     </template>
@@ -351,7 +356,7 @@ watch(() => props.view, loadForView)
       <div class="pagination"><el-pagination :current-page="tablesPage.page" :page-size="tableSize" :page-sizes="[10, 20, 50]" :total="tablesPage.total" layout="total, sizes, prev, pager, next" @current-change="tablePage = $event" @size-change="tableSize = $event; tablePage = 1"/></div>
     </el-dialog>
     <el-dialog v-model="fieldsOpen" :title="`${fieldsDataset?.name || ''} 的字段`" width="min(650px, 95vw)"><el-table :data="fieldsDataset?.fields || []" max-height="450"><el-table-column prop="name" label="字段名"/><el-table-column prop="dataType" label="类型"/><el-table-column label="可为空"><template #default="scope">{{ scope.row.nullable ? '是' : '否' }}</template></el-table-column></el-table></el-dialog>
-    <el-dialog v-model="policyOpen" title="数据集角色权限" width="min(600px, 95vw)"><el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/><p>选择保存部门编号的数字字段；未授权字段不可查询。保存会替换该角色在此数据集上的原有规则。</p><p v-if="policyRules.length">已授权角色：<el-button v-for="rule in policyRules" :key="rule.roleId" text type="primary" @click="policyForm.roleId = rule.roleId; selectPolicyRole(rule.roleId)">{{ roleOptions.find(r => r.id === rule.roleId)?.name || `角色 ${rule.roleId}` }}</el-button></p><el-form label-position="top"><el-form-item label="部门字段"><el-select v-model="policyForm.departmentField"><el-option v-for="f in policyDataset?.fields || []" :key="f.name" :label="`${f.name} (${f.dataType})`" :value="f.name" /></el-select></el-form-item><el-form-item label="角色"><el-select v-if="roleOptions.length" v-model="policyForm.roleId" @change="selectPolicyRole"><el-option v-for="r in roleOptions" :key="r.id" :label="r.name" :value="r.id" /></el-select><el-input-number v-else v-model="policyForm.roleId" :min="1" placeholder="角色编号" @change="selectPolicyRole" /></el-form-item><el-form-item label="数据范围"><el-select v-model="policyForm.scope"><el-option label="本部门" value="OWN" /><el-option label="本部门及下级部门" value="OWN_AND_DESCENDANTS" /></el-select></el-form-item><el-form-item v-for="f in policyDataset?.fields || []" :key="f.name" :label="f.name"><el-radio-group v-model="policyForm.fields[f.name]"><el-radio-button value="NONE">不允许</el-radio-button><el-radio-button value="MASKED">脱敏</el-radio-button><el-radio-button value="FULL">明文</el-radio-button></el-radio-group></el-form-item></el-form><template #footer><el-popconfirm v-if="can('datasource.dataset.manage_policy') && policyRules.some(r => r.roleId === policyForm.roleId)" title="撤销该角色对数据集的授权？" @confirm="revokePolicy"><template #reference><el-button type="danger">撤销该角色授权</el-button></template></el-popconfirm><el-button @click="policyOpen = false">取消</el-button><el-button v-if="can('datasource.dataset.manage_policy')" type="primary" @click="savePolicy">保存范围</el-button></template></el-dialog>
+    <el-dialog v-model="policyOpen" title="数据集角色权限" width="min(600px, 95vw)"><el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/><p>选择保存部门编号的数字字段；未授权字段不可查询。保存会替换该角色在此数据集上的原有规则。</p><p v-if="policyRules.length">已授权角色：<el-button v-for="rule in policyRules" :key="rule.roleId" text type="primary" @click="policyForm.roleId = rule.roleId; selectPolicyRole(rule.roleId)">{{ roleOptions.find(r => r.id === rule.roleId)?.name || `角色 ${rule.roleId}` }}</el-button></p><el-form label-position="top"><el-form-item label="部门字段"><el-select v-model="policyForm.departmentField"><el-option v-for="f in policyDataset?.fields || []" :key="f.name" :label="`${f.name} (${f.dataType})`" :value="f.name" /></el-select></el-form-item><el-form-item label="角色"><el-select v-if="roleOptions.length" v-model="policyForm.roleId" @change="selectPolicyRole"><el-option v-for="r in roleOptions" :key="r.id" :label="r.name" :value="r.id" /></el-select><el-input-number v-else v-model="policyForm.roleId" :min="1" placeholder="角色编号" @change="selectPolicyRole" /></el-form-item><el-form-item label="数据范围"><el-select v-model="policyForm.scope"><el-option label="本部门" value="OWN" /><el-option label="本部门及下级部门" value="OWN_AND_DESCENDANTS" /></el-select></el-form-item><el-form-item v-for="f in policyDataset?.fields || []" :key="f.name" :label="f.name"><el-radio-group v-model="policyForm.fields[f.name]"><el-radio-button value="NONE">不允许</el-radio-button><el-radio-button value="MASKED">脱敏</el-radio-button><el-radio-button value="FULL">明文</el-radio-button></el-radio-group></el-form-item></el-form><template #footer><el-button v-if="can('datasource.dataset.manage_policy') && policyRules.some(r => r.roleId === policyForm.roleId)" type="danger" @click="revokePolicy">撤销该角色授权</el-button><el-button @click="policyOpen = false">取消</el-button><el-button v-if="can('datasource.dataset.manage_policy')" type="primary" @click="savePolicy">保存范围</el-button></template></el-dialog>
     <el-dialog v-model="show" :title="editingId ? '编辑数据源' : '新建数据源'" width="min(680px, 95vw)" @closed="form.password = ''">
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/>
       <el-alert v-if="editingId" title="修改连接会影响引用此数据源的任务和数据集；密码留空时保留原密码。" type="warning" :closable="false" show-icon/>

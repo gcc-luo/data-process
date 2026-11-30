@@ -22,11 +22,6 @@ export function routeConnections(definition) {
   })
 }
 
-/** Clicking the active dock tab closes it; a different tab opens or switches the dock. */
-export function toggleWorkbenchDock(current, tab) {
-  return { tab, expanded: !(current.expanded && current.tab === tab) }
-}
-
 /** Pixel translation needed to keep a selected node within the visible canvas. */
 export function visibleNodeShift(canvas, node, margin = 16) {
   const axis = (low, high, start, end) => {

@@ -158,7 +158,7 @@ async function saveRecord() {
 async function deleteRecord(row) {
   if (!keyReady(row)) return
   try {
-    await ElMessageBox.confirm('删除后无法恢复，确定删除这条主数据记录吗？', '删除确认', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+    await ElMessageBox.confirm('删除后无法恢复，确定删除这条主数据记录吗？', '删除确认', { type: 'warning' })
     await api(`/api/master-data/objects/${selectedId.value}/records`, {
       method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(keyFor(row)),
     })

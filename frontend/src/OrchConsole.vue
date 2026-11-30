@@ -6,7 +6,10 @@ import * as api from './orch-api.js'
 const props = defineProps({
   mode: { type: String, default: 'idle' }, run: Object, logs: Array, nodeStates: Array,
   previews: Object, runId: [Number, String], nodeNames: Object, busy: Boolean, canExecute: Boolean, canRetry: Boolean,
-  compact: Boolean, initialTab: { type: String, default: 'logs' }
+  compact: Boolean, initialTab: { type: String, default: 'logs' },
+  showRoute: Boolean, routeEdges: { type: Array, default: () => [] },
+  showValidation: Boolean, issues: { type: Array, default: () => [] }, validationResult: Object,
+  engineLabel: String, engineDetail: String
 })
 const emit = defineEmits(['stop', 'refresh', 'retry', 'locate', 'download'])
 const tab = ref(props.initialTab)
@@ -157,6 +160,25 @@ defineExpose({ focusNode })
         </div>
         <div v-else class="console-empty">{{ previewKeys.length ? '选择一个节点查看数据样本。' : '暂无可预览的节点样本。' }}</div>
       </el-tab-pane>
+      <el-tab-pane v-if="showRoute" label="执行路径" name="route">
+        <div class="route-view">
+          <div class="route-heading"><strong>当前画布的数据流向</strong><span>{{ engineLabel }} · {{ engineDetail }}</span></div>
+          <div v-if="!routeEdges.length" class="console-empty">连接节点后显示数据流向。</div>
+          <div v-for="edge in routeEdges" :key="edge.id" class="route-row"><span>{{ edge.from }}</span><span class="route-arrow">{{ edge.port ? ('— ' + edge.port + ' →') : '→' }}</span><span>{{ edge.to }}</span><small v-if="edge.kind === 'CONTROL'">依赖</small></div>
+          <p class="route-note">这里展示画布连线，并非生成的 Camel 路由源码；执行方式以当前画布校验结果为准。</p>
+        </div>
+      </el-tab-pane>
+      <el-tab-pane v-if="showValidation" label="校验结果" name="validation">
+        <div v-if="!validationResult && !issues.length" class="console-empty"><strong>尚未校验当前画布</strong><br>点击“校验”，检查节点、连线及执行方式。</div>
+        <div v-else-if="validationResult?.valid && !issues.length" class="val-ok"><span class="validation-icon">✓</span><div><strong>当前配置校验通过</strong><p>{{ engineDetail }}。运行测试不会写入目标。</p></div></div>
+        <div v-else class="val-issues">
+          <div v-if="validationResult?.valid" class="val-note">校验通过，存在 {{ issues.length }} 条提示 · {{ engineLabel }}</div>
+          <div v-for="(i, idx) in issues" :key="idx" class="val-issue" :class="i.severity === 'ERROR' ? 'error' : 'warn'" @click="i.targetType === 'node' && emit('locate', i.targetId)">
+            <el-tag size="small" :type="i.severity === 'ERROR' ? 'danger' : 'warning'">{{ i.severity === 'ERROR' ? '错误' : '警告' }}</el-tag>
+            <span class="val-target">{{ i.targetId || '编排' }}</span><span class="val-msg">{{ i.message }}</span>
+          </div>
+        </div>
+      </el-tab-pane>
     </el-tabs>
   </section>
 </template>
@@ -221,4 +243,23 @@ defineExpose({ focusNode })
 .pv-wrap :deep(.el-table__body td){font-size:12px;color:#5a6b82}
 .pv-wrap :deep(.pv-num){font-family:ui-monospace,Menlo,monospace;text-align:right}
 .pv-wrap :deep(.el-table__body tr.el-table__row--striped td.el-table__cell){background:#fafcfe}
+/* 执行路径 / 校验结果：从画布底部控制台迁移到运行控制台弹框 */
+.route-view{font-size:12px;color:#596d83;padding:4px 2px}
+.route-heading{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:3px 0 8px}
+.route-heading strong{color:#344b66}
+.route-heading span,.route-note{color:#97a6b7}
+.route-row{display:flex;align-items:center;gap:8px;padding:4px 0}
+.route-arrow{color:#6f9bd2}
+.route-row small{color:#98a7b6}
+.route-note{margin:8px 0;font-size:11px}
+.val-ok{display:flex;gap:10px;padding:12px 2px;font-size:12px;color:#8a9aac}
+.val-ok strong{display:block;color:#405871;font-size:13px;margin-bottom:4px}
+.val-ok p{margin:0}
+.validation-icon{width:20px;height:20px;border-radius:50%;background:#e8f7ef;color:#2f9e71;display:grid;place-items:center;flex:none}
+.val-note{font-size:12px;color:#589171;padding:6px 0}
+.val-issues{display:flex;flex-direction:column;gap:2px}
+.val-issue{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:4px;cursor:pointer;font-size:12px}
+.val-issue:hover{background:#f5f7fa}
+.val-target{color:#2f7fd1;font-family:ui-monospace,Menlo,monospace}
+.val-msg{color:#5a6b82}
 </style>

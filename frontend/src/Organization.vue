@@ -338,7 +338,7 @@ watch(permissionSearch, value => permissionTree.value?.filter(value))
 
 async function confirmDelete(path, label, success) {
   try {
-    await ElMessageBox.confirm(`确定删除${label}？`, '删除确认', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+    await ElMessageBox.confirm(`确定删除${label}？`, '删除确认', { type: 'warning' })
     await mutate(path, undefined, success, 'DELETE')
   } catch { /* Cancelled by the operator. */ }
 }

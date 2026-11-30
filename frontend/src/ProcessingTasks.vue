@@ -120,7 +120,7 @@ async function renameDirectory(node) {
 async function deleteDirectory(node) {
   error.value = ''
   try {
-    await ElMessageBox.confirm(`确定删除目录“${node.name}”？含任务或子目录时无法删除。`, '删除目录', { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' })
+    await ElMessageBox.confirm(`确定删除目录“${node.name}”？含任务或子目录时无法删除。`, '删除目录', { type: 'warning' })
     const response = await authorizedRequest(`/api/task-directories/${node.id}`, { method: 'DELETE' })
     if (!response.ok) throw new Error(response.status === 409 ? '目录包含子目录或任务，不能删除' : '目录删除失败')
     if (currentDirectory.value === node.id) currentDirectory.value = 0
@@ -183,6 +183,7 @@ async function stopBatch() {
   await loadAll(); applyBatchParts(results)
 }
 async function removeTask(row) {
+  try { await ElMessageBox.confirm('确定删除任务「' + row.name + '」？运行历史将一并清除。', '删除任务', { type: 'warning' }) } catch { return }
   error.value = ''
   try { await api.deleteTask(row.id); ElMessage.success(`已删除 ${row.name}`); await loadAll() } catch (e) { error.value = e.message }
 }
@@ -254,7 +255,7 @@ onBeforeUnmount(() => {
               <el-popconfirm v-if="can('workflow.task.execute') && scope.row.runState === 'RUNNING'" title="停止会中断运行，可能已写入部分数据，确定停止？" @confirm="stopOne(scope.row)"><template #reference><el-button text type="warning">停止</el-button></template></el-popconfirm>
               <el-button v-if="can('workflow.task.update') || scope.row.runState === 'RUNNING'" text type="primary" @click="openEdit(scope.row)">{{ scope.row.runState === 'RUNNING' ? '查看' : '编辑' }}</el-button>
               <el-button v-if="can('workflow.task.create')" text type="primary" @click="openCopy(scope.row)">复制</el-button>
-              <el-popconfirm v-if="can('workflow.task.delete')" :title="`确定删除任务 ${scope.row.name}？运行历史将一并清除。`" @confirm="removeTask(scope.row)"><template #reference><el-button text type="danger" :disabled="scope.row.runState === 'RUNNING'">删除</el-button></template></el-popconfirm>
+              <el-button v-if="can('workflow.task.delete')" text type="danger" :disabled="scope.row.runState === 'RUNNING'" @click="removeTask(scope.row)">删除</el-button>
               <el-button v-if="can('workflow.task.read')" text type="primary" @click="openRuns(scope.row)">运行记录</el-button>
             </template></el-table-column>
           </el-table>

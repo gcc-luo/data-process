@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { describeExecutionEngine, routeConnections, toggleWorkbenchDock, visibleNodeShift } from '../src/orch-workbench.js'
+import { describeExecutionEngine, routeConnections, visibleNodeShift } from '../src/orch-workbench.js'
 
 test('execution engine labels distinguish Camel from compatibility mode', () => {
   assert.equal(describeExecutionEngine('CAMEL_ROUTE').label, 'Apache Camel')
@@ -23,12 +23,6 @@ test('data flow lists the actual edges and branch port names without inventing a
   ])
 })
 
-
-test('dock opens the selected panel and collapses when the active tab is clicked again', () => {
-  assert.deepEqual(toggleWorkbenchDock({ tab: 'validation', expanded: false }, 'logs'), { tab: 'logs', expanded: true })
-  assert.deepEqual(toggleWorkbenchDock({ tab: 'logs', expanded: true }, 'preview'), { tab: 'preview', expanded: true })
-  assert.deepEqual(toggleWorkbenchDock({ tab: 'preview', expanded: true }, 'preview'), { tab: 'preview', expanded: false })
-})
 
 
 test('keeps a clipped node visible without changing zoom', () => {
