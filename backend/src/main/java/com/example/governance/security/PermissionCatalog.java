@@ -159,6 +159,7 @@ public final class PermissionCatalog {
         add(values, "service.definition", "服务管理", "调试", "在线调试服务草稿");
         add(values, "service.definition", "服务管理", "发布", "发布数据服务不可变版本");
         add(values, "service.definition", "服务管理", "下线", "下线已发布数据服务");
+        add(values, "service.definition", "服务管理", "删除", "删除草稿或已下线服务");
         add(values, "service.space", "服务空间", "查看", "读取服务空间、密钥列表与授权");
         add(values, "service.space", "服务空间", "新增", "创建企业服务空间");
         add(values, "service.space", "服务空间", "修改", "修改服务空间联系信息");
@@ -349,6 +350,7 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/data-service-admin/services/*/debug", "service.definition.debug");
         route(routes, "POST", "/api/data-service-admin/services/*/publish", "service.definition.publish");
         route(routes, "POST", "/api/data-service-admin/services/*/offline", "service.definition.offline");
+        route(routes, "DELETE", "/api/data-service-admin/services/*", "service.definition.delete");
         route(routes, "GET", "/api/data-service-admin/spaces", "service.space.read");
         route(routes, "POST", "/api/data-service-admin/spaces", "service.space.create");
         route(routes, "GET", "/api/data-service-admin/spaces/*/keys", "service.space.read");

@@ -174,7 +174,7 @@ public final class SpaceStore {
     }
 
     public List<ServiceGrantView> listGrantsForService(long serviceId) {
-        if (jdbc.queryForList("SELECT id FROM object_services WHERE id=?", Long.class, serviceId).isEmpty()) {
+        if (jdbc.queryForList("SELECT id FROM object_services WHERE id=? AND deleted=FALSE", Long.class, serviceId).isEmpty()) {
             throw new IllegalArgumentException("服务不存在");
         }
         return jdbc.query(
@@ -193,7 +193,7 @@ public final class SpaceStore {
             boolean spaceEnabled = lockSpace(spaceId);
             if (!spaceEnabled) throw new IllegalStateException("服务空间已停用");
             var states = jdbc.queryForList(
-                    "SELECT state FROM object_services WHERE id=? FOR UPDATE", String.class, serviceId);
+                    "SELECT state FROM object_services WHERE id=? AND deleted=FALSE FOR UPDATE", String.class, serviceId);
             if (states.isEmpty()) throw new IllegalArgumentException("服务不存在");
             if (!"PUBLISHED".equals(states.get(0))) throw new IllegalStateException("仅允许授权已发布服务");
             int updated = jdbc.update(

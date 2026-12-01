@@ -106,14 +106,26 @@ public final class ServiceDefinitionStore {
         });
     }
 
+    public void delete(long id) {
+        tx.executeWithoutResult(status -> {
+            lockRevision(id);
+            String state = jdbc.queryForObject("SELECT state FROM object_services WHERE id=?", String.class, id);
+            if ("PUBLISHED".equals(state)) throw new IllegalStateException("请先下线服务再删除");
+            jdbc.update("DELETE FROM service_space_grants WHERE service_id=?", id);
+            jdbc.update("DELETE FROM service_space_quota_windows WHERE service_id=?", id);
+            jdbc.update("DELETE FROM object_service_draft_refs WHERE service_id=?", id);
+            jdbc.update("UPDATE object_services SET deleted=TRUE,updated_at=CURRENT_TIMESTAMP WHERE id=?", id);
+        });
+    }
+
     public Draft find(long id) {
-        return jdbc.query("SELECT id,draft_revision,state,published_version,draft_json FROM object_services WHERE id=?", (rs, row) ->
+        return jdbc.query("SELECT id,draft_revision,state,published_version,draft_json FROM object_services WHERE id=? AND deleted=FALSE", (rs, row) ->
             new Draft(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getObject(4, Long.class), parse(rs.getString(5))), id)
             .stream().findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown service"));
     }
 
     public ServiceDefinition published(long id) {
-        var drafts = jdbc.query("SELECT published_version,state FROM object_services WHERE id=?", (rs, row) ->
+        var drafts = jdbc.query("SELECT published_version,state FROM object_services WHERE id=? AND deleted=FALSE", (rs, row) ->
             new Object[]{rs.getObject(1, Long.class), rs.getString(2)}, id);
         if (drafts.isEmpty() || !"PUBLISHED".equals(drafts.get(0)[1]) || drafts.get(0)[0] == null)
             throw new IllegalStateException("Service is not published");
@@ -133,7 +145,7 @@ public final class ServiceDefinitionStore {
             throw new IllegalArgumentException("服务状态筛选无效");
         }
         List<Object> args = new ArrayList<>();
-        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        StringBuilder where = new StringBuilder(" WHERE deleted=FALSE");
         if (!cleanKeyword.isEmpty()) {
             String like = "%" + cleanKeyword.toLowerCase(Locale.ROOT)
                     .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
@@ -189,7 +201,7 @@ public final class ServiceDefinitionStore {
     }
 
     private long lockRevision(long id) {
-        return jdbc.queryForList("SELECT draft_revision FROM object_services WHERE id=? FOR UPDATE", Long.class, id)
+        return jdbc.queryForList("SELECT draft_revision FROM object_services WHERE id=? AND deleted=FALSE FOR UPDATE", Long.class, id)
             .stream().findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown service"));
     }
 

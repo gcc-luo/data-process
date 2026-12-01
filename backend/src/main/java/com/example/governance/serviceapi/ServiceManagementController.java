@@ -128,6 +128,13 @@ public class ServiceManagementController {
         return ResponseEntity.noContent().build();
     }
 
+    @DeleteMapping("/services/{id}")
+    public ResponseEntity<Void> delete(@PathVariable long id, Authentication auth) {
+        definitions.delete(id);
+        audit.success(auth, "service.delete", "service", id);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/services/{id}/grants")
     public List<SpaceStore.ServiceGrantView> serviceGrants(@PathVariable long id) {
         return spaces.listGrantsForService(id);

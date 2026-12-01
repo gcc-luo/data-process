@@ -26,7 +26,7 @@ public final class AuditCatalog {
             Map.entry("workflow.create", "新增工作流"), Map.entry("workflow.version", "保存工作流版本"), Map.entry("workflow.run", "执行工作流"), Map.entry("workflow.retry", "重试工作流"), Map.entry("workflow.backfill", "补跑工作流"), Map.entry("workflow.schedule.fire", "调度触发"),
             Map.entry("schedule.create", "新增调度"),
             Map.entry("realtime.create", "新增实时同步"), Map.entry("realtime.settings", "修改实时同步配置"), Map.entry("realtime.start", "启动实时同步"), Map.entry("realtime.stop", "停止实时同步"),
-            Map.entry("service.create", "新增数据服务"), Map.entry("service.draft", "保存服务草稿"), Map.entry("service.debug", "调试数据服务"), Map.entry("service.publish", "发布数据服务"), Map.entry("service.offline", "下线数据服务"),
+            Map.entry("service.create", "新增数据服务"), Map.entry("service.draft", "保存服务草稿"), Map.entry("service.debug", "调试数据服务"), Map.entry("service.publish", "发布数据服务"), Map.entry("service.offline", "下线数据服务"), Map.entry("service.delete", "删除数据服务"),
             Map.entry("service.submit", "提交发布申请"), Map.entry("service.withdraw", "撤回发布申请"), Map.entry("service.approve", "审批发布申请"), Map.entry("service.grant", "授予调用方访问"), Map.entry("service.revoke", "撤销调用方访问"), Map.entry("service.caller.create", "新增调用方"), Map.entry("service.caller.disable", "停用调用方"),
             Map.entry("service.space.create", "新增服务空间"), Map.entry("service.space.update", "修改服务空间"), Map.entry("service.space.disable", "停用服务空间"), Map.entry("service.space.key.create", "创建空间密钥"), Map.entry("service.space.key.disable", "停用空间密钥"), Map.entry("service.space.grant", "授权服务空间"), Map.entry("service.space.revoke", "撤销空间授权"),
             Map.entry("report.create", "新增报表"), Map.entry("report.update", "修改报表"), Map.entry("report.delete", "删除报表"),

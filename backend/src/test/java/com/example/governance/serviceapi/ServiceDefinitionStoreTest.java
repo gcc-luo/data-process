@@ -11,6 +11,25 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ServiceDefinitionStoreTest {
+    @Test void deletesDraftAndOfflineServiceWhilePreservingPublishedHistory() {
+        var f = fixture();
+        long draft = f.store.create(1, definition("draft", "draft"));
+        f.store.delete(draft);
+        assertThrows(IllegalArgumentException.class, () -> f.store.find(draft));
+        assertEquals(0, f.jdbc.queryForObject("SELECT COUNT(*) FROM object_service_draft_refs WHERE service_id=?", Integer.class, draft));
+
+        long id = f.store.create(1, definition("published", "published"));
+        f.store.publish(id, 1, 1);
+        assertThrows(IllegalStateException.class, () -> f.store.delete(id));
+        f.jdbc.update("INSERT INTO service_spaces(id,name) VALUES (1,'space')");
+        f.jdbc.update("INSERT INTO service_space_grants(space_id,service_id,limit_per_minute) VALUES (1,?,10)", id);
+        f.store.offline(id);
+        f.store.delete(id);
+        assertEquals(0, f.store.list("", "", 1, 10).total());
+        assertEquals(0, f.jdbc.queryForObject("SELECT COUNT(*) FROM service_space_grants WHERE service_id=?", Integer.class, id));
+        assertEquals("published", f.store.version(id, 1).name());
+        assertThrows(IllegalArgumentException.class, () -> f.store.publish(id, 1, 1));
+    }
     @Test void publishedSnapshotRemainsStableUntilRepublished() {
         var f = fixture();
         long id = f.store.create(1, definition("original", "customer"));

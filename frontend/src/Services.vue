@@ -24,6 +24,7 @@ const canUpdate = computed(() => can('service.definition.update'))
 const canDebug = computed(() => can('service.definition.debug'))
 const canPublish = computed(() => can('service.definition.publish'))
 const canOffline = computed(() => can('service.definition.offline'))
+const canDelete = computed(() => can('service.definition.delete'))
 
 const rows = ref([])
 const total = ref(0)
@@ -146,6 +147,17 @@ async function offlineService(row) {
     await loadServices()
   } catch (e) {
     error.value = e.message || '下线服务失败'
+  }
+}
+
+async function deleteService(row) {
+  error.value = ''
+  try {
+    await serviceWrite(`/api/data-service-admin/services/${row.id}`, 'DELETE')
+    ElMessage.success(`服务「${row.name}」已删除`)
+    await loadServices()
+  } catch (e) {
+    error.value = e.message || '删除服务失败'
   }
 }
 
@@ -353,6 +365,9 @@ onBeforeUnmount(() => {
                 <template #reference>
                   <el-button link type="danger">下线</el-button>
                 </template>
+              </el-popconfirm>
+              <el-popconfirm v-if="s.row.state !== 'PUBLISHED' && canDelete" :title="`确定删除服务「${s.row.name}」？删除后将移除其空间授权。`" @confirm="deleteService(s.row)">
+                <template #reference><el-button link type="danger">删除</el-button></template>
               </el-popconfirm>
             </template>
           </el-table-column>
