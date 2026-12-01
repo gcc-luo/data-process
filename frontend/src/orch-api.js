@@ -1,9 +1,9 @@
 /** 任务编排 API 客户端：读用 fetch，写用 authorizedRequest（CSRF）。错误统一抛 Error。 */
-import { authorizedRequest } from './auth.js'
+import { authorizedRequest, notifySessionExpired } from './auth.js'
 
 async function read(url) {
   const response = await fetch(url, { credentials: 'same-origin' })
-  if (response.status === 401) { window.dispatchEvent(new Event('governance:session-expired')); throw new Error('登录已失效') }
+  if (response.status === 401) { notifySessionExpired(response); throw new Error('登录已失效') }
   if (response.status === 403) throw new Error('当前账号没有相应权限')
   if (!response.ok) throw new Error('读取失败，请检查连接')
   if (response.status === 204) return null
@@ -16,7 +16,7 @@ async function write(url, method, body) {
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body)
   })
-  if (response.status === 401) { window.dispatchEvent(new Event('governance:session-expired')); throw new Error('登录已失效') }
+  if (response.status === 401) { notifySessionExpired(response); throw new Error('登录已失效') }
   if (response.status === 403) throw new Error('当前账号没有相应权限')
   if (!response.ok) {
     const payload = await response.json().catch(() => null)

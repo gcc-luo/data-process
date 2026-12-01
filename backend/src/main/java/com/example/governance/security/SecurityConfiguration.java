@@ -3,6 +3,7 @@ package com.example.governance.security;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -94,7 +95,14 @@ public class SecurityConfiguration {
                     }).permitAll())
                 .logout(logout -> logout.logoutUrl("/api/logout").logoutSuccessHandler((request, response, auth) -> response.setStatus(204)))
                 .sessionManagement(session -> session.maximumSessions(1).sessionRegistry(sessionRegistry)
-                        .expiredSessionStrategy(event -> event.getResponse().sendError(401)))
+                        .expiredSessionStrategy(event -> {
+                            onlineSessions.remove(event.getSessionInformation().getSessionId());
+                            var response = event.getResponse();
+                            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                            response.setHeader("X-Session-Expired", "superseded");
+                            response.setContentType("application/json;charset=UTF-8");
+                            response.getWriter().write("{\"code\":\"SESSION_EXPIRED_ELSEWHERE\",\"error\":\"账号已在其他设备登录\"}");
+                        }))
                 .addFilterBefore(new LoginGuardFilter(jdbc, audit), UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(new ActiveUserFilter(userDetailsService), UsernamePasswordAuthenticationFilter.class)
                 .build();

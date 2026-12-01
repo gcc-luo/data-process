@@ -18,14 +18,22 @@ export async function login(username, password, captcha, fetcher = fetch) {
   }
 }
 
+export const SESSION_EXPIRED_EVENT = 'governance:session-expired'
+export const SESSION_SUPERSEDED = 'superseded'
+
+export function notifySessionExpired(response) {
+  const reason = response?.headers?.get?.('X-Session-Expired') === SESSION_SUPERSEDED ? SESSION_SUPERSEDED : 'expired'
+  window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason } }))
+}
+
 export function sessionExpired(response) {
-  if (response.status === 401) { window.dispatchEvent(new Event('governance:session-expired')); return true }
+  if (response.status === 401) { notifySessionExpired(response); return true }
   return false
 }
 
 export async function authorizedRequest(url, options = {}, fetcher = fetch) {
   const headers = await csrf(fetcher)
   const response = await fetcher(url, { ...options, credentials: 'same-origin', headers: { ...options.headers, ...headers } })
-  if (response.status === 401) window.dispatchEvent(new Event('governance:session-expired'))
+  if (response.status === 401) notifySessionExpired(response)
   return response
 }

@@ -38,6 +38,7 @@ const profileInfo = ref({})
 const profileForm = ref({ oldPassword: '', newPassword: '', confirm: '' })
 const profileMessage = ref('')
 const loginError = ref('')
+const SESSION_SUPERSEDED_MESSAGE = '账号已在其他设备登录，当前会话已结束，请重新登录'
 const loggingIn = ref(false)
 async function loadSession() {
   const response = await fetch('/api/session', { credentials: 'same-origin' })
@@ -57,6 +58,7 @@ async function loadSession() {
     console.log('[DEBUG] Session load failed, status:', response.status)
     user.value = null
     grantedPermissions.value = []
+    if (response.status === 401 && response.headers.get('X-Session-Expired') === 'superseded') loginError.value = SESSION_SUPERSEDED_MESSAGE
   }
   if (response.ok) await loadNavigation()
   else navigation.value = []
@@ -186,7 +188,7 @@ async function navigateChild(parent, child) {
   mobileNavigationOpen.value = false
 }
 onMounted(async () => {
-  window.addEventListener('governance:session-expired', () => { user.value = null; grantedPermissions.value = []; navigation.value = []; section.value = ''; loginError.value = '登录已失效，请重新登录' })
+  window.addEventListener('governance:session-expired', event => { user.value = null; grantedPermissions.value = []; navigation.value = []; section.value = ''; loginError.value = event?.detail?.reason === 'superseded' ? SESSION_SUPERSEDED_MESSAGE : '登录已失效，请重新登录' })
   try { const remembered = localStorage.getItem('governance-platform-username'); if (remembered) { username.value = remembered; rememberUsername.value = true } } catch { /* Storage may be unavailable in private browsing. */ }
   try { await loadSession() } catch { user.value = null } finally { sessionLoading.value = false }
   try { const response = await fetch('/api/health'); if (!response.ok || (await response.json()).status !== 'UP') throw new Error(); status.value = '服务正常' }
