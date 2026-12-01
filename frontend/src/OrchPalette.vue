@@ -13,7 +13,7 @@ const groups = computed(() => {
   const keyword = search.value.trim().toLowerCase()
   const match = c => !keyword || [c.name, c.type, c.description, ...(c.tags || [])].join(' ').toLowerCase().includes(keyword)
   return CATEGORY_ORDER
-    .map(cat => ({ cat, label: CATEGORY_LABELS[cat], items: (props.components || []).filter(c => c.category === cat && match(c)) }))
+    .map(cat => ({ cat, label: CATEGORY_LABELS[cat], items: (props.components || []).filter(c => c.enabled && c.category === cat && match(c)) }))
     .filter(g => g.items.length)
 })
 
@@ -53,7 +53,6 @@ function onClick(c) {
               <svg viewBox="0 0 24 24"><path v-for="(d, i) in iconPaths(c.icon)" :key="i" :d="d" /></svg>
             </span>
             <span class="item-name">{{ c.name }}</span>
-            <span v-if="!c.enabled" class="soon">待支持</span>
           </button>
         </div>
       </div>
@@ -95,7 +94,6 @@ function onClick(c) {
 .item-icon svg{width:17px;height:17px;fill:none;stroke:#5a6b82;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .ic-blue svg{stroke:#2f7fd1}.ic-purple svg{stroke:#8250df}.ic-green svg{stroke:#2f9e57}.ic-orange svg{stroke:#d98a2b}
 .item-name{flex:1;min-width:0;font-size:12px;color:#33415c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.soon{flex:none;font-size:10px;color:#b08a3e;background:#fdf3e0;border-radius:3px;padding:0 4px;line-height:15px}
 .palette-empty{color:#9aa4b2;font-size:12px;text-align:center;padding:16px 0}
 .palette-tip{flex:none;margin-top:8px;color:#9aa4b2;font-size:11px}
 @media(max-width:900px){.palette{flex:none;width:100%;max-height:260px}.palette.is-collapsed{width:100%;height:44px;flex-basis:auto}.palette.is-collapsed .palette-head{margin:0}}
