@@ -26,6 +26,7 @@ public class ObjectPreviewService {
     public record PreviewPage(List<Map<String, Object>> rows, long total, int page, int size) {}
     
     public PreviewPage preview(long userId, long objectId, List<String> fields, int page, int size, List<Filter> filters) throws Exception {
+        if (page < 1 || size < 1) throw new IllegalArgumentException("页码和每页条数必须大于零");
         var object = objects.find(objectId);
         var identity = object.identity();
         
@@ -142,14 +143,14 @@ public class ObjectPreviewService {
             }
             
             // Query with pagination
-            String sql = "SELECT " + fieldList + " FROM " + table + whereClause + " LIMIT ? OFFSET ?";
+            PreviewPagination pagination = PreviewPagination.forDatabase(metadata);
+            String sql = pagination.sql("SELECT " + fieldList + " FROM " + table + whereClause, fields);
             try (var statement = connection.prepareStatement(sql)) {
                 int paramIndex = 1;
                 for (Object param : whereParams) {
                     statement.setObject(paramIndex++, param);
                 }
-                statement.setInt(paramIndex++, size);
-                statement.setInt(paramIndex, (page - 1) * size);
+                pagination.bind(statement, paramIndex, ((long) page - 1) * size, size);
                 statement.setQueryTimeout(30);
                 
                 try (ResultSet rows = statement.executeQuery()) {
@@ -177,3 +178,5 @@ public class ObjectPreviewService {
         return value;
     }
 }
+
+
