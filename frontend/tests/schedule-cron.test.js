@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildCron, parseCron, nextRuns, formatRunTime, WEEKDAY_OPTIONS } from '../src/schedule-cron.js'
+import { buildCron, parseCron, nextRuns, formatRunTime, WEEKDAY_OPTIONS, describeScheduleBadge } from '../src/schedule-cron.js'
 
 test('buildCron 生成 Spring 六段预设表达式', () => {
   assert.equal(buildCron({ mode: 'hourly' }), '0 0 * * * *')
@@ -58,4 +58,39 @@ test('nextRuns 对非法表达式或时区返回空数组', () => {
 
 test('星期选项覆盖周一到周日', () => {
   assert.deepEqual(WEEKDAY_OPTIONS.map(o => o.label), ['周一', '周二', '周三', '周四', '周五', '周六', '周日'])
+})
+
+test('describeScheduleBadge 格式化未配置、暂停与各预设状态', () => {
+  assert.deepEqual(describeScheduleBadge(null), {
+    status: 'none',
+    label: '定时调度',
+    tooltip: '配置定时调度计划（当前未配置）'
+  })
+  assert.equal(describeScheduleBadge({ cron: '   ', enabled: true }).status, 'none')
+
+  const paused = describeScheduleBadge({ cron: '0 0 0 * * *', zone: 'Asia/Shanghai', enabled: false })
+  assert.equal(paused.status, 'paused')
+  assert.equal(paused.label, '定时 · 已暂停')
+  assert.match(paused.tooltip, /每日 00:00/)
+
+  const hourly = describeScheduleBadge({ cron: '0 0 * * * *', zone: 'Asia/Shanghai', enabled: true })
+  assert.equal(hourly.status, 'enabled')
+  assert.equal(hourly.label, '定时 · 每小时')
+
+  const daily = describeScheduleBadge({ cron: '0 0 0 * * *', zone: 'Asia/Shanghai', enabled: true })
+  assert.equal(daily.status, 'enabled')
+  assert.equal(daily.label, '定时 · 每日 00:00')
+
+  const weekly = describeScheduleBadge({ cron: '0 30 8 * * 1', zone: 'Asia/Shanghai', enabled: true })
+  assert.equal(weekly.status, 'enabled')
+  assert.equal(weekly.label, '定时 · 每周一 08:30')
+
+  const monthly = describeScheduleBadge({ cron: '0 0 2 15 * *', zone: 'Asia/Shanghai', enabled: true })
+  assert.equal(monthly.status, 'enabled')
+  assert.equal(monthly.label, '定时 · 每月15日 02:00')
+
+  const custom = describeScheduleBadge({ cron: '0 0 9-18 * * *', zone: 'Asia/Shanghai', enabled: true })
+  assert.equal(custom.status, 'enabled')
+  assert.equal(custom.label, '定时 · 已开启')
+  assert.match(custom.tooltip, /0 0 9-18 \* \* \*/)
 })

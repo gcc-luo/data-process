@@ -13,6 +13,7 @@ import OrchScheduleDialog from './OrchScheduleDialog.vue'
 import * as api from './orch-api.js'
 import { describeExecutionEngine, routeConnections, visibleNodeShift } from './orch-workbench.js'
 import { startOrchGuide, guideDismissed } from './orch-guide.js'
+import { describeScheduleBadge } from './schedule-cron.js'
 import { indexComponents, newNode, normalizeNode, canConnect, edgeKind, newEdgeId, autoLayout, toVueNodes, toVueEdges, applyNodePositionChanges, createHistory, clientValidate, configSummary } from './orch-graph.js'
 
 const props = defineProps({ taskId: [Number, String], sources: Array })
@@ -54,6 +55,8 @@ let pollTimer = null, lastLogId = 0
 const publishOpen = ref(false), publishComment = ref('')
 const runOpen = ref(false), runBusinessDate = ref(new Date().toLocaleDateString('sv-SE')), runVariables = reactive({})
 const scheduleOpen = ref(false)
+const scheduleInfo = ref(null)
+const scheduleBadge = computed(() => describeScheduleBadge(scheduleInfo.value))
 const directories = ref([])
 const taskDirectoryId = ref(null), taskDescription = ref('')
 const infoOpen = ref(false), infoBusy = ref(false), infoForm = reactive({ name: '', directoryId: null, description: '' })
@@ -82,8 +85,24 @@ const sourceFields = ref([]), targetFields = ref([]), tables = ref([]), tablesLo
 const vueNodes = computed(() => toVueNodes(definition, byType.value, { nodeStates: nodeStatesMap.value, selectedId: selectedId.value, issueIds: issueIds.value, running: readonly.value, canDelete: canEdit.value, onDeleteNode: removeNode }))
 const vueEdges = computed(() => toVueEdges(definition, { selectedEdgeId: selectedEdgeId.value }))
 const zoomPercent = ref(100)
-const metricState = computed(() => runDetail.value ? ({ SUCCEEDED: '成功', FAILED: '失败', RUNNING: '运行中', INTERRUPTED: '已中断', PENDING: '排队' }[runDetail.value.state] || runDetail.value.state) : (publishedVersion.value > 0 ? '已发布' : '草稿'))
-const metricLastRun = computed(() => runDetail.value?.finishedAt ? String(runDetail.value.finishedAt).replace('T', ' ').slice(5, 16) : '暂无执行')
+const consoleStatusText = computed(() => {
+  if (runDetail.value) {
+    const state = runDetail.value.state
+    if (state === 'RUNNING' || state === 'PENDING') return '运行中'
+    if (state === 'SUCCEEDED') return runDetail.value.finishedAt ? `成功 ${String(runDetail.value.finishedAt).slice(11, 16)}` : '成功'
+    if (state === 'FAILED') return '失败'
+    if (state === 'INTERRUPTED' || state === 'CANCELED') return '已中断'
+    return state
+  }
+  return mode.value === 'test' ? '试运行' : ''
+})
+const consoleTooltip = computed(() => {
+  const base = '校验结果 / 运行日志 / 节点状态 / 数据预览 / 执行路径'
+  if (runDetail.value?.finishedAt) {
+    return `${base}（最近执行：${String(runDetail.value.finishedAt).replace('T', ' ').slice(5, 16)}）`
+  }
+  return base
+})
 // 控制台入口状态点：弹框关闭时也能感知最近一次运行状态
 const consoleDot = computed(() => {
   const s = mode.value === 'test' ? 'TEST' : (runDetail.value?.state || '')
@@ -114,6 +133,7 @@ async function load() {
     taskDirectoryId.value = draft.directoryId ?? null
     taskDescription.value = draft.description ?? ''
     api.fetchTaskDirectories().then(d => { directories.value = d }).catch(() => {})
+    refreshSchedule()
     const def = draft.definition
     definition.schemaVersion = 1
     definition.variables = def.variables || []
@@ -262,7 +282,7 @@ async function doPublish() {
 
 // ---- runs ----
 function openRun() {
-  if (publishedVersion.value < 1) { ElMessage.warning('任务尚未发布，请先发布；或使用“运行测试”预览'); return }
+  if (publishedVersion.value < 1) { ElMessage.warning('任务尚未发布，请先发布；或点击“运行”下拉使用“试运行”预览'); return }
   for (const v of definition.variables) if (v.valueSource !== 'WATERMARK') runVariables[v.name] = v.defaultValue ?? ''
   runOpen.value = true
 }
@@ -443,7 +463,19 @@ async function restoreVersion(row) {
     setTimeout(() => fitView({ padding: 0.2, maxZoom: 1, duration: 200 }), 80)
   } catch (e) { ElMessage.error(e.message) }
 }
+async function refreshSchedule() {
+  try { scheduleInfo.value = await api.fetchSchedule(props.taskId) } catch { scheduleInfo.value = null }
+}
 function openSchedule() { scheduleOpen.value = true }
+function onScheduleSaved() { refreshSchedule(); emit('saved') }
+function onRunCommand(cmd) {
+  if (cmd === 'run') openRun()
+  else if (cmd === 'test') runTest()
+}
+function onMoreCommand(cmd) {
+  if (cmd === 'versions') openVersions()
+  else if (cmd === 'guide') startOrchGuide()
+}
 
 // ---- navigation / shortcuts ----
 async function back() {
@@ -493,32 +525,119 @@ onBeforeUnmount(() => {
     <!-- header -->
     <div class="editor-header">
       <div class="header-left">
-        <el-button text @click="back">← 返回</el-button>
-        <strong class="task-name">{{ name }}</strong>
-        <button v-if="can('workflow.task.update')" type="button" class="info-edit-btn" title="编辑任务信息（名称/目录/描述）" @click="openInfo">✎</button>
-        <el-tag size="small" :type="publishedVersion > 0 ? 'success' : 'info'">{{ publishedVersion > 0 ? `已发布 v${publishedVersion}` : '草稿' }}</el-tag>
-        <el-tag v-if="dirty" size="small" type="warning" effect="plain">未保存</el-tag>
-        <span class="engine-badge" :class="engineInfo.kind" :title="engineInfo.detail">执行方式：{{ engineInfo.label }}</span>
+        <button type="button" class="icon-btn back-btn" title="返回任务列表" aria-label="返回任务列表" @click="back">
+          <svg viewBox="0 0 24 24" class="h-icon"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <span class="h-sep" aria-hidden="true"></span>
+        <div class="title-group">
+          <strong class="task-name" :title="name">{{ name }}</strong>
+          <button v-if="can('workflow.task.update')" type="button" class="info-edit-btn" title="编辑任务信息（名称/目录/描述）" aria-label="编辑任务信息" @click="openInfo">✎</button>
+        </div>
+        <span class="status-pill" :class="publishedVersion > 0 ? 'published' : 'draft'">
+          {{ publishedVersion > 0 ? `已发布 v${publishedVersion}` : '草稿' }}
+        </span>
+        <span v-if="dirty" class="dirty-pill"><span class="dirty-dot" aria-hidden="true"></span>未保存</span>
       </div>
-      <div class="header-actions">
-        <el-button size="small" class="ghost" :disabled="!canEdit" :loading="saving" @click="save">保存草稿</el-button>
-        <el-button size="small" class="ghost" :loading="validating" @click="validate">校验</el-button>
-        <el-button size="small" class="ghost" :disabled="!can('workflow.task.publish') || readonly" @click="publishOpen = true">发布</el-button>
-        <el-button size="small" class="ghost" :disabled="!can('workflow.task.execute')" :loading="runBusy" @click="runTest">运行测试</el-button>
-        <el-button size="small" type="primary" :disabled="!can('workflow.task.execute') || readonly" @click="openRun">运行</el-button>
-        <el-button size="small" class="ghost console-btn" title="校验结果 / 运行日志 / 节点状态 / 数据预览 / 执行路径" @click="openConsole('logs')"><span class="console-dot" :class="consoleDot"></span>运行控制台</el-button>
-        <el-button size="small" class="ghost" @click="startOrchGuide()">引导</el-button>
-        <el-button size="small" class="ghost" :disabled="!can('workflow.task.read')" @click="openVersions">版本历史</el-button>
-        <el-button size="small" class="ghost" :disabled="!can('workflow.task.update')" @click="openSchedule">定时</el-button>
-      </div>
-    </div>
 
-    <!-- 紧凑状态条 -->
-    <div class="metrics">
-      <span class="metric"><span class="m-dot blue"></span>节点 <strong>{{ definition.nodes.length }}</strong></span>
-      <span class="metric"><span class="m-dot purple"></span>连线 <strong>{{ definition.edges.length }}</strong></span>
-      <span class="metric"><span class="m-dot green"></span>状态 <strong>{{ metricState }}</strong></span>
-      <span class="metric"><span class="m-dot orange"></span>最近执行 <strong>{{ metricLastRun }}</strong></span>
+      <div class="header-actions">
+        <!-- Tier 1: 无框轻量编排操作 -->
+        <div class="action-group authoring">
+          <button type="button" class="quiet-btn" :disabled="!canEdit || saving" title="保存草稿 (Ctrl+S)" @click="save">
+            <svg v-if="saving" viewBox="0 0 24 24" class="h-icon spin"><circle cx="12" cy="12" r="9" stroke-dasharray="40 20" /></svg>
+            <svg v-else viewBox="0 0 24 24" class="h-icon"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
+            <span>保存</span>
+            <span v-if="dirty && !saving" class="save-dirty-dot" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="quiet-btn" :disabled="validating" title="校验当前画布配置" @click="validate">
+            <svg v-if="validating" viewBox="0 0 24 24" class="h-icon spin"><circle cx="12" cy="12" r="9" stroke-dasharray="40 20" /></svg>
+            <svg v-else viewBox="0 0 24 24" class="h-icon"><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
+            <span>校验</span>
+          </button>
+          <button type="button" class="quiet-btn" :disabled="!can('workflow.task.publish') || readonly" title="发布当前草稿为不可变版本" @click="publishOpen = true">
+            <svg viewBox="0 0 24 24" class="h-icon"><path d="M12 19V5M5 12l7-7 7 7" /><path d="M4 21h16" /></svg>
+            <span>发布</span>
+          </button>
+        </div>
+
+        <span class="h-sep" aria-hidden="true"></span>
+
+        <!-- Tier 2: 核心执行与定时调度 -->
+        <div class="action-group execution">
+          <div class="run-split">
+            <button type="button" class="run-main" :disabled="!can('workflow.task.execute') || readonly || runBusy" title="运行已发布版本" @click="openRun">
+              <svg v-if="runBusy" viewBox="0 0 24 24" class="h-icon spin"><circle cx="12" cy="12" r="9" stroke-dasharray="40 20" /></svg>
+              <svg v-else viewBox="0 0 24 24" class="h-icon play-fill"><polygon points="6 4 20 12 6 20 6 4" /></svg>
+              <span>运行</span>
+            </button>
+            <el-dropdown trigger="click" placement="bottom-end" :disabled="!can('workflow.task.execute') || runBusy" @command="onRunCommand">
+              <button type="button" class="run-caret" :disabled="!can('workflow.task.execute') || runBusy" aria-label="更多运行方式" title="选择运行方式">
+                <svg viewBox="0 0 24 24" class="h-icon"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu class="orch-header-dropdown">
+                  <el-dropdown-item command="run" :disabled="readonly">
+                    <div class="run-menu-item">
+                      <svg viewBox="0 0 24 24" class="menu-icon primary"><polygon points="6 4 20 12 6 20 6 4" /></svg>
+                      <div class="run-menu-text">
+                        <span class="run-menu-title">运行已发布版本</span>
+                        <span class="run-menu-desc">写入目标数据源并记录运行实例</span>
+                      </div>
+                    </div>
+                  </el-dropdown-item>
+                  <el-dropdown-item command="test">
+                    <div class="run-menu-item">
+                      <svg viewBox="0 0 24 24" class="menu-icon"><path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3" /></svg>
+                      <div class="run-menu-text">
+                        <span class="run-menu-title">试运行（不写目标）</span>
+                        <span class="run-menu-desc">基于当前草稿抽样验证并预览数据</span>
+                      </div>
+                    </div>
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+
+          <button type="button" class="schedule-btn" :class="'is-' + scheduleBadge.status" :disabled="!can('workflow.task.update')" :title="scheduleBadge.tooltip" @click="openSchedule">
+            <svg viewBox="0 0 24 24" class="h-icon"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 1.5M5 3L2 6M22 6l-3-3" /></svg>
+            <span v-if="scheduleBadge.status !== 'none'" class="schedule-dot" aria-hidden="true"></span>
+            <span>{{ scheduleBadge.label }}</span>
+          </button>
+        </div>
+
+        <span class="h-sep" aria-hidden="true"></span>
+
+        <!-- Tier 3: 诊断控制台与更多操作 -->
+        <div class="action-group tools">
+          <button type="button" class="console-btn" :title="consoleTooltip" @click="openConsole('logs')">
+            <span class="console-dot" :class="consoleDot" aria-hidden="true"></span>
+            <span>控制台</span>
+            <span v-if="consoleStatusText" class="console-state">{{ consoleStatusText }}</span>
+          </button>
+
+          <el-dropdown trigger="click" placement="bottom-end" @command="onMoreCommand">
+            <button type="button" class="icon-btn more-btn" title="更多操作（版本历史 / 操作引导）" aria-label="更多操作">
+              <svg viewBox="0 0 24 24" class="h-icon"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none" /></svg>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu class="orch-header-dropdown">
+                <el-dropdown-item command="versions" :disabled="!can('workflow.task.read')">
+                  <div class="more-menu-item">
+                    <svg viewBox="0 0 24 24" class="menu-icon"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+                    <span>版本历史</span>
+                  </div>
+                </el-dropdown-item>
+                <el-dropdown-item command="guide">
+                  <div class="more-menu-item">
+                    <svg viewBox="0 0 24 24" class="menu-icon"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 0 1 5 .5c0 1.5-2.5 2-2.5 3.5" /><circle cx="12" cy="17" r=".7" fill="currentColor" stroke="none" /></svg>
+                    <span>操作引导</span>
+                  </div>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </div>
     </div>
 
     <!-- body -->
@@ -526,7 +645,14 @@ onBeforeUnmount(() => {
       <OrchPalette :components="components" :disabled="!canEdit" @add="onPaletteAdd" />
       <div class="canvas-wrap" :class="{ 'canvas-full': canvasFullscreen }">
         <div class="canvas-toolbar">
-          <span class="canvas-title">任务画布 <small>连线表示数据流向</small></span>
+          <div class="canvas-meta">
+            <span class="canvas-title">任务画布</span>
+            <span class="canvas-sep" aria-hidden="true"></span>
+            <span class="canvas-counts">{{ definition.nodes.length }} 节点 · {{ definition.edges.length }} 连线</span>
+            <button type="button" class="engine-chip" :class="engineInfo.kind" :title="engineInfo.detail" @click="openConsole('validation')">
+              {{ engineInfo.label === '尚未校验' ? '未校验' : engineInfo.label }}
+            </button>
+          </div>
           <div class="tb-group">
             <button type="button" title="适应画布" @click="fitView({ padding: 0.2, maxZoom: 1, duration: 200 })">⤢ 适应</button>
             <button type="button" title="放大" @click="zoomIn()">＋</button>
@@ -540,7 +666,7 @@ onBeforeUnmount(() => {
           <div class="tb-group">
             <button type="button" title="自动布局" @click="doAutoLayout">自动布局</button>
             <button type="button" :class="{ active: canvasFullscreen }" title="全屏" @click="canvasFullscreen = !canvasFullscreen">全屏</button>
-            <button type="button" @click="openConsole('route')">查看执行路径</button>
+            <button type="button" title="查看执行路径" @click="openConsole('route')">执行路径</button>
           </div>
         </div>
         <div ref="canvasEl" class="canvas" @drop="onDrop" @dragover.prevent>
@@ -643,43 +769,79 @@ onBeforeUnmount(() => {
       <template #footer><el-button @click="infoOpen = false">取消</el-button><el-button type="primary" :loading="infoBusy" @click="saveInfo">保存</el-button></template>
     </el-dialog>
 
-    <OrchScheduleDialog v-model="scheduleOpen" :task-id="props.taskId" @saved="emit('saved')" />
+    <OrchScheduleDialog v-model="scheduleOpen" :task-id="props.taskId" @saved="onScheduleSaved" />
   </section>
 </template>
 
 <style scoped>
-.orch-editor{display:flex;flex-direction:column;gap:8px;height:calc(100vh - 200px);min-height:560px}
-.editor-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.header-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.task-name{font-size:16px;color:#24344d}
-.info-edit-btn{border:0;background:transparent;color:#8a94a6;font-size:15px;cursor:pointer;padding:2px 6px;border-radius:5px;line-height:1}
-.info-edit-btn:hover{background:#ecf5ff;color:var(--el-color-primary)}
+.orch-editor{display:flex;flex-direction:column;gap:10px;height:calc(100vh - 180px);min-height:560px}
+.editor-header{min-height:48px;padding:6px 12px;background:#fff;border:1px solid #e5ecf3;border-radius:8px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.header-left{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.title-group{display:flex;align-items:center;gap:2px;min-width:0}
+.task-name{font-size:15px;font-weight:600;color:#24344d;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.info-edit-btn{width:24px;height:24px;display:grid;place-items:center;border:0;background:transparent;color:#9aa4b2;font-size:14px;cursor:pointer;border-radius:5px;line-height:1;opacity:.65;transition:background .15s,color .15s,opacity .15s}
+.title-group:hover .info-edit-btn,.info-edit-btn:focus-visible{opacity:1}
+.info-edit-btn:hover{background:#eff6ff;color:#2575e6}
+.h-sep{width:1px;height:16px;background:#e5ecf3;flex:none}
+.status-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:500;line-height:18px;border:1px solid transparent}
+.status-pill.draft{background:#f3f5f8;color:#64748b;border-color:#e4e9f0}
+.status-pill.published{background:#ebf8f0;color:#2c876a;border-color:#cbead7}
+.dirty-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:500;line-height:18px;background:#fef6e8;color:#b86e00;border:1px solid #f5dfb4}
+.dirty-dot{width:6px;height:6px;border-radius:50%;background:#d98a2b;flex:none}
+.header-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.action-group{display:flex;align-items:center;gap:4px}
+.action-group.authoring{gap:2px}
+.action-group.execution{gap:6px}
+.action-group.tools{gap:6px}
+.h-icon{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.h-icon.play-fill{fill:currentColor;stroke:none;width:12px;height:12px}
+.h-icon.spin{animation:btn-spin .9s linear infinite}
+.icon-btn{width:28px;height:28px;display:grid;place-items:center;border:1px solid transparent;border-radius:6px;background:transparent;color:#5a6b82;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.icon-btn:hover:not(:disabled){background:#f1f5f9;color:#24344d}
+.more-btn{width:32px;height:32px}
+.more-btn:hover:not(:disabled){border-color:#dce4ed}
+.quiet-btn{height:32px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:#475569;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;cursor:pointer;transition:background .15s,color .15s}
+.quiet-btn:hover:not(:disabled){background:#f1f5f9;color:#24344d}
+.quiet-btn:disabled{opacity:.4;cursor:not-allowed}
+.save-dirty-dot{width:6px;height:6px;border-radius:50%;background:#d98a2b;flex:none}
+.run-split{display:inline-flex;align-items:stretch}
+.run-main{height:32px;padding:0 10px 0 12px;border:0;border-radius:6px 0 0 6px;background:#2575e6;color:#fff;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;cursor:pointer;transition:background .15s}
+.run-main:hover:not(:disabled){background:#1e66cc}
+.run-main:disabled{opacity:.45;cursor:not-allowed}
+.run-caret{height:32px;padding:0 6px;border:0;border-left:1px solid rgba(255,255,255,.26);border-radius:0 6px 6px 0;background:#2575e6;color:#fff;display:inline-flex;align-items:center;cursor:pointer;transition:background .15s}
+.run-caret:hover:not(:disabled){background:#1e66cc}
+.run-caret:disabled{opacity:.45;cursor:not-allowed}
+.schedule-btn{height:32px;padding:0 10px;border:1px solid #d2dfee;border-radius:6px;background:#f6f9fd;color:#24344d;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.schedule-btn:hover:not(:disabled){border-color:#2575e6;color:#2575e6}
+.schedule-btn.is-enabled{background:#ecf8f2;border-color:#bde5d0;color:#1f7a53}
+.schedule-btn.is-enabled:hover:not(:disabled){background:#e1f4ea;border-color:#9dd7b9;color:#166542}
+.schedule-btn.is-paused{background:#f8f9fb;border-color:#dce4ed;color:#64748b}
+.schedule-btn.is-paused:hover:not(:disabled){border-color:#b8c4d4;color:#33415c}
+.schedule-btn:disabled{opacity:.45;cursor:not-allowed}
+.schedule-dot{width:6px;height:6px;border-radius:50%;flex:none;background:#2f9e57}
+.schedule-btn.is-paused .schedule-dot{background:#d98a2b}
+.console-btn{height:32px;padding:0 10px;border:1px solid #dce4ed;border-radius:6px;background:#fff;color:#33415c;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;cursor:pointer;transition:border-color .15s,background .15s,color .15s}
+.console-btn:hover{border-color:#b3d4fc;background:#f5f9ff;color:#2575e6}
+.console-state{font-size:11px;font-weight:400;color:#76899e;padding-left:6px;border-left:1px solid #e5ecf3}
+.icon-btn:focus-visible,.info-edit-btn:focus-visible,.quiet-btn:focus-visible,.run-main:focus-visible,.run-caret:focus-visible,.schedule-btn:focus-visible,.console-btn:focus-visible,.engine-chip:focus-visible{outline:2px solid #2575e6;outline-offset:1px}
 .version-meta{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:#5a6b82;margin-bottom:10px}
 .version-hint{color:#9aa4b2}
 .version-preview-body{display:flex;gap:12px;align-items:stretch}
 .version-canvas{flex:1;min-width:0;height:420px;border:1px solid var(--el-border-color-lighter);border-radius:8px;background:#f8fafc;overflow:hidden}
 .version-inspector{flex:0 0 340px;height:420px;border:1px solid var(--el-border-color-lighter);border-radius:8px;overflow:hidden}
-.engine-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#d98a2b;background:#fdf3e0;border-radius:14px;padding:3px 10px}
-.engine-badge.camel{color:#2c876a;background:#ebf8f0}.engine-badge.unknown{color:#76899e;background:#eff3f7}
-.header-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.header-actions :deep(.el-button){min-height:28px!important;height:28px;padding:0 12px;font-size:13px!important;border-radius:6px;margin-left:0;font-weight:500}
-.header-actions :deep(.el-button+.el-button){margin-left:0}
-.header-actions :deep(.ghost){color:#5a6b82;border-color:#dce4ed;background:#fff}
-.header-actions :deep(.ghost:hover:not(:disabled)){color:var(--el-color-primary);border-color:#b3d4fc;background:#f5f9ff}
-.header-actions :deep(.ghost.is-disabled){color:#b6bfc9;border-color:#e8edf3;background:#fafbfc}
-.header-actions :deep(.el-button--primary){padding:0 16px;font-weight:600}
-.header-left :deep(.el-button){min-height:28px!important;height:28px;font-size:13px!important;padding:0 8px}
-.metrics{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:0 2px}
-.metric{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#8a94a6}
-.metric strong{font-size:13px;color:#24344d;font-weight:600}
-.m-dot{width:7px;height:7px;border-radius:50%;flex:none}
-.m-dot.blue{background:#2f7fd1}.m-dot.purple{background:#8250df}.m-dot.green{background:#2f9e57}.m-dot.orange{background:#d98a2b}
 .editor-body{flex:1;display:flex;gap:12px;min-height:0}
 .canvas-wrap{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;background:#fff;border:1px solid var(--el-border-color-lighter);border-radius:8px;overflow:hidden}
 /* 低于 Element Plus 弹层基准(2000+)，保证全屏画布上仍能打开控制台弹框/确认框 */
 .canvas-wrap.canvas-full{position:fixed;inset:16px;z-index:1900;box-shadow:0 12px 48px rgba(0,0,0,.25)}
 .canvas-toolbar{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--el-border-color-lighter);flex-wrap:wrap}
-.canvas-title{font-size:12px;font-weight:600;color:#344b66;margin-right:auto}.canvas-title small{font-weight:400;color:#9aa9b9;margin-left:8px}
+.canvas-meta{display:flex;align-items:center;gap:8px;margin-right:auto;min-width:0;flex-wrap:wrap}
+.canvas-title{font-size:12px;font-weight:600;color:#344b66}
+.canvas-sep{width:1px;height:13px;background:#e5ecf3;flex:none}
+.canvas-counts{font-size:12px;color:#76899e}
+.engine-chip{border:0;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:500;line-height:16px;cursor:pointer;transition:opacity .15s}
+.engine-chip:hover{opacity:.85}
+.engine-chip.camel{color:#2c876a;background:#ebf8f0}
+.engine-chip.unknown{color:#64748b;background:#eff3f7}
 .tb-group{display:flex;align-items:center;gap:4px}
 .tb-group button{border:1px solid var(--el-border-color-lighter);background:#fff;border-radius:5px;padding:3px 9px;font-size:12px;color:#5a6b82;cursor:pointer}
 .tb-group button:hover:not(:disabled){color:var(--el-color-primary);border-color:var(--el-color-primary)}
@@ -688,20 +850,32 @@ onBeforeUnmount(() => {
 .zoom{font-size:12px;color:#8a94a6;min-width:42px;text-align:center}
 .canvas{flex:1;min-height:0;position:relative;background:#f8fafc}
 .canvas-empty{position:absolute;top:45%;left:0;right:0;text-align:center;color:#9aa4b2;pointer-events:none;font-size:13px}
-.console-dot{width:7px;height:7px;border-radius:50%;flex:none;background:#c3c9d1;margin-right:6px}
+.console-dot{width:7px;height:7px;border-radius:50%;flex:none;background:#c3c9d1}
 .console-dot.running{background:#2f7fd1;animation:console-pulse 1.2s ease-in-out infinite}
 .console-dot.success{background:#2f9e57}
 .console-dot.danger{background:#e05656}
 .console-dot.test{background:#8250df}
 @keyframes console-pulse{0%,100%{opacity:1}50%{opacity:.35}}
-@media (prefers-reduced-motion: reduce){.console-dot.running{animation:none}}
- .inspector-panel{flex:0 0 350px;min-width:0;min-height:0;background:#fff;border:1px solid var(--el-border-color-lighter);border-radius:8px;overflow:hidden}
-@media(max-width:1400px){.canvas-title small{display:none}.canvas-toolbar{gap:6px}.tb-group button{padding:3px 7px}}
+@keyframes btn-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.console-dot.running,.h-icon.spin{animation:none}}
+.inspector-panel{flex:0 0 350px;min-width:0;min-height:0;background:#fff;border:1px solid var(--el-border-color-lighter);border-radius:8px;overflow:hidden}
+@media(max-width:1400px){.canvas-toolbar{gap:6px}.tb-group button{padding:3px 7px}}
 @media(max-width:1300px){.inspector-panel{flex-basis:310px}}
-@media(max-width:900px){.editor-body{flex-direction:column;overflow:auto}.metrics{gap:14px}.canvas-wrap{flex:none;min-height:580px}.inspector-panel{flex:none;min-height:320px;max-height:460px}}
+@media(max-width:1100px){.header-actions{margin-left:auto}}
+@media(max-width:900px){.editor-body{flex-direction:column;overflow:auto}.canvas-wrap{flex:none;min-height:580px}.inspector-panel{flex:none;min-height:320px;max-height:460px}}
 </style>
 
 <style>
+/* 顶栏下拉菜单（挂载到 body，需非 scoped 样式） */
+.orch-header-dropdown .el-dropdown-menu__item{padding:7px 12px;line-height:1.35}
+.run-menu-item{display:flex;align-items:flex-start;gap:10px;padding:2px 0;min-width:196px}
+.run-menu-text{display:flex;flex-direction:column;gap:2px}
+.run-menu-title{font-size:12px;font-weight:600;color:#24344d}
+.run-menu-desc{font-size:11px;color:#8a94a6}
+.more-menu-item{display:flex;align-items:center;gap:8px;font-size:12px;color:#24344d;min-width:128px}
+.orch-header-dropdown .menu-icon{width:14px;height:14px;flex:none;fill:none;stroke:#5a6b82;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;margin-top:1px}
+.orch-header-dropdown .menu-icon.primary{fill:#2575e6;stroke:none;width:12px;height:12px;margin-top:2px}
+.more-menu-item .menu-icon{margin-top:0}
 /* 步骤引导（driver.js 挂载到 body，需全局样式） */
 .orch-guide-popover{font-family:"PingFang SC","Microsoft YaHei",sans-serif;border-radius:10px;box-shadow:0 12px 40px rgba(20,40,70,.22);max-width:340px}
 .orch-guide-popover .driver-popover-title{font-size:15px;font-weight:600;color:#24344d}

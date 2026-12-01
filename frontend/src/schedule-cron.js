@@ -91,3 +91,48 @@ export function formatRunTime(date, zone = 'Asia/Shanghai') {
     return ''
   }
 }
+
+const pad2 = n => String(n).padStart(2, '0')
+
+function summarizeCron(cron) {
+  const parsed = parseCron(cron)
+  switch (parsed.mode) {
+    case 'hourly':
+      return '每小时'
+    case 'daily':
+      return `每日 ${pad2(parsed.hour)}:${pad2(parsed.minute)}`
+    case 'weekly': {
+      const weekdayLabel = WEEKDAY_OPTIONS.find(w => w.value === parsed.weekday)?.label || '周一'
+      return `每${weekdayLabel} ${pad2(parsed.hour)}:${pad2(parsed.minute)}`
+    }
+    case 'monthly':
+      return `每月${parsed.day}日 ${pad2(parsed.hour)}:${pad2(parsed.minute)}`
+    default:
+      return ''
+  }
+}
+
+/** 生成编辑器顶栏「定时调度」入口的状态、简短标签与悬浮说明。 */
+export function describeScheduleBadge(schedule) {
+  if (!schedule || !String(schedule.cron || '').trim()) {
+    return { status: 'none', label: '定时调度', tooltip: '配置定时调度计划（当前未配置）' }
+  }
+  const summary = summarizeCron(schedule.cron)
+  const zone = schedule.zone || 'Asia/Shanghai'
+  if (schedule.enabled === false) {
+    return {
+      status: 'paused',
+      label: '定时 · 已暂停',
+      tooltip: summary
+        ? `定时调度已暂停：${summary}（${zone}），点击修改`
+        : `定时调度已暂停（${schedule.cron}），点击修改`
+    }
+  }
+  return {
+    status: 'enabled',
+    label: summary ? `定时 · ${summary}` : '定时 · 已开启',
+    tooltip: summary
+      ? `定时调度已开启：${summary}（${zone}），点击修改`
+      : `定时调度已开启：${schedule.cron}（${zone}），点击修改`
+  }
+}
