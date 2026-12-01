@@ -1,40 +1,626 @@
 <script setup>
-import { inject, onMounted, ref, computed } from 'vue'
-import { authorizedRequest } from './auth.js'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import RefreshIcon from './RefreshIcon.vue'
-import { usePagination } from './pagination.js'
+import ServiceWizard from './components/service/ServiceWizard.vue'
+import SpaceManagement from './components/service/SpaceManagement.vue'
+import { serviceRequest, serviceWrite } from './service-api.js'
+import { buildDebugParams, buildExternalRequest } from './service-form.js'
+
+const props = defineProps({
+  view: { type: String, default: 'manage' },
+})
+
 const can = inject('canPermission', () => false)
-const services = ref([]), callers = ref([]), grants = ref([]), usage = ref([]), datasets = ref([]), users = ref([]), error = ref(''), message = ref(''), token = ref('')
-const form = ref({ name: '', datasetId: null, fields: [], limit: 100 }), caller = ref({ name: '', userId: null, limitPerMinute: 60 }), grant = ref({ service: null, caller: null })
-const serviceDialog = ref(false), callerDialog = ref(false), grantDialog = ref(false)
-const serviceSearch = ref(''), serviceFilter = ref(''), callerSearch = ref(''), callerFilter = ref(''), grantSearch = ref(''), grantFilter = ref(''), usageSearch = ref(''), usageFilter = ref('')
-function includes(value, query) { return String(value ?? '').toLocaleLowerCase().includes(query) }
-function filterRows(rows, query, fields) { return rows.value.filter(row => !query || fields.some(field => includes(row[field], query))) }
-const filteredServices = computed(() => filterRows(services, serviceFilter.value.toLocaleLowerCase(), ['name', 'state']))
-const filteredCallers = computed(() => filterRows(callers, callerFilter.value.toLocaleLowerCase(), ['name', 'userId', 'enabled']))
-const filteredGrants = computed(() => filterRows(grants, grantFilter.value.toLocaleLowerCase(), ['serviceId', 'callerId']))
-const filteredUsage = computed(() => filterRows(usage, usageFilter.value.toLocaleLowerCase(), ['serviceId', 'callerId']))
-const { page: servicePage, visible: visibleServices } = usePagination(filteredServices)
-const { page: callerPage, visible: visibleCallers } = usePagination(filteredCallers)
-const { page: grantPage, visible: visibleGrants } = usePagination(filteredGrants)
-const { page: usagePage, visible: visibleUsage } = usePagination(filteredUsage)
-const dataset = computed(() => datasets.value.find(d => d.id === form.value.datasetId))
-function applyServiceQuery() { serviceFilter.value = serviceSearch.value.trim(); servicePage.value = 1 }
-function applyCallerQuery() { callerFilter.value = callerSearch.value.trim(); callerPage.value = 1 }
-function applyGrantQuery() { grantFilter.value = grantSearch.value.trim(); grantPage.value = 1 }
-function applyUsageQuery() { usageFilter.value = usageSearch.value.trim(); usagePage.value = 1 }
-async function get(url) { const r = await fetch(url, { credentials: 'same-origin' }); if (!r.ok) throw new Error(r.status === 403 ? '当前账号没有相应管理或数据集权限' : '读取失败'); return r.json() }
-async function post(url, body) { const r = await authorizedRequest(url, { method: 'POST', ...(body === undefined ? {} : { headers: { 'Content-Type':'application/json' }, body: JSON.stringify(body) }) }); if (!r.ok) throw new Error(r.status === 403 ? '当前账号没有相应权限' : '操作失败，请检查状态和配置'); return r.status === 204 ? null : r.json() }
-async function load() { try { [services.value, callers.value, grants.value, usage.value, datasets.value] = await Promise.all([can('service.service.read') ? get('/api/services') : Promise.resolve([]), can('service.caller.read') ? get('/api/service-callers') : Promise.resolve([]), can('service.caller.read') ? get('/api/service-grants') : Promise.resolve([]), can('service.service.read') ? get('/api/service-usage') : Promise.resolve([]), can('datasource.query.read') ? get('/api/accessible-datasets') : Promise.resolve([])]); try { users.value = (await get('/api/organization')).users || [] } catch { users.value = [] } } catch (e) { error.value = e.message } }
-async function createService() { try { error.value = ''; await post('/api/services', form.value); message.value = '服务草稿已创建'; serviceDialog.value = false; form.value = { name: '', datasetId: null, fields: [], limit: 100 }; await load() } catch (e) { error.value = e.message } }
-async function action(path, text) { try { error.value = ''; await post(path); message.value = text; await load() } catch (e) { error.value = e.message } }
-async function createCaller() { try { error.value = ''; const result = await post('/api/service-callers', caller.value); token.value = result.token; callerDialog.value = false; caller.value = { name:'', userId:null, limitPerMinute:60 }; await load() } catch (e) { error.value = e.message } }
-async function createGrant() { if (!grant.value.service || !grant.value.caller) { error.value = '请选择服务和调用方'; return } try { error.value = ''; await post(`/api/services/${grant.value.service}/callers/${grant.value.caller}`); message.value = '调用方已授权'; grantDialog.value = false; await load() } catch (e) { error.value = e.message } }
-onMounted(load)
+
+const canRead = computed(() => can('service.definition.read'))
+const canCreate = computed(() =>
+  can('service.definition.create') &&
+  can('datasource.source.read') &&
+  can('datasource.object.read') &&
+  can('datasource.object.preview')
+)
+const canUpdate = computed(() => can('service.definition.update'))
+const canDebug = computed(() => can('service.definition.debug'))
+const canPublish = computed(() => can('service.definition.publish'))
+const canOffline = computed(() => can('service.definition.offline'))
+const canCredential = computed(() => can('service.credential.manage') && can('datasource.source.read'))
+
+const rows = ref([])
+const total = ref(0)
+const page = ref(1)
+const size = ref(10)
+const sqlDialects = ref({})
+const sources = ref([])
+const loading = ref(false)
+const error = ref('')
+
+const keywordInput = ref('')
+const stateInput = ref('')
+const appliedFilters = ref({ keyword: '', state: '' })
+
+const wizardOpen = ref(false)
+const wizardServiceId = ref(null)
+const wizardStep = ref(0)
+
+const credentialDialog = ref(false)
+const credentialSourceId = ref(null)
+const credentialInfo = ref(null)
+const credentialForm = ref({ username: '', password: '' })
+const credentialLoading = ref(false)
+const credentialSaving = ref(false)
+const credentialError = ref('')
+
+const grantsDialog = ref(false)
+const grantsTitle = ref('')
+const grantsRows = ref([])
+const grantsLoading = ref(false)
+
+const verifyDialog = ref(false)
+const verifyLoading = ref(false)
+const verifySending = ref(false)
+const verifyService = ref(null)
+const verifyToken = ref('')
+const verifyValues = ref({})
+const verifyPage = ref(1)
+const verifySize = ref(20)
+const verifyError = ref('')
+const verifyResponse = ref(null)
+
+let listSeq = 0
+
+const verifyPreview = computed(() => {
+  if (!verifyService.value) return ''
+  const d = verifyService.value.definition
+  const clean = {}
+  for (const p of d.parameters || []) {
+    const val = verifyValues.value[p.name]
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      clean[p.name] = val
+    }
+  }
+  clean.page = verifyPage.value
+  clean.size = verifySize.value
+  if (d.method === 'GET') {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(clean)) q.set(k, String(v))
+    return `GET /api/data-service/${d.path}?${q.toString()}\nAuthorization: Bearer ••••••••`
+  }
+  return `POST /api/data-service/${d.path}\nAuthorization: Bearer ••••••••\nContent-Type: application/json\n\n${JSON.stringify(clean, null, 2)}`
+})
+
+async function loadSources() {
+  if (!can('datasource.source.read')) {
+    sources.value = []
+    return
+  }
+  try {
+    sources.value = (await serviceRequest('/api/data-sources')) || []
+  } catch {
+    sources.value = []
+  }
+}
+
+async function loadServices() {
+  if (!canRead.value || props.view === 'spaces') return
+  const seq = ++listSeq
+  loading.value = true
+  error.value = ''
+  try {
+    const q = new URLSearchParams({
+      keyword: appliedFilters.value.keyword,
+      state: appliedFilters.value.state,
+      page: String(page.value),
+      size: String(size.value),
+    })
+    const res = await serviceRequest(`/api/data-service-admin/services?${q}`)
+    if (seq !== listSeq) return
+    if (page.value > 1 && !(res?.rows || []).length && res?.total) {
+      page.value = Math.ceil(res.total / size.value)
+      return loadServices()
+    }
+    rows.value = res?.rows || []
+    total.value = res?.total || 0
+    sqlDialects.value = res?.sqlDialects || {}
+  } catch (e) {
+    if (seq === listSeq) error.value = e.message || '加载数据服务列表失败'
+  } finally {
+    if (seq === listSeq) loading.value = false
+  }
+}
+
+function applyQuery() {
+  appliedFilters.value = { keyword: keywordInput.value.trim(), state: stateInput.value }
+  page.value = 1
+  void loadServices()
+}
+
+function openCreate() {
+  wizardServiceId.value = null
+  wizardStep.value = 0
+  wizardOpen.value = true
+}
+
+function openWizard(row, initialStep) {
+  wizardServiceId.value = row.id
+  wizardStep.value = initialStep
+  wizardOpen.value = true
+}
+
+async function offlineService(row) {
+  error.value = ''
+  try {
+    await serviceWrite(`/api/data-service-admin/services/${row.id}/offline`, 'POST', {})
+    ElMessage.success(`服务「${row.name}」已下线`)
+    await loadServices()
+  } catch (e) {
+    error.value = e.message || '下线服务失败'
+  }
+}
+
+async function openServiceGrants(row) {
+  grantsTitle.value = row.name
+  grantsRows.value = []
+  grantsDialog.value = true
+  grantsLoading.value = true
+  try {
+    grantsRows.value = (await serviceRequest(`/api/data-service-admin/services/${row.id}/grants`)) || []
+  } catch (e) {
+    error.value = e.message || '查询授权空间失败'
+    grantsDialog.value = false
+  } finally {
+    grantsLoading.value = false
+  }
+}
+
+async function loadCredential() {
+  credentialInfo.value = null
+  credentialForm.value = { username: '', password: '' }
+  credentialError.value = ''
+  if (!credentialSourceId.value) return
+  credentialLoading.value = true
+  try {
+    const info = await serviceRequest(`/api/data-service-admin/sources/${credentialSourceId.value}/credential`)
+    credentialInfo.value = info
+    credentialForm.value = { username: info?.username || '', password: '' }
+  } catch (e) {
+    credentialError.value = e.message || '读取只读凭据失败'
+  } finally {
+    credentialLoading.value = false
+  }
+}
+
+function openCredentialDialog() {
+  credentialError.value = ''
+  credentialSourceId.value = sources.value[0]?.id || null
+  credentialDialog.value = true
+  if (credentialSourceId.value) void loadCredential()
+}
+
+function closeCredentialDialog() {
+  credentialForm.value = { username: '', password: '' }
+  credentialError.value = ''
+}
+
+async function saveCredential() {
+  credentialError.value = ''
+  if (!credentialSourceId.value) { credentialError.value = '请选择数据源'; return }
+  if (!credentialForm.value.username.trim() || !credentialForm.value.password) {
+    credentialError.value = '请输入只读账号用户名与密码'
+    return
+  }
+  credentialSaving.value = true
+  try {
+    await serviceWrite(`/api/data-service-admin/sources/${credentialSourceId.value}/credential`, 'PUT', {
+      username: credentialForm.value.username.trim(),
+      password: credentialForm.value.password,
+    })
+    credentialForm.value.password = ''
+    ElMessage.success('只读凭据已加密保存，请核验数据库账号权限后点击“核验通过”')
+    await loadCredential()
+  } catch (e) {
+    credentialError.value = e.message || '保存只读凭据失败'
+  } finally {
+    credentialSaving.value = false
+  }
+}
+
+async function attestCredential() {
+  credentialError.value = ''
+  if (!credentialSourceId.value || !credentialInfo.value?.revision) return
+  credentialSaving.value = true
+  try {
+    await serviceWrite(`/api/data-service-admin/sources/${credentialSourceId.value}/credential/attest`, 'POST', {
+      revision: credentialInfo.value.revision,
+    })
+    ElMessage.success('只读凭据已标记为核验通过')
+    await loadCredential()
+  } catch (e) {
+    credentialError.value = e.message || '核验操作失败'
+  } finally {
+    credentialSaving.value = false
+  }
+}
+
+async function deleteCredential() {
+  credentialError.value = ''
+  if (!credentialSourceId.value) return
+  credentialSaving.value = true
+  try {
+    await serviceRequest(`/api/data-service-admin/sources/${credentialSourceId.value}/credential`, { method: 'DELETE' })
+    ElMessage.success('只读凭据已删除')
+    await loadCredential()
+  } catch (e) {
+    credentialError.value = e.message || '删除只读凭据失败'
+  } finally {
+    credentialSaving.value = false
+  }
+}
+
+function clearVerifyState() {
+  verifyToken.value = ''
+  verifyValues.value = {}
+  verifyResponse.value = null
+  verifyError.value = ''
+  verifyService.value = null
+}
+
+async function openVerifyDialog(row) {
+  clearVerifyState()
+  verifyDialog.value = true
+  verifyLoading.value = true
+  try {
+    const detail = await serviceRequest(`/api/data-service-admin/services/${row.id}`)
+    verifyService.value = detail
+    verifyPage.value = 1
+    verifySize.value = Math.min(20, detail?.definition?.maxPageSize || 20)
+  } catch (e) {
+    verifyError.value = e.message || '加载服务详情失败'
+  } finally {
+    verifyLoading.value = false
+  }
+}
+
+async function sendExternalVerify() {
+  verifyError.value = ''
+  verifyResponse.value = null
+  if (!verifyService.value) return
+  const def = verifyService.value.definition
+  if (!verifyToken.value.trim()) {
+    verifyError.value = '请输入空间访问密钥（Bearer Token）'
+    return
+  }
+  let params
+  try {
+    params = buildDebugParams(def.parameters, verifyValues.value)
+    params.page = verifyPage.value
+    params.size = verifySize.value
+  } catch (e) {
+    verifyError.value = e.message
+    return
+  }
+  let req
+  try {
+    req = buildExternalRequest(def.method, def.path, params, verifyToken.value.trim())
+  } catch (e) {
+    verifyError.value = e.message || '请求构造失败'
+    return
+  }
+
+  verifySending.value = true
+  const start = performance.now()
+  try {
+    // Strictly omit credentials and never use authorizedRequest so external 401 never triggers platform logout.
+    const response = await fetch(req.url, {
+      method: req.method,
+      headers: req.headers,
+      body: req.body,
+      credentials: req.credentials,
+    })
+    const durationMs = Math.round(performance.now() - start)
+    const text = await response.text()
+    let parsed = text
+    try {
+      parsed = text ? JSON.stringify(JSON.parse(text), null, 2) : ''
+    } catch { /* Keep plain text body when response is not JSON. */ }
+    verifyResponse.value = {
+      ok: response.ok,
+      status: response.status,
+      durationMs,
+      body: parsed,
+    }
+    if (response.status === 401) {
+      verifyError.value = '外部调用鉴权失败（401）：空间密钥无效、已停用或未绑定'
+    } else if (response.status === 403) {
+      verifyError.value = '外部调用被拒绝（403）：空间未获此服务授权或已停用'
+    } else if (response.status === 429) {
+      verifyError.value = '触发空间限流（429）：请稍后重试或调整限流额度'
+    }
+  } catch {
+    verifyError.value = '外部验证请求发送失败，请检查网络与服务端状态'
+  } finally {
+    verifySending.value = false
+  }
+}
+
+function stateLabel(row) {
+  if (row.state === 'PUBLISHED') return `已发布 v${row.publishedVersion || ''}`
+  if (row.state === 'OFFLINE') return '已下线'
+  return '草稿'
+}
+
+function stateTagType(state) {
+  if (state === 'PUBLISHED') return 'success'
+  if (state === 'OFFLINE') return 'warning'
+  return 'info'
+}
+
+function formatTime(val) {
+  return val ? String(val).replace('T', ' ').slice(0, 19) : '—'
+}
+
+onMounted(() => {
+  if (props.view !== 'spaces') {
+    void Promise.all([loadSources(), loadServices()])
+  }
+})
+
+watch(
+  () => props.view,
+  next => {
+    if (next !== 'spaces') {
+      void Promise.all([loadSources(), loadServices()])
+    }
+  }
+)
+
+onBeforeUnmount(() => {
+  verifyToken.value = ''
+  credentialForm.value.password = ''
+})
 </script>
-<template><section><el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/><el-alert v-if="message" :title="message" type="success" :closable="false" show-icon/><el-alert title="调用方令牌仅创建时显示一次。请通过 HTTPS 和安全渠道传递；调用时使用 Authorization: Bearer 令牌。" type="info" :closable="false" show-icon/>
-<el-tabs><el-tab-pane label="服务"><div class="toolbar list-query-toolbar"><div class="list-query-controls"><el-input v-model="serviceSearch" clearable placeholder="搜索服务名称或状态" @keyup.enter="applyServiceQuery"/><el-button type="primary" @click="applyServiceQuery">查询</el-button><span>已加载 {{ filteredServices.length }} 条服务</span></div><div class="list-query-actions"><el-button v-if="can('service.service.create') && can('datasource.query.read')" type="primary" @click="error = ''; serviceDialog = true">新增</el-button><el-button class="refresh-button" title="刷新" aria-label="刷新" @click="load"><RefreshIcon /></el-button></div></div><el-dialog v-model="serviceDialog" title="新建服务" width="min(640px, 95vw)"><el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/><el-form label-position="top" @submit.prevent="createService"><div class="grid"><el-form-item label="服务名称"><el-input v-model="form.name"/></el-form-item><el-form-item label="授权数据集"><el-select v-model="form.datasetId" @change="form.fields = []"><el-option v-for="d in datasets" :key="d.id" :label="d.name" :value="d.id"/></el-select></el-form-item><el-form-item label="输出字段"><el-select v-model="form.fields" multiple><el-option v-for="f in dataset?.fields || []" :key="f" :label="f" :value="f"/></el-select></el-form-item><el-form-item label="最多返回行数"><el-input-number v-model="form.limit" :min="1" :max="1000"/></el-form-item></div><el-button v-if="can('service.service.create') && can('datasource.query.read')" type="primary" native-type="submit">创建草稿</el-button></el-form></el-dialog><el-table :data="visibleServices"><el-table-column prop="name" label="服务"/><el-table-column label="状态"><template #default="scope"><el-tag :type="scope.row.state === 'PUBLISHED' ? 'success' : scope.row.state === 'PENDING' ? 'warning' : 'info'" effect="light">{{ scope.row.state }}</el-tag></template></el-table-column><el-table-column label="接口"><template #default="scope">GET /api/service-call/{{ scope.row.id }}</template></el-table-column><el-table-column label="操作" min-width="260"><template #default="scope"><el-button v-if="can('service.service.submit') && ['DRAFT','OFFLINE'].includes(scope.row.state)" text @click="action(`/api/services/${scope.row.id}/submit`, '已提交审批')">提交审批</el-button><el-button v-if="can('service.service.approve') && scope.row.state === 'PENDING'" text type="primary" @click="action(`/api/services/${scope.row.id}/approve`, '服务已发布')">审批并发布</el-button><el-popconfirm v-if="can('service.service.submit') && scope.row.state === 'PUBLISHED'" title="下线后调用方将无法访问，确定下线？" @confirm="action(`/api/services/${scope.row.id}/withdraw`, '服务已下线')"><template #reference><el-button text type="primary">下线</el-button></template></el-popconfirm></template></el-table-column></el-table><el-pagination v-model:current-page="servicePage" :page-size="10" :total="filteredServices.length" layout="total, prev, pager, next" /></el-tab-pane>
-<el-tab-pane label="调用方"><div class="toolbar list-query-toolbar"><div class="list-query-controls"><el-input v-model="callerSearch" clearable placeholder="搜索调用方名称或用户编号" @keyup.enter="applyCallerQuery"/><el-button type="primary" @click="applyCallerQuery">查询</el-button><span>已加载 {{ filteredCallers.length }} 个调用方</span></div><div class="list-query-actions"><el-button v-if="can('service.caller.create')" type="primary" @click="error = ''; callerDialog = true">新增</el-button><el-button class="refresh-button" title="刷新" aria-label="刷新" @click="load"><RefreshIcon /></el-button></div></div><el-dialog v-model="callerDialog" title="新建调用方" width="min(640px, 95vw)"><el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/><el-form label-position="top" @submit.prevent="createCaller"><div class="grid"><el-form-item label="调用方名称"><el-input v-model="caller.name"/></el-form-item><el-form-item label="绑定用户（权限和部门来源）"><el-select v-if="users.length" v-model="caller.userId"><el-option v-for="u in users" :key="u.id" :label="u.username" :value="u.id"/></el-select><el-input-number v-else v-model="caller.userId" :min="1"/></el-form-item><el-form-item label="每分钟调用上限"><el-input-number v-model="caller.limitPerMinute" :min="1" :max="10000"/></el-form-item></div><el-button type="primary" native-type="submit">创建调用方</el-button></el-form></el-dialog><el-alert v-if="token" type="warning" :closable="true" @close="token = ''"><template #title>请立即安全保存令牌，关闭后无法再次查看</template><code class="token">{{ token }}</code></el-alert><el-table :data="visibleCallers"><el-table-column prop="name" label="调用方"/><el-table-column prop="userId" label="绑定用户编号"/><el-table-column prop="limitPerMinute" label="每分钟上限"/><el-table-column label="状态"><template #default="scope">{{ scope.row.enabled ? '启用' : '停用' }}</template></el-table-column><el-table-column label="操作"><template #default="scope"><el-popconfirm v-if="can('service.caller.disable') && scope.row.enabled" title="停用后令牌立即失效，确定停用？" @confirm="action(`/api/service-callers/${scope.row.id}/disable`, '调用方已停用')"><template #reference><el-button text type="primary">停用</el-button></template></el-popconfirm></template></el-table-column></el-table><el-pagination v-model:current-page="callerPage" :page-size="10" :total="filteredCallers.length" layout="total, prev, pager, next" /></el-tab-pane>
-<el-tab-pane label="授权"><div class="toolbar list-query-toolbar"><div class="list-query-controls"><el-input v-model="grantSearch" clearable placeholder="搜索服务编号或调用方编号" @keyup.enter="applyGrantQuery"/><el-button type="primary" @click="applyGrantQuery">查询</el-button><span>已加载 {{ filteredGrants.length }} 条授权</span></div><div class="list-query-actions"><el-button v-if="can('service.caller.manage_grant') && can('service.service.read') && can('service.caller.read')" type="primary" @click="error = ''; grantDialog = true">新增</el-button><el-button class="refresh-button" title="刷新" aria-label="刷新" @click="load"><RefreshIcon /></el-button></div></div><el-dialog v-model="grantDialog" title="新增授权" width="min(580px, 95vw)"><el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/><div class="row"><el-select v-model="grant.service" placeholder="选择已发布服务"><el-option v-for="s in services.filter(x => x.state === 'PUBLISHED')" :key="s.id" :label="s.name" :value="s.id"/></el-select><el-select v-model="grant.caller" placeholder="选择启用的调用方"><el-option v-for="c in callers.filter(x => x.enabled)" :key="c.id" :label="c.name" :value="c.id"/></el-select><el-button v-if="can('service.caller.manage_grant') && can('service.service.read') && can('service.caller.read')" type="primary" @click="createGrant">授权</el-button></div></el-dialog><el-table :data="visibleGrants"><el-table-column prop="serviceId" label="服务编号"/><el-table-column prop="callerId" label="调用方编号"/><el-table-column label="操作"><template #default="scope"><el-popconfirm v-if="can('service.caller.manage_grant') && can('service.caller.read')" title="撤销后该调用方无法访问此服务，确定撤销？" @confirm="action(`/api/services/${scope.row.serviceId}/callers/${scope.row.callerId}/revoke`, '授权已撤销')"><template #reference><el-button text type="primary">撤销</el-button></template></el-popconfirm></template></el-table-column></el-table><el-pagination v-model:current-page="grantPage" :page-size="10" :total="filteredGrants.length" layout="total, prev, pager, next" /></el-tab-pane>
-<el-tab-pane label="调用统计"><div class="toolbar list-query-toolbar"><div class="list-query-controls"><el-input v-model="usageSearch" clearable placeholder="搜索服务编号或调用方编号" @keyup.enter="applyUsageQuery"/><el-button type="primary" @click="applyUsageQuery">查询</el-button><span>已加载 {{ filteredUsage.length }} 条统计</span></div><div class="list-query-actions"><el-button class="refresh-button" title="刷新" aria-label="刷新" @click="load"><RefreshIcon /></el-button></div></div><el-table :data="visibleUsage"><el-table-column prop="serviceId" label="服务编号"/><el-table-column prop="callerId" label="调用方编号"/><el-table-column prop="total" label="已接收"/><el-table-column prop="successful" label="成功"/><el-table-column prop="failed" label="失败"/></el-table><el-pagination v-model:current-page="usagePage" :page-size="10" :total="filteredUsage.length" layout="total, prev, pager, next" /><p>进行中或中断的请求包含在已接收总数中。</p></el-tab-pane></el-tabs></section></template>
-<style scoped>.toolbar{display:flex;justify-content:space-between;align-items:center;margin:12px 0 18px;color:#637a75}.el-pagination{margin:18px 0;justify-content:flex-end}.pane{background:white;border:1px solid #e1eae8;padding:20px;margin:16px 0}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px}.row{display:flex;gap:12px}.token{display:block;overflow-wrap:anywhere;user-select:all}@media(max-width:700px){.grid{grid-template-columns:1fr}.row{flex-wrap:wrap}}</style>
+
+<template>
+  <SpaceManagement v-if="view === 'spaces'" />
+
+  <section v-else class="services-page">
+    <div v-if="!canRead" class="unavailable">
+      <h2>没有服务管理查看权限</h2>
+      <p>当前账号缺少 `service.definition.read` 权限，请联系平台管理员分配权限后再访问。</p>
+    </div>
+
+    <template v-else>
+      <el-alert v-if="error" :title="error" type="error" show-icon closable @close="error = ''" />
+
+      <div class="toolbar list-query-toolbar">
+        <div class="list-query-controls">
+          <el-input v-model="keywordInput" clearable placeholder="搜索服务名称或路径" @keyup.enter="applyQuery" />
+          <el-select v-model="stateInput" clearable placeholder="全部状态" style="width: 140px">
+            <el-option label="草稿" value="DRAFT" />
+            <el-option label="已发布" value="PUBLISHED" />
+            <el-option label="已下线" value="OFFLINE" />
+          </el-select>
+          <el-button type="primary" @click="applyQuery">查询</el-button>
+        </div>
+        <div class="list-query-actions">
+          <el-button v-if="canCreate" type="primary" @click="openCreate">新增</el-button>
+          <el-button v-if="canCredential" @click="openCredentialDialog">只读凭据</el-button>
+          <el-button class="refresh-button" title="刷新" aria-label="刷新" @click="loadServices"><RefreshIcon /></el-button>
+        </div>
+      </div>
+
+      <div class="list">
+        <el-table v-loading="loading" :data="rows" height="100%" empty-text="暂无数据服务">
+          <el-table-column prop="name" label="服务名称" min-width="160" show-overflow-tooltip />
+          <el-table-column label="服务路径" min-width="210" show-overflow-tooltip>
+            <template #default="s"><code>/api/data-service/{{ s.row.path }}</code></template>
+          </el-table-column>
+          <el-table-column label="请求方式" width="90">
+            <template #default="s">
+              <el-tag :type="s.row.method === 'POST' ? 'warning' : 'primary'" size="small" effect="plain">{{ s.row.method }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="查询方式" width="105">
+            <template #default="s">
+              <el-tag type="info" size="small" effect="plain">{{ s.row.mode === 'SQL' ? 'SQL' : '单对象' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="120">
+            <template #default="s">
+              <el-tag :type="stateTagType(s.row.state)" size="small">{{ stateLabel(s.row) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="更新时间" min-width="160">
+            <template #default="s">{{ formatTime(s.row.updatedAt) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" fixed="right" min-width="280">
+            <template #default="s">
+              <el-button v-if="canUpdate" link type="primary" @click="openWizard(s.row, 0)">编辑</el-button>
+              <el-button v-if="canDebug" link type="primary" @click="openWizard(s.row, 2)">调试</el-button>
+              <el-button v-if="canPublish" link type="primary" @click="openWizard(s.row, 3)">发布</el-button>
+              <el-button v-if="s.row.state === 'PUBLISHED' && canDebug" link type="primary" @click="openVerifyDialog(s.row)">外部验证</el-button>
+              <el-button link type="primary" @click="openServiceGrants(s.row)">授权空间</el-button>
+              <el-popconfirm
+                v-if="s.row.state === 'PUBLISHED' && canOffline"
+                title="下线后已授权服务空间将立即无法调用此路径，确定下线？"
+                @confirm="offlineService(s.row)"
+              >
+                <template #reference>
+                  <el-button link type="danger">下线</el-button>
+                </template>
+              </el-popconfirm>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <el-pagination
+          v-model:current-page="page"
+          v-model:page-size="size"
+          :total="total"
+          :page-sizes="[10, 20, 50]"
+          layout="total, sizes, prev, pager, next"
+          @current-change="loadServices"
+          @size-change="page = 1; loadServices()"
+        />
+      </div>
+    </template>
+
+    <ServiceWizard
+      v-model="wizardOpen"
+      :service-id="wizardServiceId"
+      :initial-step="wizardStep"
+      :sources="sources"
+      :sql-dialects="sqlDialects"
+      @saved="loadServices"
+      @published="loadServices"
+    />
+
+    <!-- Dedicated Read-Only Source Credential Dialog -->
+    <el-dialog v-model="credentialDialog" title="服务专用只读凭据" width="min(620px, 95vw)" @close="closeCredentialDialog">
+      <el-alert
+        title="JDBC setReadOnly(true) 仅是驱动提示，无法证明数据库账号无写权限。请先在目标数据库创建仅具备只读权限的独立账号并验证拒绝 INSERT/UPDATE/DELETE/DDL 与存储过程，再保存并点击“核验通过”。"
+        type="warning"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 14px"
+      />
+      <el-alert v-if="credentialError" :title="credentialError" type="error" show-icon :closable="false" style="margin-bottom: 12px" />
+      <div v-loading="credentialLoading">
+        <el-form label-position="top">
+          <el-form-item label="选择数据源">
+            <el-select v-model="credentialSourceId" filterable placeholder="选择数据源" style="width: 100%" @change="loadCredential">
+              <el-option v-for="s in sources" :key="s.id" :label="`${s.name}（${s.type}）`" :value="s.id" />
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="credentialInfo" label="当前状态">
+            <el-tag :type="credentialInfo.attested ? 'success' : (credentialInfo.configured ? 'warning' : 'info')">
+              {{ credentialInfo.attested ? `已核验（修订 v${credentialInfo.revision}）` : (credentialInfo.configured ? `已配置待核验（修订 v${credentialInfo.revision}）` : '尚未配置') }}
+            </el-tag>
+          </el-form-item>
+          <el-form-item label="只读数据库账号" required>
+            <el-input v-model="credentialForm.username" maxlength="128" autocomplete="off" placeholder="例如：svc_readonly" />
+          </el-form-item>
+          <el-form-item label="账号密码" required>
+            <el-input v-model="credentialForm.password" type="password" show-password autocomplete="new-password" placeholder="保存后密码立即从浏览器内存清除" />
+          </el-form-item>
+        </el-form>
+      </div>
+      <template #footer>
+        <div class="dialog-footer-split">
+          <div>
+            <el-popconfirm v-if="credentialInfo?.configured" title="删除后依赖该数据源的所有服务将无法调试或发布，确定删除？" @confirm="deleteCredential">
+              <template #reference>
+                <el-button type="danger" plain :loading="credentialSaving">删除凭据</el-button>
+              </template>
+            </el-popconfirm>
+          </div>
+          <div class="dialog-footer-actions">
+            <el-button @click="credentialDialog = false">关闭</el-button>
+            <el-button type="primary" plain :loading="credentialSaving" @click="saveCredential">保存凭据</el-button>
+            <el-button
+              v-if="credentialInfo?.configured && !credentialInfo?.attested"
+              type="primary"
+              :loading="credentialSaving"
+              @click="attestCredential"
+            >
+              核验通过
+            </el-button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
+
+    <!-- Service Authorized Spaces Dialog -->
+    <el-dialog v-model="grantsDialog" :title="`已授权服务空间 · ${grantsTitle}`" width="min(620px, 94vw)">
+      <el-table v-loading="grantsLoading" :data="grantsRows" max-height="340" empty-text="暂未授权任何服务空间">
+        <el-table-column prop="spaceName" label="服务空间" min-width="180" />
+        <el-table-column label="空间状态" width="100">
+          <template #default="s">
+            <el-tag :type="s.row.spaceEnabled ? 'success' : 'info'" size="small">{{ s.row.spaceEnabled ? '启用' : '停用' }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="限流 (次/分)" width="120">
+          <template #default="s">{{ s.row.limitPerMinute }}</template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
+
+    <!-- External Published Call Verification Dialog -->
+    <el-dialog v-model="verifyDialog" title="外部接口调用验证（仅针对已发布版本）" width="min(840px, 95vw)" @close="clearVerifyState">
+      <div v-loading="verifyLoading">
+        <el-alert v-if="verifyError" :title="verifyError" type="error" show-icon :closable="false" style="margin-bottom: 12px" />
+        <template v-if="verifyService">
+          <el-alert
+            :title="`正在调用线上版本 v${verifyService.publishedVersion}（${verifyService.definition.method} /api/data-service/${verifyService.definition.path}）。请求不携带平台 Cookie，401 不会影响当前登录态；密钥仅暂存于弹窗内存中，关闭后立即清除。`"
+            type="info"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 12px"
+          />
+          <el-alert
+            v-if="verifyService.definition.method === 'GET'"
+            title="GET 方法会将查询参数拼接在 URL 中，请勿在此验证中填写真实敏感数据。"
+            type="warning"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 12px"
+          />
+
+          <el-form label-position="top">
+            <el-form-item label="服务空间密钥 (Bearer Token)" required>
+              <el-input v-model="verifyToken" type="password" show-password autocomplete="off" placeholder="粘贴服务空间密钥" />
+            </el-form-item>
+            <div class="verify-grid">
+              <el-form-item v-for="p in verifyService.definition.parameters" :key="p.name" :label="`${p.name} (${p.type})${p.required ? ' *' : ''}`">
+                <el-select v-if="p.type === 'BOOLEAN'" v-model="verifyValues[p.name]" clearable placeholder="true / false">
+                  <el-option label="true" value="true" />
+                  <el-option label="false" value="false" />
+                </el-select>
+                <el-input v-else v-model="verifyValues[p.name]" clearable :placeholder="`输入 ${p.name}`" />
+              </el-form-item>
+              <el-form-item label="页码 (page)">
+                <el-input-number v-model="verifyPage" :min="1" :max="10000" />
+              </el-form-item>
+              <el-form-item label="每页条数 (size)">
+                <el-input-number v-model="verifySize" :min="1" :max="verifyService.definition.maxPageSize || 100" />
+              </el-form-item>
+            </div>
+          </el-form>
+
+          <div class="preview-block">
+            <div class="preview-title">请求预览</div>
+            <pre class="code-preview">{{ verifyPreview }}</pre>
+          </div>
+
+          <div v-if="verifyResponse" class="preview-block" style="margin-top: 12px">
+            <div class="preview-title">
+              响应状态：<el-tag :type="verifyResponse.ok ? 'success' : 'danger'" size="small">HTTP {{ verifyResponse.status }}</el-tag>
+              <span style="margin-left: 8px">耗时 {{ verifyResponse.durationMs }} ms</span>
+            </div>
+            <pre class="code-preview">{{ verifyResponse.body || '(空响应体)' }}</pre>
+          </div>
+        </template>
+      </div>
+      <template #footer>
+        <el-button @click="verifyDialog = false">关闭</el-button>
+        <el-button type="primary" :loading="verifySending" :disabled="!verifyService" @click="sendExternalVerify">发送调用</el-button>
+      </template>
+    </el-dialog>
+  </section>
+</template>
+
+<style scoped>
+.services-page { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.list { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 14px; background: #fff; border: 1px solid var(--el-border-color-lighter); border-radius: 4px; box-shadow: var(--el-box-shadow-lighter); }
+.list .el-pagination { flex: none; padding: 12px 0 0; justify-content: flex-end; }
+.dialog-footer-split { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+.dialog-footer-actions { display: flex; gap: 8px; }
+.verify-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.preview-block { border: 1px solid var(--el-border-color-lighter); border-radius: 6px; padding: 10px 12px; background: #fafcff; }
+.preview-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; color: var(--ui-text-primary); }
+.code-preview { margin: 0; padding: 10px 12px; background: #fff; border: 1px solid #e4ebf3; border-radius: 4px; font-family: Consolas, "SFMono-Regular", monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; max-height: 220px; overflow: auto; }
+@media (max-width: 700px) {
+  .list { padding: 10px; min-height: 0; }
+  .verify-grid { grid-template-columns: 1fr; }
+}
+</style>

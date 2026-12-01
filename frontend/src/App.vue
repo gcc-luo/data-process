@@ -257,7 +257,7 @@ onMounted(async () => {
       <div v-else-if="section === 'system'" class="content"><Organization :view="groupPages.system || 'departments'" @navigation-updated="loadSession" /></div>
       <div v-else-if="section === 'query'" class="content"><DataExplorer /></div>
       <div v-else-if="section === 'reports'" class="content"><Reports /></div>
-      <div v-else-if="section === 'services'" class="content"><Services /></div>
+      <div v-else-if="section === 'services'" class="content"><Services :view="groupPages.services || 'manage'" /></div>
       <div v-else-if="section === 'realtime'" class="content"><Realtime /></div>
       <div v-else class="content"><div class="unavailable"><h2>{{ section ? '功能尚未接入' : '当前账号没有可访问的模块' }}</h2><p>{{ section ? '该模块仍在开发。' : '请联系平台管理员为你的角色分配相应的模块操作权限。' }}</p></div></div>
     </section>

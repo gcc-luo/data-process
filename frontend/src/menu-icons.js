@@ -21,6 +21,8 @@ export const menuIconPaths = Object.freeze({
   shield: 'M12 3 20 6v5c0 5-3.5 8.3-8 10-4.5-1.7-8-5-8-10V6l8-3Zm-3.5 8.5 2.2 2.2 4.8-4.8',
   driver: 'M9 3v4m6-4v4M7 7h10v3a5 5 0 0 1-10 0V7Zm5 8v6',
   processing: 'M4 5h16l-6 7v5l-4 2v-7L4 5Z',
+  service: 'M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7Zm0 8a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-2Zm4-7h.01M8 16h.01',
+  key: 'M14 9a4 4 0 1 1-7.5 2L3 14.5V18h3.5l1.2-1.2V15h2.2l1.1-1.1A4 4 0 0 1 14 9Zm1.5-1.5h.01',
 })
 
 const labels = {
@@ -46,6 +48,8 @@ const labels = {
   shield: '权限',
   driver: '驱动管理',
   processing: '数据处理',
+  service: '服务管理',
+  key: '服务空间',
 }
 
 export const menuIconOptions = Object.entries(menuIconPaths).map(([key, path]) => ({ key, path, label: labels[key] || key }))
