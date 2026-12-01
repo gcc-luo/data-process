@@ -4,28 +4,34 @@ DROP TABLE service_callers;
 DROP TABLE data_services;
 
 CREATE TABLE service_source_credentials (
-    source_id BIGINT PRIMARY KEY REFERENCES data_sources(id),
+    source_id BIGINT PRIMARY KEY,
     username VARCHAR(128) NOT NULL, password_cipher LONGTEXT NOT NULL,
     revision BIGINT NOT NULL DEFAULT 1, attested_revision BIGINT, attested_definition_hash CHAR(64),
-    attested_by BIGINT REFERENCES users(id), attested_at TIMESTAMP NULL,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    attested_by BIGINT, attested_at TIMESTAMP NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(source_id) REFERENCES data_sources(id),
+    FOREIGN KEY(attested_by) REFERENCES users(id)
 );
 CREATE TABLE object_services (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(160) NOT NULL, description VARCHAR(1000) NOT NULL DEFAULT '',
-    owner_id BIGINT NOT NULL REFERENCES users(id), draft_json LONGTEXT NOT NULL,
+    owner_id BIGINT NOT NULL, draft_json LONGTEXT NOT NULL,
     draft_revision BIGINT NOT NULL DEFAULT 1, published_version BIGINT,
     state VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(owner_id) REFERENCES users(id),
     CONSTRAINT object_service_state CHECK (state IN ('DRAFT','PUBLISHED','OFFLINE'))
 );
 CREATE TABLE object_service_versions (
-    service_id BIGINT NOT NULL REFERENCES object_services(id), version BIGINT NOT NULL,
+    service_id BIGINT NOT NULL, version BIGINT NOT NULL,
     method VARCHAR(4) NOT NULL, path VARCHAR(180) NOT NULL, definition_json LONGTEXT NOT NULL,
-    credential_revision BIGINT NOT NULL, created_by BIGINT NOT NULL REFERENCES users(id),
+    credential_revision BIGINT NOT NULL, created_by BIGINT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY(service_id,version), CONSTRAINT object_service_method CHECK (method IN ('GET','POST'))
+    PRIMARY KEY(service_id,version),
+    FOREIGN KEY(service_id) REFERENCES object_services(id),
+    FOREIGN KEY(created_by) REFERENCES users(id),
+    CONSTRAINT object_service_method CHECK (method IN ('GET','POST'))
 );
 CREATE TABLE object_service_routes (
     method VARCHAR(4) NOT NULL, path VARCHAR(180) NOT NULL,
@@ -35,18 +41,23 @@ CREATE TABLE object_service_routes (
 );
 CREATE TABLE object_service_refs (
     service_id BIGINT NOT NULL, version BIGINT NOT NULL,
-    object_id BIGINT NOT NULL REFERENCES data_objects(id),
-    source_id BIGINT NOT NULL REFERENCES data_sources(id),
+    object_id BIGINT NOT NULL,
+    source_id BIGINT NOT NULL,
     identity_hash CHAR(64) NOT NULL, object_version BIGINT NOT NULL, metadata_hash CHAR(64) NOT NULL,
     PRIMARY KEY(service_id,version,object_id),
+    FOREIGN KEY(object_id) REFERENCES data_objects(id),
+    FOREIGN KEY(source_id) REFERENCES data_sources(id),
     FOREIGN KEY(service_id,version) REFERENCES object_service_versions(service_id,version)
 );
 CREATE TABLE object_service_draft_refs (
-    service_id BIGINT NOT NULL REFERENCES object_services(id),
-    object_id BIGINT NOT NULL REFERENCES data_objects(id),
-    source_id BIGINT NOT NULL REFERENCES data_sources(id),
+    service_id BIGINT NOT NULL,
+    object_id BIGINT NOT NULL,
+    source_id BIGINT NOT NULL,
     identity_hash CHAR(64) NOT NULL, object_version BIGINT NOT NULL, metadata_hash CHAR(64) NOT NULL,
-    PRIMARY KEY(service_id,object_id)
+    PRIMARY KEY(service_id,object_id),
+    FOREIGN KEY(service_id) REFERENCES object_services(id),
+    FOREIGN KEY(object_id) REFERENCES data_objects(id),
+    FOREIGN KEY(source_id) REFERENCES data_sources(id)
 );
 CREATE TABLE service_spaces (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -57,14 +68,17 @@ CREATE TABLE service_spaces (
 );
 CREATE TABLE service_space_keys (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    space_id BIGINT NOT NULL REFERENCES service_spaces(id), name VARCHAR(160) NOT NULL,
+    space_id BIGINT NOT NULL, name VARCHAR(160) NOT NULL,
     token_hash CHAR(64) NOT NULL UNIQUE, enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, disabled_at TIMESTAMP NULL
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, disabled_at TIMESTAMP NULL,
+    FOREIGN KEY(space_id) REFERENCES service_spaces(id)
 );
 CREATE TABLE service_space_grants (
-    space_id BIGINT NOT NULL REFERENCES service_spaces(id),
-    service_id BIGINT NOT NULL REFERENCES object_services(id), limit_per_minute INTEGER NOT NULL,
+    space_id BIGINT NOT NULL,
+    service_id BIGINT NOT NULL, limit_per_minute INTEGER NOT NULL,
     PRIMARY KEY(space_id,service_id),
+    FOREIGN KEY(space_id) REFERENCES service_spaces(id),
+    FOREIGN KEY(service_id) REFERENCES object_services(id),
     CONSTRAINT service_grant_limit CHECK (limit_per_minute BETWEEN 1 AND 10000)
 );
 CREATE TABLE service_space_quota_windows (
@@ -75,9 +89,11 @@ CREATE TABLE service_space_quota_windows (
 CREATE TABLE object_service_invocations (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     service_id BIGINT NOT NULL, version BIGINT NOT NULL,
-    space_id BIGINT NOT NULL REFERENCES service_spaces(id),
-    key_id BIGINT NOT NULL REFERENCES service_space_keys(id), request_id VARCHAR(36) NOT NULL UNIQUE,
+    space_id BIGINT NOT NULL,
+    key_id BIGINT NOT NULL, request_id VARCHAR(36) NOT NULL UNIQUE,
     started_at TIMESTAMP NOT NULL, duration_ms BIGINT, outcome VARCHAR(16) NOT NULL,
+    FOREIGN KEY(space_id) REFERENCES service_spaces(id),
+    FOREIGN KEY(key_id) REFERENCES service_space_keys(id),
     FOREIGN KEY(service_id,version) REFERENCES object_service_versions(service_id,version),
     CONSTRAINT service_invocation_outcome CHECK (outcome IN ('PENDING','SUCCESS','FAILED'))
 );
