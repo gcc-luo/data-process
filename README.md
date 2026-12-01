@@ -147,17 +147,11 @@ curl -b cookies.txt http://localhost:8080/api/task-runs/1/logs       # 运行日
 
 相关配置：`governance.orch.max-artifact-rows`（节点内存交接行数上限，默认 50000）、`governance.http.allowed-hosts`（HTTP 来源/推送主机白名单，默认拒绝内部网络）。
 
-## 首次管理员初始化
+## 默认管理员
 
-先按上方环境变量配置并启动后端一次，确保数据库迁移完成。仅在受信任的交互终端执行以下命令；数据库必须没有用户，密码通过终端无回显输入，不得放入命令参数。
+MySQL 迁移 `V47__default_admin.sql` 会确保内置管理员 `admin / admin` 存在，并绑定平台管理员角色与全部权限。这是当前开发环境的硬性要求；登录后请通过个人中心修改密码。
 
-```sh
-cd backend
-mvn dependency:build-classpath -Dmdep.outputFile=target/runtime-classpath.txt -DincludeScope=runtime
-java -cp "target/classes:$(cat target/runtime-classpath.txt)" com.example.governance.bootstrap.BootstrapCommand
-```
-
-初始化使用数据库锁防止并发创建。早期开发数据库中的管理员可能缺少后来新增的权限，需通过现有授权流程补齐。
+`BootstrapCommand` 仍保留用于自定义管理员的空库初始化，但要求 `users` 表为空；由于 V47 会写入默认管理员，正常启动后无需再执行该命令。
 
 ## 配置说明
 
