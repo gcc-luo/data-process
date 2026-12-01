@@ -15,10 +15,13 @@ class WorkflowDispatcherTest {
         var metadata = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
         var business = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
         Flyway.configure().dataSource(metadata).load().migrate();
+        new JdbcTemplate(business).execute("CREATE TABLE input_data (business_day DATE)");
+        new JdbcTemplate(business).update("INSERT INTO input_data VALUES (DATE '2026-11-16')");
         new JdbcTemplate(business).execute("CREATE TABLE output_data (business_day DATE)");
         var jdbc = new JdbcTemplate(metadata); var tx = new DataSourceTransactionManager(metadata);
         var tasks = new TaskVersionStore(jdbc, tx);
-        long task = OrchFixtures.published(tasks, "daily", OrchFixtures.dml(1, "INSERT INTO output_data(business_day) VALUES (:business_date)"));
+        long task = OrchFixtures.published(tasks, "daily", OrchFixtures.sync(1, 1,
+                "SELECT business_day FROM input_data WHERE business_day=:business_date", "output_data", List.of("business_day"), "APPEND", List.of()));
         var definitions = new WorkflowDefinitionStore(jdbc, tx);
         long workflow = definitions.create("daily", List.of(new WorkflowDefinitionStore.Node("a", task, 1)), List.of());
         var runs = new WorkflowRunStore(jdbc, tx, definitions, new TaskVersionStore(jdbc, tx), org.mockito.Mockito.mock(CamelTaskRunner.class));

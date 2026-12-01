@@ -3,13 +3,7 @@ package com.example.governance.workflow.engine;
 import com.example.governance.workflow.OrchDefinition;
 
 /**
- * 任务执行引擎抽象接口。
- *
- * <p>不同实现适用于不同场景：
- * <ul>
- *   <li>{@code LightweightExecutor} - 全量物化，适合 &lt;5万行的小数据量业务处理</li>
- *   <li>{@code StreamingExecutor} - 流式处理，适合大数据量同步（百万级）</li>
- * </ul>
+ * 任务执行引擎抽象接口。生产路径只注册 Camel 执行器；其他实现仅用于测试。
  */
 public interface TaskExecutor {
 
@@ -25,6 +19,16 @@ public interface TaskExecutor {
      * @return true 如果能执行
      */
     boolean canExecute(OrchDefinition definition);
+
+    /**
+     * 解释当前执行器对给定定义的适配结果。默认只给出支持/不支持，具体引擎可补充原因。
+     */
+    default EngineSelection inspect(OrchDefinition definition) {
+        boolean supported = canExecute(definition);
+        return new EngineSelection(engineId(), supported,
+                supported ? "SUPPORTED" : "UNSUPPORTED",
+                supported ? "支持当前任务定义" : "当前任务定义不满足该执行器的能力要求");
+    }
 
     /**
      * 执行编排定义

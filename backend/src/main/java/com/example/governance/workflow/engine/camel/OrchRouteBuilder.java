@@ -2,7 +2,6 @@ package com.example.governance.workflow.engine.camel;
 
 import com.example.governance.workflow.OrchComponents;
 import com.example.governance.workflow.OrchDefinition;
-import com.example.governance.workflow.OrchTaskExecutor;
 import com.example.governance.workflow.HttpSourceFetcher;
 import com.example.governance.workflow.HttpTargetGuard;
 import com.example.governance.workflow.RunCancelContext;
@@ -10,6 +9,8 @@ import com.example.governance.workflow.DatabaseSyncExecutor;
 import com.example.governance.workflow.FlowExpression;
 import com.example.governance.workflow.SqlParameters;
 import com.example.governance.workflow.WatermarkStore;
+import com.example.governance.workflow.ExecutionSinks;
+import com.example.governance.workflow.ValueConversion;
 import com.example.governance.workflow.engine.ExecutionResult;
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -38,6 +39,19 @@ public class OrchRouteBuilder extends RouteBuilder {
     private final String routeId;
     private SourceRetryTracker sourceRetry;
     void setSourceRetry(SourceRetryTracker retry) { this.sourceRetry = retry; }
+    private ExecutionSinks sinks;
+    void setSinks(ExecutionSinks sinks) { this.sinks = sinks; }
+    private final Set<String> startedNodes = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private volatile String failureNode;
+    public String failureNode() { return failureNode; }
+    private void logStart(String id, String name) {
+        if (sinks == null || !startedNodes.add(id)) return;
+        sinks.logFor(id).log("INFO", "节点 " + id + " (" + name + ") 开始");
+    }
+    private void captureFailure(Exchange exchange) {
+        Object current = exchange.getProperty("orch.currentNode");
+        if (current != null) failureNode = String.valueOf(current);
+    }
     private final java.util.concurrent.atomic.AtomicReference<Exception> failure = new java.util.concurrent.atomic.AtomicReference<>();
     public Exception failure() { return failure.get(); }
     private final List<String> boundDataSources = new ArrayList<>();
@@ -181,6 +195,7 @@ public class OrchRouteBuilder extends RouteBuilder {
             policy.process(exchange -> {
                 Exception cause = exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Exception.class);
                 if (cause != null) failure.compareAndSet(null, cause);
+                captureFailure(exchange);
             }).log("处理失败：${exception.message}");
         }
         onException(Exception.class)
@@ -188,6 +203,7 @@ public class OrchRouteBuilder extends RouteBuilder {
             .process(exchange -> {
                 Exception cause = exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Exception.class);
                 if (cause != null) failure.compareAndSet(null, cause);
+                captureFailure(exchange);
             })
             .log("处理失败：${exception.message}");
 
@@ -207,7 +223,11 @@ public class OrchRouteBuilder extends RouteBuilder {
         } else {
             for (var transform : branchPlan.before()) route = addTransform(route, transform);
             var branch = branchPlan.branch();
-            route = route.process(exchange -> { exchange.setProperty("orch.currentNode", branch.id()); count(branch.id()); countOutput(branch.id()); });
+            route = route.process(exchange -> {
+                exchange.setProperty("orch.currentNode", branch.id());
+                logStart(branch.id(), branch.name());
+                count(branch.id()); countOutput(branch.id());
+            });
             var choice = route.choice();
             boolean firstBranch = true;
             for (JsonNode rule : branch.config().path("rules")) {
@@ -225,14 +245,22 @@ public class OrchRouteBuilder extends RouteBuilder {
             other.endChoice();
             route = choice.end().filter(exchange -> !Boolean.TRUE.equals(exchange.getProperty("orch.filtered")));
             var merge = branchPlan.merge();
-            route = route.process(exchange -> { exchange.setProperty("orch.currentNode", merge.id()); count(merge.id()); countOutput(merge.id()); sample(merge.id(), exchange); });
+            route = route.process(exchange -> {
+                exchange.setProperty("orch.currentNode", merge.id());
+                logStart(merge.id(), merge.name());
+                count(merge.id()); countOutput(merge.id()); sample(merge.id(), exchange);
+            });
             for (var transform : branchPlan.after()) route = addTransform(route, transform);
         }
         applySink(route, chain.sink);
     }
 
     private ProcessorDefinition<?> addTransform(ProcessorDefinition<?> route, OrchDefinition.Node transform) {
-        var result = applyTransform(route.process(exchange -> { exchange.setProperty("orch.currentNode", transform.id()); count(transform.id()); }), transform);
+        var result = applyTransform(route.process(exchange -> {
+            exchange.setProperty("orch.currentNode", transform.id());
+            logStart(transform.id(), transform.name());
+            count(transform.id());
+        }), transform);
         return result.process(exchange -> { countOutput(transform.id()); sample(transform.id(), exchange); });
     }
 
@@ -266,6 +294,7 @@ public class OrchRouteBuilder extends RouteBuilder {
                     .process(exchange -> {
                         checkCancelled();
                         exchange.setProperty("orch.currentNode", source.id());
+                        logStart(source.id(), source.name());
                         var fetched = fetcher.fetch(cfg, fetchCancel);
                         if (fetched.size() > maxArtifactRows) {
                             throw new IllegalArgumentException("节点 " + source.id() + " 输出超过内存交接上限 " + maxArtifactRows + " 行");
@@ -325,6 +354,7 @@ public class OrchRouteBuilder extends RouteBuilder {
             .process(exchange -> {
                 exchange.setProperty("orch.currentNode", source.id());
                 exchange.setProperty("orch.sourceQueryActive", true);
+                logStart(source.id(), source.name());
                 exchange.getIn().setHeader("CamelSqlQuery", parsed.jdbcSql());
                 exchange.getIn().setBody(parameters);
             })
@@ -338,7 +368,7 @@ public class OrchRouteBuilder extends RouteBuilder {
                 Map<?, ?> row = exchange.getIn().getBody(Map.class);
                 if (row != null) {
                     Map<String, Object> normalized = new LinkedHashMap<>();
-                    row.forEach((key, value) -> normalized.put(String.valueOf(key).toLowerCase(Locale.ROOT), OrchTaskExecutor.convert(value)));
+                    row.forEach((key, value) -> normalized.put(String.valueOf(key).toLowerCase(Locale.ROOT), ValueConversion.convert(value)));
                     exchange.getIn().setBody(normalized);
                     if (trackWatermark && cfg.path("incremental").asBoolean(false)) {
                         String field = cfg.path("watermarkColumn").asText("").toLowerCase(Locale.ROOT);
@@ -468,7 +498,7 @@ public class OrchRouteBuilder extends RouteBuilder {
                         Object value = row.get(from);
                         if (value == null && m.has("defaultValue") && !m.path("defaultValue").isNull()) value = m.path("defaultValue").asText();
                         try {
-                            mapped.put(to, OrchTaskExecutor.convertType(value, m.path("targetType").asText("STRING")));
+                            mapped.put(to, ValueConversion.convertType(value, m.path("targetType").asText("STRING")));
                         } catch (RuntimeException ex) {
                             String onError = m.path("onError").asText("FAIL");
                             if ("FAIL".equals(onError)) throw new IllegalArgumentException("节点 " + transform.id() + " 字段 " + from + " 转换失败: " + ex.getMessage(), ex);
@@ -491,7 +521,12 @@ public class OrchRouteBuilder extends RouteBuilder {
     private ProcessorDefinition<?> applySink(ProcessorDefinition<?> route, OrchDefinition.Node sink) throws Exception {
         JsonNode cfg = sink.config();
         String component = sink.component();
-        route = route.process(exchange -> { exchange.setProperty("orch.currentNode", sink.id()); checkCancelled(); count(sink.id()); sample(sink.id(), exchange); });
+        route = route.process(exchange -> {
+            exchange.setProperty("orch.currentNode", sink.id());
+            logStart(sink.id(), sink.name());
+            checkCancelled();
+            count(sink.id()); sample(sink.id(), exchange);
+        });
         if (dryRun) return route;
 
         return switch (component) {
@@ -558,6 +593,12 @@ public class OrchRouteBuilder extends RouteBuilder {
     public boolean supportsChain() {
         try { if (analyzeBranch() != null) return true; analyzeChain(); return true; }
         catch (RuntimeException ex) { return false; }
+    }
+
+    /** 返回当前图不能被 Camel 路由编译的具体原因；可编译时返回 null。 */
+    public String unsupportedGraphReason() {
+        try { if (analyzeBranch() != null) return null; analyzeChain(); return null; }
+        catch (RuntimeException ex) { return ex.getMessage(); }
     }
 
     /** Supports one branch that reconverges at one merge and one transactional sink. */

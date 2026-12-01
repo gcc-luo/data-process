@@ -33,15 +33,14 @@ class OrchTestRunApiTest {
         return (MockHttpSession) mvc.perform(post("/api/login").with(csrf()).param("username", "tester").param("password", "password")).andExpect(status().isNoContent()).andReturn().getRequest().getSession(false);
     }
 
-    @Test void dryRunDmlSkipsWriteAndReturnsNodeStates() throws Exception {
+    @Test void dryRunDmlIsRejectedAsUnsupported() throws Exception {
         var s = login();
         mvc.perform(post("/api/orch/test-run").session(s).with(csrf()).contentType("application/json")
                 .content("{\"definition\":" + OrchFixtures.dml(1, "UPDATE t SET x=1") + ",\"businessDate\":\"2026-11-21\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.nodeStates[0].nodeKey").value("n_sql"))
-                .andExpect(jsonPath("$.nodeStates[0].state").value("SUCCEEDED"))
-                .andExpect(jsonPath("$.logs").isArray())
-                .andExpect(jsonPath("$.logs[0].nodeKey").value("n_sql"));
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.validation.valid").value(false))
+                .andExpect(jsonPath("$.validation.errors[0].code").value("EXECUTION_ENGINE_UNSUPPORTED"))
+                .andExpect(jsonPath("$.validation.executionReasonCode").value("SQL_DML"));
     }
 
     @Test void dryRunRejectsInvalidDefinition() throws Exception {
@@ -56,10 +55,14 @@ class OrchTestRunApiTest {
         if (jdbc.queryForObject("SELECT COUNT(*) FROM data_sources WHERE id=2", Integer.class) == 0)
             jdbc.update("INSERT INTO data_sources(id,name,source_type,version_profile,host,port,database_name,username,password_cipher) VALUES (2,'dst','MYSQL','MYSQL:8.x','localhost',3306,'db','u','cipher')");
         String camel = OrchFixtures.sync(1, 2, "SELECT id FROM src", "dst", java.util.List.of("id"), "APPEND", java.util.List.of());
-        String fallback = OrchFixtures.sync(1, 1, "SELECT id FROM src", "dst", java.util.List.of("id"), "APPEND", java.util.List.of());
+        String sameDatasource = OrchFixtures.sync(1, 1, "SELECT id FROM src", "dst", java.util.List.of("id"), "APPEND", java.util.List.of());
         mvc.perform(post("/api/orch/validate").session(session).with(csrf()).contentType("application/json").content("{\"definition\":" + camel + "}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.valid").value(true)).andExpect(jsonPath("$.executionEngine").value("CAMEL_ROUTE"));
-        mvc.perform(post("/api/orch/validate").session(session).with(csrf()).contentType("application/json").content("{\"definition\":" + fallback + "}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.valid").value(true)).andExpect(jsonPath("$.executionEngine").value("LIGHTWEIGHT"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.executionEngine").value("CAMEL_ROUTE"))
+                .andExpect(jsonPath("$.executionReasonCode").value("SUPPORTED"));
+        mvc.perform(post("/api/orch/validate").session(session).with(csrf()).contentType("application/json").content("{\"definition\":" + sameDatasource + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.executionEngine").value("CAMEL_ROUTE"))
+                .andExpect(jsonPath("$.executionReasonCode").value("SUPPORTED"));
     }
 }

@@ -1,6 +1,7 @@
 package com.example.governance.workflow;
 
 import com.example.governance.security.AuditLog;
+import com.example.governance.workflow.engine.ExecutionResult;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -114,7 +115,7 @@ public class TaskRunService {
             var version = tasks.findVersion(taskId, versionNo).orElseThrow();
             var parameters = jdbc.query("SELECT parameters FROM task_runs WHERE id=?", (rs, row) -> rs.getString(1), id);
             String params = parameters.isEmpty() ? null : parameters.get(0);
-            var ctx = new OrchTaskExecutor.Context(taskId, id, date, CamelTaskRunner.parseVariables(params), false);
+            var ctx = new CamelTaskRunner.RunRequest(taskId, id, date, CamelTaskRunner.parseVariables(params), false);
             var outcome = runner.execute(version, ctx, cancel, sinks, new DbNodeRunSink(jdbc, id, attempt), 100, 0);
             persistSamples(id, outcome);
             // 成功路径在摘除上下文前落终态，闭合 remove→finish 窗口；stop 与业务完成竞态判 INTERRUPTED
@@ -240,7 +241,7 @@ public class TaskRunService {
     }
 
     /** Persist <=100-row samples per node for real runs (best-effort, never breaks the run). */
-    private void persistSamples(long runId, OrchTaskExecutor.Outcome outcome) {
+    private void persistSamples(long runId, ExecutionResult outcome) {
         if (outcome == null || outcome.previews().isEmpty()) return;
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         var attempts = new java.util.HashMap<String, Integer>();

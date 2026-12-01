@@ -1,9 +1,10 @@
 package com.example.governance.workflow;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.example.governance.workflow.engine.ExecutionContext;
 
 /** Persists per-node execution state for a run attempt; best-effort like log sinks. */
-public final class DbNodeRunSink implements OrchTaskExecutor.NodeSink {
+public final class DbNodeRunSink implements ExecutionContext.NodeStateSink {
     private final JdbcTemplate jdbc;
     private final long runId;
     private final int attempt;

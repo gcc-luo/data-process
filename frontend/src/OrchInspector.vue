@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { iconPaths } from './orch-icons.js'
 import { isConfigured, sqlPlaceholderNames } from './orch-graph.js'
@@ -10,17 +10,14 @@ const SqlMonaco = defineAsyncComponent(() => import('./SqlMonaco.vue'))
 
 const props = defineProps({
   node: Object, component: Object, sources: Array, variables: Array,
-  readonly: Boolean, nodeLogs: Array, nodeState: String, sourceFields: Array, targetFields: Array, tables: Array,
+  readonly: Boolean, sourceFields: Array, targetFields: Array, tables: Array,
   tablesLoading: Boolean
 })
 const emit = defineEmits(['test-connection', 'new-datasource', 'load-tables', 'load-fields', 'close'])
 const tab = ref('basic')
 const CATEGORY_LABELS = { SOURCE: '来源组件', TRANSFORM: '处理组件', SINK: '目的组件', CONTROL: '控制组件', JOB: '作业组件' }
 const configured = computed(() => isConfigured(props.component, props.node?.config))
-const isWrite = computed(() => Boolean(props.component?.capabilities?.write))
 const placeholderNames = computed(() => sqlPlaceholderNames(props.node?.config?.sql || ''))
-// 防御：草稿节点可能缺 retry 对象，补全后再渲染，避免重试页签读取 undefined.enabled 崩溃
-watch(() => props.node, n => { if (n && !n.retry) n.retry = { enabled: false, maxAttempts: 3, intervalSeconds: 30, backoff: 'FIXED', maxIntervalSeconds: 300, acknowledgeDuplicateRisk: false } }, { immediate: true })
 
 // ---- ad-hoc query preview ----
 const queryOpen = ref(false), queryLoading = ref(false), queryResult = ref(null), queryError = ref('')
@@ -78,8 +75,6 @@ function removeRule(i) { props.node.config.rules.splice(i, 1) }
 function addHeader(key) { (props.node.config[key] ||= []).push({ name: '', value: '' }) }
 function removeHeader(key, i) { props.node.config[key].splice(i, 1) }
 
-const retry = computed(() => props.node?.retry || {})
-const stateLabel = { RUNNING: '运行中', SUCCEEDED: '成功', FAILED: '失败', SKIPPED: '跳过', PENDING: '待运行' }
 </script>
 
 <template>
@@ -171,10 +166,8 @@ const stateLabel = { RUNNING: '运行中', SUCCEEDED: '成功', FAILED: '失败'
         <el-tab-pane label="高级参数" name="advanced">
           <el-form label-position="top" size="small" :disabled="readonly" class="inspector-form">
             <div class="form-section-cap">节点属性</div>
-            <div class="form-row">
-              <el-form-item label="启用状态"><el-switch v-model="node.enabled" /></el-form-item>
-              <el-form-item label="超时时间（秒）"><el-input-number v-model="node.timeoutSeconds" :min="1" :max="86400" controls-position="right" /></el-form-item>
-            </div>
+            <el-alert v-if="!node.enabled" title="当前节点已禁用；Camel 执行不支持禁用节点，请删除后重新创建。" type="warning" :closable="false" show-icon style="margin-bottom:10px" />
+            <el-form-item label="超时时间（秒）"><el-input-number v-model="node.timeoutSeconds" :min="1" :max="86400" controls-position="right" /></el-form-item>
             <el-form-item label="节点描述"><el-input v-model="node.description" type="textarea" :rows="2" maxlength="500" placeholder="选填，悬浮画布节点可见" /></el-form-item>
             <div v-if="advancedFields.length" class="form-section-cap component-cap">组件参数</div>
             <template v-for="f in advancedFields" :key="f.key">
@@ -196,40 +189,6 @@ const stateLabel = { RUNNING: '运行中', SUCCEEDED: '成功', FAILED: '失败'
             </template>
             <p v-if="!advancedFields.length" class="inspector-note">该组件没有高级参数。</p>
           </el-form>
-        </el-tab-pane>
-        <el-tab-pane label="重试策略" name="retry">
-          <el-form label-position="top" size="small" :disabled="readonly" class="inspector-form">
-            <el-form-item label="启用失败重试"><el-switch v-model="node.retry.enabled" /></el-form-item>
-            <template v-if="node.retry.enabled">
-              <div class="form-row">
-                <el-form-item label="最多尝试次数（含首次）"><el-input-number v-model="node.retry.maxAttempts" :min="1" :max="5" controls-position="right" /></el-form-item>
-                <el-form-item label="重试间隔（秒）"><el-input-number v-model="node.retry.intervalSeconds" :min="1" :max="3600" controls-position="right" /></el-form-item>
-              </div>
-              <div class="form-row">
-                <el-form-item label="重试策略"><el-select v-model="node.retry.backoff"><el-option label="固定间隔" value="FIXED" /><el-option label="指数退避" value="EXPONENTIAL" /></el-select></el-form-item>
-                <el-form-item label="最大间隔（秒）"><el-input-number v-model="node.retry.maxIntervalSeconds" :min="1" :max="86400" controls-position="right" /></el-form-item>
-              </div>
-              <el-alert v-if="isWrite" type="warning" :closable="false" show-icon class="retry-warn">
-                写操作重试可能重放已提交数据（至少一次语义）。请确认目标具备幂等约束（如 UPSERT/幂等键）。
-              </el-alert>
-              <el-form-item v-if="isWrite">
-                <el-checkbox v-model="node.retry.acknowledgeDuplicateRisk">我已确认幂等约束或允许重复风险</el-checkbox>
-              </el-form-item>
-            </template>
-            <p v-else class="inspector-note">未启用重试，节点失败将终止当前分支。</p>
-          </el-form>
-        </el-tab-pane>
-        <el-tab-pane label="执行日志" name="logs">
-          <div class="node-logs">
-            <div class="logs-head">
-              <el-tag v-if="nodeState" size="small" :type="nodeState === 'SUCCEEDED' ? 'success' : nodeState === 'FAILED' ? 'danger' : 'info'">{{ stateLabel[nodeState] || nodeState }}</el-tag>
-              <span v-else class="inspector-note">尚无运行记录</span>
-            </div>
-            <div v-if="!(nodeLogs || []).length" class="inspector-note">运行任务后，此处显示该节点的日志。</div>
-            <div v-for="line in nodeLogs || []" :key="line.id" class="log-line" :class="(line.level || 'INFO').toLowerCase()">
-              <span class="log-level">[{{ line.level }}]</span> {{ line.message }}
-            </div>
-          </div>
         </el-tab-pane>
       </el-tabs>
     </template>
@@ -303,13 +262,6 @@ const stateLabel = { RUNNING: '运行中', SUCCEEDED: '成功', FAILED: '失败'
 .list-editor{display:flex;flex-direction:column;gap:6px;width:100%}
 .list-row{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
 .inspector-note{color:#9aa4b2;font-size:12px;line-height:1.6}
-.retry-warn{margin-bottom:10px}
-.node-logs{font-family:ui-monospace,Menlo,monospace;font-size:12px}
-.logs-head{margin-bottom:8px}
-.log-line{padding:2px 0;color:#5a6b82;word-break:break-all}
-.log-line.error{color:#e05656}
-.log-line.warn{color:#d98a2b}
-.log-level{color:#9aa4b2}
 .query-dialog :deep(.el-dialog__header){padding:16px 20px;margin-right:0;border-bottom:1px solid #f0f2f5}
 .query-dialog :deep(.el-dialog__body){padding:16px 20px}
 .query-dialog :deep(.el-dialog__headerbtn){top:16px;right:16px}

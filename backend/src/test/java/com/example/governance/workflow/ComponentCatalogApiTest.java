@@ -73,7 +73,7 @@ class ComponentCatalogApiTest {
             public long maxCapacity() { return 1; }
             public long recommendedThreshold() { return 1; }
         };
-        var selector = new com.example.governance.workflow.engine.EngineSelector(List.of(fake), fake);
+        var selector = new com.example.governance.workflow.engine.EngineSelector(List.of(fake));
         try (var runner = new CamelTaskRunner(id -> { throw new AssertionError("must not resolve datasource"); },
                 null, new HttpTargetGuard(""), 1000, selector, null, catalog)) {
             var task = new TaskVersionStore.Version(1, 1, "ORCH", """

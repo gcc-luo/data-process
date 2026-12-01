@@ -4,7 +4,8 @@ import { describeExecutionEngine, routeConnections, visibleNodeShift } from '../
 
 test('execution engine labels distinguish Camel from compatibility mode', () => {
   assert.equal(describeExecutionEngine('CAMEL_ROUTE').label, 'Apache Camel')
-  assert.equal(describeExecutionEngine('LIGHTWEIGHT').label, '兼容执行方式')
+  assert.equal(describeExecutionEngine('UNSUPPORTED', '节点启用了重试；Camel 路径暂不支持').label, '暂不支持')
+  assert.equal(describeExecutionEngine('UNSUPPORTED', '节点启用了重试；Camel 路径暂不支持').detail, '节点启用了重试；Camel 路径暂不支持')
   assert.equal(describeExecutionEngine(null).label, '尚未校验')
 })
 

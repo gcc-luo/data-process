@@ -31,7 +31,10 @@ const showIssues = ref(false)
 const consoleTab = ref('logs')
 function openConsole(tab = 'logs') { consoleTab.value = tab; consoleOpen.value = true }
 const validationResult = ref(null)
-const engineInfo = computed(() => describeExecutionEngine(validationResult.value ? (validationResult.value.executionEngine || 'UNKNOWN') : null))
+const engineInfo = computed(() => describeExecutionEngine(
+  validationResult.value?.executionEngine || testResult.value?.executionEngine || null,
+  validationResult.value?.executionReason || testResult.value?.executionReason
+))
 const routeEdges = computed(() => routeConnections(definition))
 const history = createHistory(30)
 const canvasFullscreen = ref(false)
@@ -74,8 +77,6 @@ const consolePreviews = computed(() => mode.value === 'test' ? (testResult.value
 const selectedNode = computed(() => definition.nodes.find(n => n.id === selectedId.value) || null)
 const nodeNameMap = computed(() => Object.fromEntries(definition.nodes.map(n => [n.id, n.name])))
 const selectedComponent = computed(() => selectedNode.value ? byType.value.get(selectedNode.value.component) : null)
-const selectedNodeLogs = computed(() => consoleLogs.value.filter(l => l.nodeKey === selectedId.value))
-const selectedNodeState = computed(() => nodeStatesMap.value.get(selectedId.value) || null)
 const sourceFields = ref([]), targetFields = ref([]), tables = ref([]), tablesLoading = ref(false), tablesSourceId = ref(null)
 
 const vueNodes = computed(() => toVueNodes(definition, byType.value, { nodeStates: nodeStatesMap.value, selectedId: selectedId.value, issueIds: issueIds.value, running: readonly.value, canDelete: canEdit.value, onDeleteNode: removeNode }))
@@ -554,7 +555,7 @@ onBeforeUnmount(() => {
       </div>
       <aside v-if="selectedNode" class="inspector-panel">
         <OrchInspector :node="selectedNode" :component="selectedComponent" :sources="sources" :variables="definition.variables"
-                       :readonly="!canEdit" :node-logs="selectedNodeLogs" :node-state="selectedNodeState" :source-fields="sourceFields" :target-fields="targetFields" :tables="tables" :tables-loading="tablesLoading"
+                       :readonly="!canEdit" :source-fields="sourceFields" :target-fields="targetFields" :tables="tables" :tables-loading="tablesLoading"
                        @close="selectedId = null" @test-connection="testConnection" @new-datasource="ElMessage.info('请在数据资产模块新建数据源')" @load-tables="loadTables" @load-fields="loadFields" />
       </aside>
     </div>
@@ -620,7 +621,7 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="previewSelectedNode" class="version-inspector">
             <OrchInspector :node="previewSelectedNode" :component="previewSelectedComponent" :sources="sources"
-                           :variables="previewDef?.variables || []" :readonly="true" :node-logs="[]" :node-state="null"
+                           :variables="previewDef?.variables || []" :readonly="true"
                            :source-fields="[]" :target-fields="[]" :tables="[]" @close="previewSelectedId = null" />
           </div>
         </div>

@@ -12,6 +12,8 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import javax.sql.DataSource;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -459,12 +461,77 @@ class CamelRouteExecutorTest {
     }
 
     @Test
-    void sameDatasourceSourceAndTargetUseCompatibilityPath() throws Exception {
+    void sameDatasourceReadsAndWritesWithSeparateConnections() throws Exception {
+        var database = db();
+        exec(database, "CREATE TABLE src(id INT, name VARCHAR(30))");
+        exec(database, "INSERT INTO src VALUES (1,'a'),(2,'b'),(3,'c')");
+        exec(database, "CREATE TABLE dst(id INT, name VARCHAR(30))");
         String def = "{\"schemaVersion\":1,\"nodes\":[" +
-            "{\"id\":\"s\",\"component\":\"source.mysql\",\"config\":{\"sourceId\":1,\"readMode\":\"SQL\",\"sql\":\"SELECT id FROM src\"}}," +
+            "{\"id\":\"s\",\"component\":\"source.mysql\",\"config\":{\"sourceId\":1,\"readMode\":\"SQL\",\"sql\":\"SELECT id,name FROM src ORDER BY id\"}}," +
             "{\"id\":\"k\",\"component\":\"sink.mysql\",\"config\":{\"sourceId\":1,\"table\":\"dst\"}}]," +
             "\"edges\":[{\"id\":\"e\",\"from\":\"s\",\"to\":\"k\"}]}";
-        assertFalse(new CamelRouteExecutor(camelContext, id -> null).canExecute(OrchDefinition.parse(M.readTree(def))));
+        var executor = new CamelRouteExecutor(camelContext, id -> database);
+        var definition = OrchDefinition.parse(M.readTree(def));
+        var ctx = new ExecutionContext(1L, 1L, DATE, Map.of(), false, id -> database,
+            new RunCancelContext(), ExecutionSinks.NOOP, ExecutionContext.noopNodeSink(), 0, Integer.MAX_VALUE, null);
+
+        assertTrue(executor.canExecute(definition));
+        executor.execute(definition, ctx);
+
+        assertEquals(3, new JdbcTemplate(database).queryForObject("SELECT COUNT(*) FROM dst", Integer.class));
+    }
+
+    @Test
+    void emitsNodeStartAndCompletionLogs() throws Exception {
+        var source = db(); var target = db();
+        exec(source, "CREATE TABLE src(id INT, name VARCHAR(30))");
+        exec(source, "INSERT INTO src VALUES (1,'a'),(2,'b')");
+        exec(target, "CREATE TABLE dst(id INT, name VARCHAR(30))");
+        String def = "{\"schemaVersion\":1,\"nodes\":[" +
+            "{\"id\":\"s\",\"component\":\"source.mysql\",\"name\":\"源\",\"config\":{\"sourceId\":1,\"readMode\":\"SQL\",\"sql\":\"SELECT id,name FROM src ORDER BY id\"}}," +
+            "{\"id\":\"k\",\"component\":\"sink.mysql\",\"name\":\"写\",\"config\":{\"sourceId\":2,\"table\":\"dst\"}}]," +
+            "\"edges\":[{\"id\":\"e\",\"from\":\"s\",\"to\":\"k\"}]}";
+        List<String> logs = new ArrayList<>();
+        var sinks = new ExecutionSinks(
+            (level, message) -> logs.add("global:" + message),
+            json -> {},
+            nodeKey -> (level, message) -> logs.add(nodeKey + ":" + message));
+        var executor = new CamelRouteExecutor(camelContext, id -> id == 1 ? source : target);
+        var ctx = new ExecutionContext(1L, 1L, DATE, Map.of(), false, id -> id == 1 ? source : target,
+            new RunCancelContext(), sinks, ExecutionContext.noopNodeSink(), 0, Integer.MAX_VALUE, null);
+
+        executor.execute(OrchDefinition.parse(M.readTree(def)), ctx);
+
+        assertTrue(logs.contains("s:节点 s (源) 开始"));
+        assertTrue(logs.contains("k:节点 k (写) 开始"));
+        assertTrue(logs.contains("s:节点 s (源) 完成：入 2 出 2"));
+        assertTrue(logs.contains("k:节点 k (写) 完成：入 2 出 2"));
+    }
+
+    @Test
+    void attributesCamelFailureToTheFailingNode() throws Exception {
+        var source = db(); var target = db();
+        exec(source, "CREATE TABLE src(id INT)");
+        exec(source, "INSERT INTO src VALUES (1)");
+        exec(target, "CREATE TABLE dst(id INT)");
+        String def = "{\"schemaVersion\":1,\"nodes\":[" +
+            "{\"id\":\"s\",\"component\":\"source.mysql\",\"name\":\"源\",\"config\":{\"sourceId\":1,\"readMode\":\"SQL\",\"sql\":\"SELECT id FROM src\"}}," +
+            "{\"id\":\"c\",\"component\":\"transform.calc\",\"name\":\"计算\",\"config\":{\"field\":\"id\",\"expression\":\"1\"}}," +
+            "{\"id\":\"k\",\"component\":\"sink.mysql\",\"name\":\"写\",\"config\":{\"sourceId\":2,\"table\":\"dst\"}}]," +
+            "\"edges\":[{\"id\":\"e1\",\"from\":\"s\",\"to\":\"c\"},{\"id\":\"e2\",\"from\":\"c\",\"to\":\"k\"}]}";
+        List<String> logs = new ArrayList<>();
+        var sinks = new ExecutionSinks(
+            (level, message) -> logs.add("global:" + message),
+            json -> {},
+            nodeKey -> (level, message) -> logs.add(nodeKey + ":" + message));
+        var executor = new CamelRouteExecutor(camelContext, id -> id == 1 ? source : target);
+        var ctx = new ExecutionContext(1L, 1L, DATE, Map.of(), false, id -> id == 1 ? source : target,
+            new RunCancelContext(), sinks, ExecutionContext.noopNodeSink(), 0, Integer.MAX_VALUE, null);
+
+        assertThrows(Exception.class, () -> executor.execute(OrchDefinition.parse(M.readTree(def)), ctx));
+
+        assertTrue(logs.stream().anyMatch(line -> line.startsWith("global:执行失败（节点 c）")));
+        assertTrue(logs.stream().anyMatch(line -> line.startsWith("c:节点 c 失败: ")));
     }
 
     @Test

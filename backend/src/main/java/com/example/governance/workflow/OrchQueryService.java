@@ -68,7 +68,7 @@ public class OrchQueryService {
                     while (rows.next()) {
                         if (result.size() >= capped) { truncated = true; break; }
                         var row = new ArrayList<Object>();
-                        for (int i = 1; i <= columnCount; i++) row.add(OrchTaskExecutor.convert(rows.getObject(i)));
+                        for (int i = 1; i <= columnCount; i++) row.add(ValueConversion.convert(rows.getObject(i)));
                         result.add(row);
                     }
                     return new Result(columns, result, result.size(), truncated);

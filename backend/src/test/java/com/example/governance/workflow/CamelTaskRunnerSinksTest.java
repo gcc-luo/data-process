@@ -14,25 +14,6 @@ class CamelTaskRunnerSinksTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static DriverManagerDataSource db() { return new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", ""); }
 
-    @Test void sqlTaskLogsStartFinishAndPersistsStats() throws Exception {
-        var db = db();
-        try (var c = db.getConnection(); var s = c.createStatement()) { s.execute("CREATE TABLE report(business_day DATE)"); }
-        var logs = new ArrayList<String>();
-        var stats = new ArrayList<String>();
-        try (var runner = new CamelTaskRunner(id -> db)) {
-            runner.execute(new TaskVersionStore.Version(1, 1, "ORCH", OrchFixtures.dml(7, "INSERT INTO report(business_day) VALUES (:business_date)")),
-                    LocalDate.of(2026, 11, 16), new RunCancelContext(), new ExecutionSinks((l, m) -> logs.add(l + ":" + m), stats::add));
-        }
-        assertTrue(logs.stream().anyMatch(l -> l.startsWith("INFO:") && l.contains("节点 n_sql") && l.contains("开始")), String.join("\n", logs));
-        assertTrue(logs.stream().anyMatch(l -> l.startsWith("INFO:") && l.contains("节点 n_sql 完成: 入 0 出 1")), String.join("\n", logs));
-        assertEquals(1, stats.size());
-        var node = MAPPER.readTree(stats.get(0)).get(0);
-        assertEquals("n_sql", node.path("nodeKey").asText());
-        assertEquals(0, node.path("rowsIn").asLong());
-        assertEquals(1, node.path("rowsOut").asLong());
-        assertTrue(node.path("durationMs").isNumber());
-    }
-
     @Test void syncTaskLogsStartFinishAndPersistsStats() throws Exception {
         var source = db();
         var target = db();
@@ -46,7 +27,7 @@ class CamelTaskRunnerSinksTest {
                     LocalDate.of(2026, 11, 16), new RunCancelContext(), new ExecutionSinks((l, m) -> logs.add(l + ":" + m), stats::add));
         }
         assertTrue(logs.stream().anyMatch(l -> l.startsWith("INFO:") && l.contains("节点 n_src") && l.contains("开始")), String.join("\n", logs));
-        assertTrue(logs.stream().anyMatch(l -> l.startsWith("INFO:") && l.contains("节点 n_sink 完成: 入 2 出 2")), String.join("\n", logs));
+        assertTrue(logs.stream().anyMatch(l -> l.startsWith("INFO:") && l.contains("节点 n_sink") && l.contains("完成：入 2 出 2")), String.join("\n", logs));
         assertEquals(1, stats.size());
         var nodes = MAPPER.readTree(stats.get(0));
         assertEquals(2, nodes.size());

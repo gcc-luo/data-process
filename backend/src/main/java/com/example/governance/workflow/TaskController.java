@@ -3,6 +3,8 @@ package com.example.governance.workflow;
 import com.example.governance.assets.DataSourceStore;
 import com.example.governance.security.AuditLog;
 import com.example.governance.workflow.catalog.ComponentCatalog;
+import com.example.governance.workflow.engine.ExecutionContext;
+import com.example.governance.workflow.engine.ExecutionResult;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -135,8 +137,26 @@ public class TaskController {
         var errors = issues.stream().filter(i -> "ERROR".equals(i.severity())).toList();
         var warnings = issues.stream().filter(i -> "WARNING".equals(i.severity())).toList();
         if (!errors.isEmpty()) return Map.of("valid", false, "errors", errors, "warnings", warnings);
+        var selection = testRunner.executionSelection(parsed);
+        if (selection != null && !selection.explanation().supported()) {
+            var issue = Map.<String, Object>of(
+                    "code", "EXECUTION_ENGINE_UNSUPPORTED",
+                    "severity", "ERROR",
+                    "targetType", "workflow",
+                    "targetId", "",
+                    "field", "",
+                    "message", selection.explanation().reasonText());
+            return Map.of("valid", false,
+                    "errors", List.of(issue),
+                    "warnings", warnings,
+                    "executionEngine", "UNSUPPORTED",
+                    "executionReason", selection.explanation().reasonText(),
+                    "executionReasonCode", selection.explanation().reasonCode());
+        }
         return Map.of("valid", true, "errors", errors, "warnings", warnings,
-                "executionEngine", java.util.Objects.toString(testRunner.executionEngine(parsed), "UNKNOWN"));
+                "executionEngine", selection == null ? "UNKNOWN" : java.util.Objects.toString(selection.executor().engineId(), "UNKNOWN"),
+                "executionReason", selection == null ? "执行器未返回选择说明" : selection.explanation().reasonText(),
+                "executionReasonCode", selection == null ? "UNKNOWN" : selection.explanation().reasonCode());
     }
 
     record PublishRequest(long expectedRevision, String comment) {}
@@ -347,12 +367,12 @@ public class TaskController {
         var variables = request.variables() == null || request.variables().isNull() ? Map.<String, Object>of() : CamelTaskRunner.parseVariables(request.variables().toString());
         var cancel = new RunCancelContext();
         var logs = new java.util.concurrent.CopyOnWriteArrayList<Map<String, Object>>();
-        var nodeStates = new java.util.concurrent.CopyOnWriteArrayList<OrchTaskExecutor.NodeState>();
+        var nodeStates = new java.util.concurrent.CopyOnWriteArrayList<ExecutionResult.NodeState>();
         var lineNo = new java.util.concurrent.atomic.AtomicInteger();
         RunLogSink collect = (level, message) -> {
             synchronized (logs) { logs.add(Map.of("lineNo", lineNo.incrementAndGet(), "level", level, "message", message)); }
         };
-        var nodeSink = new OrchTaskExecutor.NodeSink() {
+        var nodeSink = new ExecutionContext.NodeStateSink() {
             @Override public void start(String nodeKey, int attempt) {}
             @Override public void success(String nodeKey, int attempt, long rowsIn, long rowsOut, long durationMs) {}
             @Override public void failure(String nodeKey, int attempt, String error, long durationMs) {}
@@ -363,7 +383,7 @@ public class TaskController {
             var future = executor.submit(() -> {
                 cancel.worker(Thread.currentThread());
                 if (cancel.isCancelled()) throw new InterruptedException("试运行已取消");
-                var ctx = new OrchTaskExecutor.Context(0, null, businessDate, variables, true);
+                var ctx = new CamelTaskRunner.RunRequest(0, null, businessDate, variables, true);
                 var sinks = new ExecutionSinks(collect, json -> {}, nodeKey -> (level, message) -> {
                     synchronized (logs) { logs.add(Map.of("lineNo", lineNo.incrementAndGet(), "nodeKey", nodeKey, "level", level, "message", message)); }
                 });
@@ -372,7 +392,13 @@ public class TaskController {
             try {
                 var outcome = future.get(30, java.util.concurrent.TimeUnit.SECONDS);
                 nodeStates.addAll(outcome.states());
-                return ResponseEntity.ok(Map.of("logs", logs, "nodeStates", nodeStates, "previews", outcome.previews()));
+                var selection = testRunner.executionSelection(definition);
+                return ResponseEntity.ok(Map.of(
+                        "logs", logs,
+                        "nodeStates", nodeStates,
+                        "previews", outcome.previews(),
+                        "executionEngine", selection == null ? "UNKNOWN" : selection.executor().engineId(),
+                        "executionReason", selection == null ? "执行器未返回选择说明" : selection.explanation().reasonText()));
             } catch (java.util.concurrent.TimeoutException | InterruptedException ex) {
                 cancel.cancel();
                 throw ex;

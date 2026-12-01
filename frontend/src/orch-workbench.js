@@ -1,7 +1,7 @@
 /** Human-readable engine names; only the server's validated choice is authoritative. */
-export function describeExecutionEngine(engine) {
-  if (engine === 'CAMEL_ROUTE') return { label: 'Apache Camel', detail: '当前配置可由 Camel 路由执行', kind: 'camel' }
-  if (engine === 'LIGHTWEIGHT') return { label: '兼容执行方式', detail: '当前配置暂由兼容执行器运行', kind: 'compatibility' }
+export function describeExecutionEngine(engine, reason) {
+  if (engine === 'CAMEL_ROUTE') return { label: 'Apache Camel', detail: reason || '当前配置可由 Camel 路由执行', kind: 'camel' }
+  if (engine === 'UNSUPPORTED' || engine === 'LIGHTWEIGHT') return { label: '暂不支持', detail: reason || '当前任务无法由 Camel 执行', kind: 'unknown' }
   if (engine) return { label: '执行方式待确认', detail: '无法确定当前配置的执行方式', kind: 'unknown' }
   return { label: '尚未校验', detail: '校验当前画布后查看执行方式', kind: 'unknown' }
 }

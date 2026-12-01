@@ -157,7 +157,7 @@ public final class OrchComponents {
                 "在所选数据库内执行 SELECT（产出数据）或 INSERT/UPDATE/DELETE（终止步骤）；参数使用命名绑定", true, null,
                 List.of(dep()), List.of(conditionalOut("sqlMode", "SELECT")), List.of(
                 f("sourceId", "数据源连接", "source", true, "basic"),
-                f("sqlMode", "执行方式", "select", true, "basic", "options", opts("SELECT", "查询（SELECT）", "DML", "更新（INSERT/UPDATE/DELETE）"), "default", "SELECT"),
+                f("sqlMode", "执行方式", "select", true, "basic", "options", opts("SELECT", "查询（SELECT）"), "default", "SELECT"),
                 f("sql", "SQL 编辑器", "sql", true, "basic", "placeholder", "SELECT id, order_no FROM t_order WHERE update_time >= :last_update_time"),
                 f("parameters", "参数绑定", "params", false, "basic")
         ), caps(true, true, true), ExecutionMode.BOTH));

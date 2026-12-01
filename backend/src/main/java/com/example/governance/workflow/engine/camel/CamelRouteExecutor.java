@@ -35,34 +35,48 @@ public final class CamelRouteExecutor implements TaskExecutor {
     
     @Override
     public boolean canExecute(OrchDefinition definition) {
+        return inspect(definition).supported();
+    }
+
+    @Override
+    public EngineSelection inspect(OrchDefinition definition) {
         // 未实现的配置必须走兼容路径，不能悄然忽略。
-        Set<Long> sourceIds = new HashSet<>();
-        Set<Long> sinkIds = new HashSet<>();
         int sqlNodes = 0;
         for (var node : definition.nodes) {
             // 流式读取中途失败的节点重试尚不能安全重放，继续使用兼容路径。
-            if (!node.enabled() || node.retry().enabled()) return false;
+            if (!node.enabled()) return reject("NODE_DISABLED", "节点「" + nodeLabel(node) + "」已禁用；Camel 路径暂不支持跳过节点");
+            if (node.retry().enabled()) return reject("NODE_RETRY", "节点「" + nodeLabel(node) + "」启用了重试；Camel 路径暂不支持节点级重试");
             var cfg = node.config();
             if ("transform.sql".equals(node.component())) {
                 sqlNodes++;
-                // DML 是终止步骤，等待终止型 DML 路由实现前继续走兼容执行器。
-                if (!"SELECT".equals(cfg.path("sqlMode").asText("SELECT"))) return false;
+                // DML 是终止步骤；在终止型 DML 路由实现前拒绝。
+                if (!"SELECT".equals(cfg.path("sqlMode").asText("SELECT")))
+                    return reject("SQL_DML", "节点「" + nodeLabel(node) + "」是 DML 模式；Camel 路径暂不支持写操作 SQL 脚本");
                 // SQL 脚本只能作为唯一的触发起点，不能接收任何上游边。
-                if (sqlNodes > 1 || definition.edges.stream().anyMatch(edge -> edge.to().equals(node.id()))) return false;
+                if (sqlNodes > 1) return reject("SQL_MULTIPLE", "任务包含多个 SQL 脚本节点；Camel 路径暂只支持一个 SELECT 起点");
+                if (definition.edges.stream().anyMatch(edge -> edge.to().equals(node.id())))
+                    return reject("SQL_UPSTREAM", "节点「" + nodeLabel(node) + "」的 SQL 脚本存在上游节点；Camel 路径暂只支持作为链路起点");
             }
-            long configuredId = cfg.path("sourceId").asLong();
-            if (configuredId > 0 && (node.component().startsWith("source.") || isSqlSelect(node))) sourceIds.add(configuredId);
-            if (configuredId > 0 && node.component().startsWith("sink.")) sinkIds.add(configuredId);
-            if (node.component().startsWith("sink.") && !Set.of("APPEND", "UPSERT").contains(cfg.path("writeMode").asText("APPEND"))) return false;
+            if (node.component().startsWith("sink.") && !Set.of("APPEND", "UPSERT").contains(cfg.path("writeMode").asText("APPEND")))
+                return reject("SINK_WRITE_MODE", "节点「" + nodeLabel(node) + "」的写入方式不被 Camel 路径支持");
             // 检查组件类型是否已实现。
             var component = OrchComponents.find(node.component());
             if (component.isEmpty() || !hasCamelImplementation(component.get())) {
-                return false;
+                return reject("COMPONENT_UNSUPPORTED", "组件「" + node.component() + "」尚未实现 Camel 路径");
             }
         }
-        // 同一连接流式读取期间写入的驱动行为尚未验证，暂走兼容路径。
-        if (!Collections.disjoint(sourceIds, sinkIds)) return false;
-        return new OrchRouteBuilder(definition, Map.of(), Map.of(), false, 0).supportsChain();
+        String graphReason = new OrchRouteBuilder(definition, Map.of(), Map.of(), false, 0).unsupportedGraphReason();
+        if (graphReason != null)
+            return reject("GRAPH_UNSUPPORTED", "当前图结构暂不能编译为 Camel 路由：" + graphReason);
+        return new EngineSelection(ENGINE_ID, true, "SUPPORTED", "当前配置可由 Camel 路由执行");
+    }
+
+    private static EngineSelection reject(String code, String text) {
+        return new EngineSelection(ENGINE_ID, false, code, text);
+    }
+
+    private static String nodeLabel(OrchDefinition.Node node) {
+        return node.name() == null || node.name().isBlank() ? node.id() : node.name();
     }
     
     @Override
@@ -138,6 +152,7 @@ public final class CamelRouteExecutor implements TaskExecutor {
         }
         values.put("last_tie_breaker", tie);
         OrchRouteBuilder routeBuilder = new OrchRouteBuilder(definition, dataSources, values, context.dryRun(), context.previewLimit(), context.cancel(), context.maxArtifactRows(), httpTargetGuard);
+        routeBuilder.setSinks(context.sinks());
         routeBuilder.setSourceRetry(sourceRetry);
         routeBuilder.setTaskIdentity(context.taskId(), executionToken);
         String routeId = routeBuilder.getRouteId();
@@ -197,9 +212,10 @@ public final class CamelRouteExecutor implements TaskExecutor {
             if (routeBuilder.failure() != null) throw routeBuilder.failure();
             for (var node : definition.nodes) {
                 long count = routeBuilder.rows(node.id());
+                long out = node.component().startsWith("sink.") ? (context.dryRun() ? 0 : count) : routeBuilder.outputRows(node.id());
                 String suffix = context.dryRun() && node.component().startsWith("sink.") ? "；试运行，跳过目标写入" : "";
                 if (context.sinks() != null) {
-                    context.sinks().logFor(node.id()).log("INFO", "节点 " + node.id() + " (" + node.name() + ") 处理 " + count + " 行" + suffix);
+                    context.sinks().logFor(node.id()).log("INFO", "节点 " + node.id() + " (" + node.name() + ") 完成：入 " + count + " 出 " + out + suffix);
                     long[] stats = routeBuilder.cleanStats(node.id());
                     if (stats != null) context.sinks().logFor(node.id()).log("INFO", "节点 " + node.id() + " 清洗统计: trim=" + stats[0] + " 去空行=" + stats[1] + " 去重=" + stats[2] + " 正则替换=" + stats[3]);
                 }
@@ -228,6 +244,13 @@ public final class CamelRouteExecutor implements TaskExecutor {
             }
 
         } catch (Exception e) {
+            String failedNode = routeBuilder.failureNode();
+            if (context.sinks() != null) {
+                context.sinks().log().log("ERROR", "执行失败" + (failedNode == null ? "" : "（节点 " + failedNode + "）") + "：" + e.getMessage());
+                if (failedNode != null) {
+                    context.sinks().logFor(failedNode).log("ERROR", "节点 " + failedNode + " 失败: " + e.getMessage());
+                }
+            }
             // 路由失败时，所有正在运行的节点不能保留 RUNNING。
             if (nodeStatesStarted && context.nodeSink() != null) {
                 for (var node : definition.nodes) {
