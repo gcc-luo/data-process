@@ -1,0 +1,45 @@
+﻿{
+  "claims": 82,
+  "issues": [
+    {
+      "claim": "camel-route",
+      "message": "证据文件不存在或不在项目中",
+      "path": "backend/src/main/java/com/example/governance/workflow/SqlTaskExecutor.java"
+    },
+    {
+      "claim": "orch-exec",
+      "message": "证据文件不存在或不在项目中",
+      "path": "backend/src/main/java/com/example/governance/workflow/OrchTaskExecutor.java"
+    },
+    {
+      "claim": "DG-TEST-RETRY",
+      "message": "证据文件不存在或不在项目中",
+      "path": "backend/src/test/java/com/example/governance/workflow/OrchTaskExecutorTest.java"
+    },
+    {
+      "claim": "DG-TEST-ORCH-EXECUTOR",
+      "message": "证据文件不存在或不在项目中",
+      "path": "backend/src/test/java/com/example/governance/workflow/OrchTaskExecutorTest.java"
+    },
+    {
+      "claim": "DG-SERVICE-CALL",
+      "message": "证据文件不存在或不在项目中",
+      "path": "backend/src/main/java/com/example/governance/serviceapi/ServiceCatalogStore.java"
+    },
+    {
+      "claim": "DG-TEST-ORCH-EXECUTION-COMPLETE",
+      "message": "证据文件不存在或不在项目中",
+      "path": "backend/src/test/java/com/example/governance/workflow/OrchTaskExecutorTest.java"
+    },
+    {
+      "claim": "DG-TEST-ANALYSIS-POLICY-SERVICE",
+      "message": "证据文件不存在或不在项目中",
+      "path": "backend/src/test/java/com/example/governance/serviceapi/ServiceCatalogStoreTest.java"
+    }
+  ],
+  "not_checked": [
+    "证据是否证明结论",
+    "符号是否仍存在",
+    "证据覆盖完整性"
+  ]
+}

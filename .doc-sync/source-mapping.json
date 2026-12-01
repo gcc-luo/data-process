@@ -12,7 +12,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -27,7 +27,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -42,7 +42,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -57,7 +57,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -72,7 +72,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -87,7 +87,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -102,7 +102,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -117,7 +117,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -132,7 +132,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -147,7 +147,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -162,7 +162,7 @@
           "kind": "迁移及本地只读数据库元数据",
           "method": "JDBC DatabaseMetaData 只读结构采集",
           "status": "已从数据库结构确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -177,7 +177,7 @@
           "kind": "源码",
           "method": "静态控制器和调用链分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -192,7 +192,7 @@
           "kind": "源码",
           "method": "静态控制器和调用链分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -207,7 +207,7 @@
           "kind": "源码",
           "method": "静态控制器和调用链分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -222,7 +222,7 @@
           "kind": "源码",
           "method": "静态控制器和调用链分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -237,7 +237,7 @@
           "kind": "源码",
           "method": "静态控制器和调用链分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -252,7 +252,7 @@
           "kind": "源码",
           "method": "静态控制器和调用链分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -267,7 +267,7 @@
           "kind": "源码或架构记录",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -282,7 +282,7 @@
           "kind": "源码或架构记录",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -297,7 +297,7 @@
           "kind": "源码或架构记录",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -312,7 +312,7 @@
           "kind": "源码或架构记录",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -327,7 +327,7 @@
           "kind": "源码",
           "method": "静态调用链分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -337,12 +337,12 @@
       "section": "3. 业务模块详细设计 / 任务执行与监控设计",
       "sources": [
         {
-          "path": "backend/src/main/java/com/example/governance/workflow/SqlTaskExecutor.java",
-          "symbol": "SqlTaskExecutor/execute",
+          "path": "backend/src/main/java/com/example/governance/workflow/engine/camel/CamelRouteExecutor.java",
+          "symbol": "execute/inspect",
           "kind": "源码",
-          "method": "静态调用链分析",
+          "method": "静态调用链",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -352,12 +352,12 @@
       "section": "3. 业务模块详细设计 / 任务执行与监控设计",
       "sources": [
         {
-          "path": "backend/src/main/java/com/example/governance/workflow/OrchTaskExecutor.java",
-          "symbol": "execute/executeNode",
+          "path": "backend/src/main/java/com/example/governance/workflow/engine/camel/OrchRouteBuilder.java",
+          "symbol": "build/analyze",
           "kind": "源码",
-          "method": "静态调用链分析",
+          "method": "静态调用链",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -372,7 +372,7 @@
           "kind": "源码",
           "method": "静态调用链分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -387,7 +387,7 @@
           "kind": "源码",
           "method": "静态调用链分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -402,7 +402,7 @@
           "kind": "源码",
           "method": "静态调用链分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -417,7 +417,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -432,7 +432,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -447,7 +447,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -462,7 +462,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -477,7 +477,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -492,7 +492,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -507,7 +507,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -522,7 +522,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -537,7 +537,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -552,7 +552,7 @@
           "kind": "只读元数据快照",
           "method": "JDBC 只读采集",
           "status": "已采集待复核",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -567,7 +567,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -582,7 +582,7 @@
           "kind": "源码",
           "method": "静态分析；测试结果以本轮执行报告为准",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -597,7 +597,7 @@
           "kind": "源码",
           "method": "静态分析；测试结果以本轮执行报告为准",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -612,7 +612,7 @@
           "kind": "源码",
           "method": "静态分析；测试结果以本轮执行报告为准",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -627,7 +627,7 @@
           "kind": "源码",
           "method": "静态分析；测试结果以本轮执行报告为准",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -637,12 +637,12 @@
       "section": "4.5 节点重试与 4.6 试运行",
       "sources": [
         {
-          "path": "backend/src/test/java/com/example/governance/workflow/OrchTaskExecutorTest.java",
-          "symbol": "nodeRetrySucceedsAfterTransientFailure、dryRunDoesNotWriteTarget",
-          "kind": "源码",
-          "method": "静态分析；测试结果以本轮执行报告为准",
-          "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "path": "backend/src/test/java/com/example/governance/workflow/engine/camel/CamelRouteExecutorTest.java",
+          "symbol": "retry/cancel",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -657,7 +657,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -672,7 +672,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -687,7 +687,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/dataobject/ObjectStore.java",
@@ -695,7 +695,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -710,7 +710,7 @@
           "kind": "比对报告",
           "method": "对照本地只读元数据与迁移 SQL 的列名、基础类型及可空性",
           "status": "局部已核对",
-          "baseline": "2026-11-26 本地数据库快照与当前工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -725,7 +725,7 @@
           "kind": "比对报告",
           "method": "对照本地只读元数据与迁移 SQL 的列名、基础类型及可空性",
           "status": "局部已核对",
-          "baseline": "2026-11-26 本地数据库快照与当前工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -740,7 +740,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/masterdata/MasterDataRecordService.java",
@@ -748,7 +748,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -763,7 +763,7 @@
           "kind": "比对报告",
           "method": "对照迁移中显式 CHAR/VARCHAR 长度和本地只读元数据",
           "status": "局部已核对",
-          "baseline": "2026-11-26 本地数据库快照与当前工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -778,7 +778,7 @@
           "kind": "比对报告",
           "method": "比较本地只读元数据与 V41 的索引列顺序和唯一性",
           "status": "局部已核对",
-          "baseline": "2026-11-26 本地数据库快照与当前工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -793,7 +793,7 @@
           "kind": "比对报告",
           "method": "静态筛选迁移建表并比较本地快照列名、基础类型和可空性",
           "status": "局部已核对",
-          "baseline": "2026-11-26 本地数据库快照与当前工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -808,7 +808,7 @@
           "kind": "比对报告",
           "method": "SQL 迁移文本静态重放与本地只读快照比较",
           "status": "局部已核对",
-          "baseline": "2026-11-26 本地数据库快照与当前工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/db/mysql/V3__security_version.java",
@@ -816,7 +816,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "已从源码确认",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -831,7 +831,7 @@
           "kind": "源码",
           "method": "静态分析；测试结果对照 Surefire XML",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -846,7 +846,7 @@
           "kind": "源码",
           "method": "静态分析；测试结果对照 Surefire XML",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -856,12 +856,12 @@
       "section": "4.9—4.10 执行器测试",
       "sources": [
         {
-          "path": "backend/src/test/java/com/example/governance/workflow/OrchTaskExecutorTest.java",
-          "symbol": "artifactCapFailsFastWithoutPartialWrite、realRunCapturesPreviewWhileWritingData",
-          "kind": "源码",
-          "method": "静态分析；测试结果对照 Surefire XML",
-          "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "path": "backend/src/test/java/com/example/governance/workflow/engine/camel/CamelRouteExecutorTest.java",
+          "symbol": "route execution",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -876,7 +876,7 @@
           "kind": "源码",
           "method": "对照控制器、异常处理和权限配置静态复核",
           "status": "局部已核对；未执行目标环境联调",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/dictionary/DictionaryStore.java",
@@ -884,7 +884,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部已核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -899,7 +899,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/masterdata/MasterDataRecordService.java",
@@ -907,7 +907,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -922,7 +922,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/dictionary/DictionaryStore.java",
@@ -930,7 +930,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -945,7 +945,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/assets/DataSourceStore.java",
@@ -953,7 +953,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "frontend/src/DataSources.vue",
@@ -961,7 +961,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -976,7 +976,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/query/DatasetQueryEngine.java",
@@ -984,7 +984,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -999,7 +999,7 @@
           "kind": "源码",
           "method": "静态核对请求、状态码与权限",
           "status": "局部核对；目标环境未联调",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/query/DatasetQueryEngine.java",
@@ -1007,7 +1007,7 @@
           "kind": "源码",
           "method": "静态核对字段授权和脱敏",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1022,7 +1022,7 @@
           "kind": "源码",
           "method": "静态核对事务、结果及权限",
           "status": "局部核对；目标环境未联调",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/assets/DataSourceStore.java",
@@ -1030,7 +1030,7 @@
           "kind": "源码",
           "method": "静态核对引用检查",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1045,7 +1045,7 @@
           "kind": "项目文档",
           "method": "对照默认配置项",
           "status": "静态核对；目标环境覆盖未验证",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/query/QueryConfiguration.java",
@@ -1053,7 +1053,7 @@
           "kind": "源码",
           "method": "静态检查配置名及默认值",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/workflow/WorkflowConfiguration.java",
@@ -1061,7 +1061,7 @@
           "kind": "源码",
           "method": "静态检查配置名及默认值",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/query/QueryLimits.java",
@@ -1069,7 +1069,7 @@
           "kind": "源码",
           "method": "检查有效范围及并发获取策略",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/workflow/TaskExecutionLimiter.java",
@@ -1077,7 +1077,7 @@
           "kind": "源码",
           "method": "检查有效范围及并发获取策略",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1088,19 +1088,19 @@
       "sources": [
         {
           "path": "backend/src/main/java/com/example/governance/serviceapi/ExternalServiceController.java",
-          "symbol": "call",
+          "symbol": "invoke",
           "kind": "源码",
-          "method": "静态分析",
-          "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
-          "path": "backend/src/main/java/com/example/governance/serviceapi/ServiceCatalogStore.java",
-          "symbol": "begin、complete",
+          "path": "backend/src/main/java/com/example/governance/serviceapi/ServiceDefinitionStore.java",
+          "symbol": "version",
           "kind": "源码",
-          "method": "静态分析",
-          "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1115,7 +1115,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/report/ReportStore.java",
@@ -1123,7 +1123,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/query/DatasetPolicyStore.java",
@@ -1131,7 +1131,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1146,7 +1146,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "发现兼容性风险，尚未端到端复现",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/workflow/TaskDefinitionValidator.java",
@@ -1154,7 +1154,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "frontend/src/OrchestratorEditor.vue",
@@ -1162,7 +1162,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1177,7 +1177,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/realtime/RealtimeJobStore.java",
@@ -1185,7 +1185,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/realtime/IncrementalSyncExecutor.java",
@@ -1193,7 +1193,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1208,7 +1208,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/security/LoginGuardFilter.java",
@@ -1216,7 +1216,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/security/ActiveUserFilter.java",
@@ -1224,7 +1224,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1239,7 +1239,7 @@
           "kind": "源码",
           "method": "逐方法读取测试输入及断言；对照 Surefire XML 的执行结果",
           "status": "本地测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": ".doc-sync/reports/backend-surefire-summary.tsv",
@@ -1247,7 +1247,7 @@
           "kind": "测试报告",
           "method": "核对本地测试类执行统计",
           "status": "本地执行记录",
-          "baseline": "2026-11-27 本地测试"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1257,20 +1257,12 @@
       "section": "4.30—4.36 编排 API 和执行器测试",
       "sources": [
         {
-          "path": "backend/src/test/java/com/example/governance/workflow/OrchDraftApiTest.java",
-          "symbol": "componentsRegistryMarksUnsupportedDisabled",
-          "kind": "源码",
-          "method": "对照测试输入和断言及 Surefire 结果",
-          "status": "本地测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
-        },
-        {
-          "path": "backend/src/test/java/com/example/governance/workflow/OrchTaskExecutorTest.java",
-          "symbol": "mergeUnionCombinesBranches、branchRoutesRowsAndDefaultCatchesRest、watermarkAdvancesOnlyOnSuccessAndReadsIncrementally、sourceMapSinkUpsertIsIdempotentOnRerun、sqlInjectionViaNamedParameterCannotChangeStructure、cleanTrimsDedupsAndDropsNulls",
-          "kind": "源码",
-          "method": "对照测试输入和断言及 Surefire 结果",
-          "status": "本地测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "path": "backend/src/test/java/com/example/governance/workflow/CamelTaskRunnerTest.java",
+          "symbol": "task execution",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1285,7 +1277,7 @@
           "kind": "源码",
           "method": "对照测试输入和断言及 Surefire 结果",
           "status": "本地测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/test/java/com/example/governance/dictionary/DictionaryApiTest.java",
@@ -1293,7 +1285,7 @@
           "kind": "源码",
           "method": "对照测试输入和断言及 Surefire 结果",
           "status": "本地测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1308,7 +1300,7 @@
           "kind": "源码",
           "method": "对照测试输入、断言及 Surefire 结果",
           "status": "本地 H2 测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/test/java/com/example/governance/dataobject/ObjectExecutionServiceTest.java",
@@ -1316,7 +1308,7 @@
           "kind": "源码",
           "method": "对照测试输入、断言及 Surefire 结果",
           "status": "本地 H2 / 模拟测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/test/java/com/example/governance/dataobject/ObjectSchemaServiceTest.java",
@@ -1324,7 +1316,7 @@
           "kind": "源码",
           "method": "对照测试输入、断言及 Surefire 结果",
           "status": "本地 H2 / 模拟测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1339,7 +1331,7 @@
           "kind": "源码",
           "method": "对照测试输入、断言及 Surefire 结果",
           "status": "本地方言单元测试通过；非真实目标库验证",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/test/java/com/example/governance/dataobject/ObjectMetadataTest.java",
@@ -1347,7 +1339,7 @@
           "kind": "源码",
           "method": "对照测试输入、断言及 Surefire 结果",
           "status": "本地 H2 测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1362,7 +1354,7 @@
           "kind": "源码",
           "method": "对照测试输入、断言及 Surefire 结果",
           "status": "本地 H2 测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/test/java/com/example/governance/query/QueryLimitsTest.java",
@@ -1370,7 +1362,7 @@
           "kind": "源码",
           "method": "对照测试输入、断言及 Surefire 结果",
           "status": "本地测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1385,7 +1377,7 @@
           "kind": "源码",
           "method": "对照测试输入、断言及 Surefire 结果",
           "status": "本地 H2 / MockMvc 测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/test/java/com/example/governance/security/DatabaseLoginTest.java",
@@ -1393,7 +1385,7 @@
           "kind": "源码",
           "method": "对照测试输入、断言及 Surefire 结果",
           "status": "本地 H2 / MockMvc 测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/test/java/com/example/governance/security/SelfPasswordTest.java",
@@ -1401,7 +1393,7 @@
           "kind": "源码",
           "method": "对照测试输入、断言及 Surefire 结果",
           "status": "本地 H2 / MockMvc 测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1412,27 +1404,27 @@
       "sources": [
         {
           "path": "backend/src/test/java/com/example/governance/query/AnalysisQueryEngineTest.java",
-          "symbol": "4 个 @Test 方法",
-          "kind": "源码",
-          "method": "对照测试输入、断言及 Surefire 结果",
-          "status": "本地 H2 测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "symbol": "analysis",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/test/java/com/example/governance/query/DatasetPolicyStoreTest.java",
-          "symbol": "3 个 @Test 方法",
-          "kind": "源码",
-          "method": "对照测试输入、断言及 Surefire 结果",
-          "status": "本地 H2 测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "symbol": "policy",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
-          "path": "backend/src/test/java/com/example/governance/serviceapi/ServiceCatalogStoreTest.java",
-          "symbol": "2 个 @Test 方法",
-          "kind": "源码",
-          "method": "对照测试输入、断言及 Surefire 结果",
-          "status": "本地 H2 测试通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "path": "backend/src/test/java/com/example/governance/serviceapi/ExternalObjectServiceApiTest.java",
+          "symbol": "gateway",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1447,7 +1439,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/query/DatasetQueryController.java",
@@ -1455,7 +1447,7 @@
           "kind": "源码",
           "method": "静态分析",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1470,7 +1462,7 @@
           "kind": "源码",
           "method": "静态核对参数、字段权限与结果",
           "status": "局部核对；目标环境未联调",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/query/DatasetQueryController.java",
@@ -1478,7 +1470,7 @@
           "kind": "源码",
           "method": "静态核对状态码",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1493,7 +1485,7 @@
           "kind": "源码",
           "method": "逐项对照测试输入、断言及 Surefire 结果",
           "status": "本地 H2 / 测试替身通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/test/java/com/example/governance/realtime/RealtimeJobStoreTest.java",
@@ -1501,7 +1493,7 @@
           "kind": "源码",
           "method": "逐项对照测试输入、断言及 Surefire 结果",
           "status": "本地 H2 / 测试替身通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/test/java/com/example/governance/realtime/RealtimeJobSettingsTest.java",
@@ -1509,7 +1501,7 @@
           "kind": "源码",
           "method": "逐项对照测试输入、断言及 Surefire 结果",
           "status": "本地 H2 / 测试替身通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/test/java/com/example/governance/realtime/RealtimeSettingsApiTest.java",
@@ -1517,7 +1509,7 @@
           "kind": "源码",
           "method": "逐项对照测试输入、断言及 Surefire 结果",
           "status": "本地 H2 / 测试替身通过；目标环境未验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1532,7 +1524,7 @@
           "kind": "测试报告",
           "method": "读取本次 Surefire XML 的 skipped 节点",
           "status": "未执行",
-          "baseline": "2026-11-27 本地测试"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     },
@@ -1547,7 +1539,7 @@
           "kind": "源码",
           "method": "静态分析状态及跨库事务",
           "status": "局部核对；真实数据库 DDL 待验",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         },
         {
           "path": "backend/src/main/java/com/example/governance/dataobject/ObjectController.java",
@@ -1555,7 +1547,515 @@
           "kind": "源码",
           "method": "静态分析权限和控制器调用",
           "status": "局部核对",
-          "baseline": "fb41721778aa17cb7c9b949f9cb3787c9902312d + 工作区"
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        }
+      ]
+    },
+    {
+      "id": "DG-SERVICE-NEW",
+      "document": "docs/delivery/03-详细设计说明书.md",
+      "section": "6.7 对象数据服务、企业服务空间与网关",
+      "sources": [
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/ServiceManagementController.java",
+          "symbol": "services",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/ServiceDefinitionValidator.java",
+          "symbol": "buildDefinition/validatePublish",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/SqlReadOnlyValidator.java",
+          "symbol": "validate",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/ServiceDefinitionStore.java",
+          "symbol": "create/save/publish/offline/delete",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/ServiceQueryExecutor.java",
+          "symbol": "execute",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/SpaceManagementController.java",
+          "symbol": "spaces/keys/grants/usage",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/SpaceAccess.java",
+          "symbol": "begin",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/SpaceStore.java",
+          "symbol": "space/key/grant/usage",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/ServiceDocumentation.java",
+          "symbol": "service/space documentation",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        }
+      ]
+    },
+    {
+      "id": "DG-DB-SERVICE-V43",
+      "document": "docs/delivery/04-数据库设计说明书.md",
+      "section": "5.53–5.62 对象服务与空间表",
+      "sources": [
+        {
+          "path": "backend/src/main/resources/db/mysql/V43__object_data_services.sql",
+          "symbol": "CREATE/DROP/PERMISSIONS",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/resources/db/mysql/V44__remove_service_credentials.sql",
+          "symbol": "DROP service_source_credentials",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/resources/db/mysql/V45__service_delete.sql",
+          "symbol": "deleted + permission",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/resources/db/mysql/V46__space_delete.sql",
+          "symbol": "service_spaces.deleted + service.space.delete",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        }
+      ]
+    },
+    {
+      "id": "DG-API-SERVICE-NEW",
+      "document": "docs/delivery/05-接口设计说明书.md",
+      "section": "4.117 对象数据服务与服务空间接口",
+      "sources": [
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/ServiceManagementController.java",
+          "symbol": "admin services",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/SpaceManagementController.java",
+          "symbol": "admin spaces",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/ExternalServiceController.java",
+          "symbol": "gateway",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/security/PermissionCatalog.java",
+          "symbol": "service routes",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        }
+      ]
+    },
+    {
+      "id": "DG-UI-SERVICE-NEW",
+      "document": "docs/delivery/06-前端界面设计说明书.md",
+      "section": "3.8 数据服务",
+      "sources": [
+        {
+          "path": "frontend/src/Services.vue",
+          "symbol": "service list/wizard/verify",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "frontend/src/components/service/ServiceWizard.vue",
+          "symbol": "four-step wizard",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "frontend/src/components/service/SpaceManagement.vue",
+          "symbol": "space/key/grant/usage",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "frontend/src/service-api.js",
+          "symbol": "admin API helper",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "frontend/src/service-documentation.js",
+          "symbol": "markdown/docx export",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        }
+      ]
+    },
+    {
+      "id": "DG-SEC-SERVICE",
+      "document": "docs/delivery/07-安全设计说明书.md",
+      "section": "2/3/4/5 数据服务安全",
+      "sources": [
+        {
+          "path": "backend/src/main/java/com/example/governance/security/SecurityConfiguration.java",
+          "symbol": "session/gateway chains",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/SpaceAccess.java",
+          "symbol": "admission/rate limit",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/SqlReadOnlyValidator.java",
+          "symbol": "SQL whitelist",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/SpaceStore.java",
+          "symbol": "key hash/space state",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        }
+      ]
+    },
+    {
+      "id": "DG-OPS-SERVICE",
+      "document": "docs/delivery/08-部署运维说明书.md",
+      "section": "5 配置项 / 6 部署步骤",
+      "sources": [
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/ServiceConfiguration.java",
+          "symbol": "verified dialects",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/pom.xml",
+          "symbol": "jsqlparser/sqlserver driver",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/assets/driver/SqlServerProfile.java",
+          "symbol": "SQL Server driver",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        }
+      ]
+    },
+    {
+      "id": "DG-TEST-SERVICE",
+      "document": "docs/delivery/09-测试与验收说明书.md",
+      "section": "4.94 新增能力自动化覆盖",
+      "sources": [
+        {
+          "path": "backend/src/test/java/com/example/governance/serviceapi/ServiceDefinitionStoreTest.java",
+          "symbol": "draft/publish",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/test/java/com/example/governance/serviceapi/SqlReadOnlyValidatorTest.java",
+          "symbol": "SQL whitelist",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/test/java/com/example/governance/serviceapi/SpaceAccessTest.java",
+          "symbol": "admission",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/test/java/com/example/governance/serviceapi/ExternalObjectServiceApiTest.java",
+          "symbol": "gateway",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/test/java/com/example/governance/security/ConcurrentSessionApiTest.java",
+          "symbol": "superseded",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/test/java/com/example/governance/workflow/engine/camel/CamelSqlTransformTest.java",
+          "symbol": "camel sql transform",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "存在冲突",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/test/java/com/example/governance/serviceapi/ServiceDocumentationTest.java",
+          "symbol": "documentation test",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        }
+      ]
+    },
+    {
+      "id": "DG-SQLSERVER",
+      "document": "docs/delivery/03-详细设计说明书.md",
+      "section": "SQL Server 数据源",
+      "sources": [
+        {
+          "path": "backend/src/main/java/com/example/governance/assets/driver/SqlServerProfile.java",
+          "symbol": "driver/url",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/dataobject/RelationalObjectDialect.java",
+          "symbol": "types/DDL",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/dataobject/SqlServerColumnComments.java",
+          "symbol": "MS_Description",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        }
+      ]
+    },
+    {
+      "id": "DG-CAMEL-ONLY",
+      "document": "docs/delivery/02-总体设计说明书.md",
+      "section": "Camel 单引擎",
+      "sources": [
+        {
+          "path": "backend/src/main/java/com/example/governance/workflow/engine/EngineSelector.java",
+          "symbol": "selectDetailed",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/workflow/engine/EngineSelection.java",
+          "symbol": "engine selection",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/workflow/engine/camel/CamelRouteExecutor.java",
+          "symbol": "execute",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        }
+      ]
+    },
+    {
+      "id": "DG-SCHEDULE-UI",
+      "document": "docs/delivery/06-前端界面设计说明书.md",
+      "section": "3.3 定时计划",
+      "sources": [
+        {
+          "path": "frontend/src/OrchScheduleDialog.vue",
+          "symbol": "schedule dialog",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "frontend/src/schedule-cron.js",
+          "symbol": "presets/parse/next runs",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/workflow/TaskController.java",
+          "symbol": "schedule endpoint",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        }
+      ]
+    },
+    {
+      "id": "DG-SESSION-SUPERSEDED",
+      "document": "docs/delivery/07-安全设计说明书.md",
+      "section": "2 认证与会话管理",
+      "sources": [
+        {
+          "path": "backend/src/main/java/com/example/governance/security/SecurityConfiguration.java",
+          "symbol": "maximumSessions/expiredSessionStrategy",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "frontend/src/auth.js",
+          "symbol": "notifySessionExpired",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "frontend/src/App.vue",
+          "symbol": "superseded message",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/test/java/com/example/governance/security/ConcurrentSessionApiTest.java",
+          "symbol": "superseded test",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        }
+      ]
+    },
+    {
+      "id": "DG-SPACE-DELETE",
+      "document": "docs/delivery/03-详细设计说明书.md",
+      "section": "6.7 企业服务空间",
+      "sources": [
+        {
+          "path": "backend/src/main/resources/db/mysql/V46__space_delete.sql",
+          "symbol": "deleted/permission",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/SpaceStore.java",
+          "symbol": "delete",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/serviceapi/SpaceManagementController.java",
+          "symbol": "DELETE /spaces/{id}",
+          "kind": "源码",
+          "method": "静态调用链",
+          "status": "已从源码确认",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
+        },
+        {
+          "path": "backend/src/test/java/com/example/governance/serviceapi/SpaceStoreTest.java",
+          "symbol": "delete test",
+          "kind": "测试",
+          "method": "自动测试",
+          "status": "已通过测试验证",
+          "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
     }
