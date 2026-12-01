@@ -1,8 +1,9 @@
 <script setup>
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import RefreshIcon from '../../RefreshIcon.vue'
 import { serviceRequest, serviceWrite } from '../../service-api.js'
+import { buildServiceMarkdown, downloadServiceDocument } from '../../service-documentation.js'
 
 const can = inject('canPermission', () => false)
 
@@ -10,6 +11,7 @@ const canRead = computed(() => can('service.space.read'))
 const canCreate = computed(() => can('service.space.create'))
 const canUpdate = computed(() => can('service.space.update'))
 const canDisable = computed(() => can('service.space.disable'))
+const canDelete = computed(() => can('service.space.delete'))
 const canManageKey = computed(() => can('service.space.manage_key'))
 const canManageGrant = computed(() => can('service.space.manage_grant'))
 const canReadUsage = computed(() => can('service.space.read_usage'))
@@ -89,6 +91,16 @@ function applyQuery() {
   void loadSpaces()
 }
 
+async function exportDocumentation(row, format) {
+  error.value = ''
+  try {
+    const doc = await serviceRequest(`/api/data-service-admin/spaces/${row.id}/documentation`)
+    await downloadServiceDocument(doc.name, buildServiceMarkdown(doc.name, doc.services, doc.enabled), format)
+  } catch (e) {
+    error.value = e.message || '导出接口文档失败'
+  }
+}
+
 function openCreate() {
   dialogError.value = ''
   editingId.value = null
@@ -138,6 +150,7 @@ async function saveSpace() {
 
 async function disableSpace(row) {
   error.value = ''
+  try { await ElMessageBox.confirm(`确定停用服务空间「${row.name}」？停用后该空间的密钥和已授权调用将立即失效。`, '停用服务空间', { type: 'warning' }) } catch { return }
   try {
     await serviceWrite(`/api/data-service-admin/spaces/${row.id}/disable`, 'POST', {})
     ElMessage.success(`服务空间「${row.name}」已停用`)
@@ -145,6 +158,16 @@ async function disableSpace(row) {
   } catch (e) {
     error.value = e.message || '停用服务空间失败'
   }
+}
+
+async function deleteSpace(row) {
+  error.value = ''
+  try { await ElMessageBox.confirm(`确定删除服务空间「${row.name}」？删除后将移除授权并停用密钥，历史调用记录将保留。`, '删除服务空间', { type: 'warning' }) } catch { return }
+  try {
+    await serviceWrite(`/api/data-service-admin/spaces/${row.id}`, 'DELETE')
+    ElMessage.success(`服务空间「${row.name}」已删除`)
+    await loadSpaces()
+  } catch (e) { error.value = e.message || '删除服务空间失败' }
 }
 
 async function loadKeys(spaceId) {
@@ -207,6 +230,7 @@ async function copyToken() {
 async function disableKey(keyRow) {
   dialogError.value = ''
   if (!activeSpace.value) return
+  try { await ElMessageBox.confirm(`确定停用密钥「${keyRow.name}」？停用后使用该密钥的外部调用将立即返回 401。`, '停用密钥', { type: 'warning' }) } catch { return }
   try {
     await serviceWrite(`/api/data-service-admin/spaces/${activeSpace.value.id}/keys/${keyRow.id}/disable`, 'POST', {})
     ElMessage.success(`密钥「${keyRow.name}」已停用`)
@@ -278,6 +302,7 @@ async function saveGrant() {
 async function revokeGrant(row) {
   dialogError.value = ''
   if (!activeSpace.value) return
+  try { await ElMessageBox.confirm(`确定撤销服务「${row.serviceName}」的授权？撤销后该空间将无法访问此服务。`, '撤销服务授权', { type: 'warning' }) } catch { return }
   try {
     await serviceRequest(
       `/api/data-service-admin/spaces/${activeSpace.value.id}/services/${row.serviceId}`,
@@ -357,21 +382,20 @@ onBeforeUnmount(() => {
           <el-table-column label="更新时间" min-width="160">
             <template #default="s">{{ formatTime(s.row.updatedAt) }}</template>
           </el-table-column>
-          <el-table-column label="操作" fixed="right" min-width="260">
+          <el-table-column label="操作" fixed="right" min-width="360">
             <template #default="s">
+              <div class="row-actions">
               <el-button v-if="canUpdate" link type="primary" @click="openEdit(s.row)">编辑</el-button>
               <el-button link type="primary" @click="openKeys(s.row)">密钥管理</el-button>
               <el-button link type="primary" @click="openGrants(s.row)">服务授权</el-button>
+              <el-dropdown trigger="click" @command="format => exportDocumentation(s.row, format)">
+                <el-button link type="primary">导出文档</el-button>
+                <template #dropdown><el-dropdown-menu><el-dropdown-item command="md">Markdown</el-dropdown-item><el-dropdown-item command="html">HTML</el-dropdown-item><el-dropdown-item command="docx">Word（DOCX）</el-dropdown-item></el-dropdown-menu></template>
+              </el-dropdown>
               <el-button v-if="canReadUsage" link type="primary" @click="openUsage(s.row)">调用统计</el-button>
-              <el-popconfirm
-                v-if="s.row.enabled && canDisable"
-                title="停用后该空间所有密钥及已授权调用将立即失效，确定停用？"
-                @confirm="disableSpace(s.row)"
-              >
-                <template #reference>
-                  <el-button link type="danger">停用</el-button>
-                </template>
-              </el-popconfirm>
+              <el-button v-if="s.row.enabled && canDisable" link type="danger" @click="disableSpace(s.row)">停用</el-button>
+              <el-button v-if="!s.row.enabled && canDelete" link type="danger" @click="deleteSpace(s.row)">删除</el-button>
+              </div>
             </template>
           </el-table-column>
         </el-table>
@@ -459,15 +483,7 @@ onBeforeUnmount(() => {
         </el-table-column>
         <el-table-column label="操作" width="90">
           <template #default="s">
-            <el-popconfirm
-              v-if="s.row.enabled && canManageKey"
-              title="停用后使用该密钥的外部调用将立即返回 401，确定停用？"
-              @confirm="disableKey(s.row)"
-            >
-              <template #reference>
-                <el-button link type="danger">停用</el-button>
-              </template>
-            </el-popconfirm>
+            <el-button v-if="s.row.enabled && canManageKey" link type="danger" @click="disableKey(s.row)">停用</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -510,11 +526,7 @@ onBeforeUnmount(() => {
         <el-table-column v-if="canManageGrant" label="操作" width="130">
           <template #default="s">
             <el-button link type="primary" @click="editGrant(s.row)">调整</el-button>
-            <el-popconfirm title="撤销后该服务空间将立即失去此服务访问权，确定撤销？" @confirm="revokeGrant(s.row)">
-              <template #reference>
-                <el-button link type="danger">撤销</el-button>
-              </template>
-            </el-popconfirm>
+            <el-button link type="danger" @click="revokeGrant(s.row)">撤销</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -541,6 +553,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .spaces-page { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; }
+.row-actions :deep(.el-button + .el-button) { margin-left: 0; }
 .list { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 14px; background: #fff; border: 1px solid var(--el-border-color-lighter); border-radius: 4px; box-shadow: var(--el-box-shadow-lighter); }
 .list .el-pagination { flex: none; padding: 12px 0 0; justify-content: flex-end; }
 .dialog-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }

@@ -34,6 +34,7 @@ class SpaceStoreTest {
 
         store.putGrant(spaceA, 1L, 10);
         assertEquals(1, store.listGrantsForService(1L).size());
+        assertThrows(IllegalStateException.class, () -> store.delete(spaceA));
 
         // Space A authorized; Space B denied
         var adm1 = access.begin(keyA1.token(), "GET", "customer", "req-1", now);
@@ -66,5 +67,11 @@ class SpaceStoreTest {
         store.putGrant(spaceA, 1L, 10);
         store.disable(spaceA);
         assertThrows(SpaceAccess.Unauthenticated.class, () -> access.begin(keyA2.token(), "GET", "customer", "req-5", now));
+        store.delete(spaceA);
+        assertThrows(IllegalArgumentException.class, () -> store.find(spaceA));
+        assertThrows(IllegalArgumentException.class, () -> store.createKey(spaceA, "new"));
+        assertEquals(0, store.listGrantsForService(1L).size());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM object_service_invocations WHERE space_id=?", Integer.class, spaceA));
+        assertThrows(SpaceAccess.Unauthenticated.class, () -> access.begin(keyA2.token(), "GET", "customer", "req-6", now));
     }
 }

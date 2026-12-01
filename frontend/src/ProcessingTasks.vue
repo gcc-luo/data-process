@@ -166,6 +166,7 @@ async function confirmStart() {
   await loadAll(); applyBatchParts(results)
 }
 async function stopOne(row) {
+  try { await ElMessageBox.confirm(`确定停止任务「${row.name}」？停止会中断运行，可能已写入部分数据。`, '停止任务', { type: 'warning' }) } catch { return }
   error.value = ''
   try { await api.stopTask(row.id); ElMessage.success(`已停止 ${row.name}`); await loadAll() } catch (e) { error.value = e.message }
 }
@@ -252,7 +253,7 @@ onBeforeUnmount(() => {
             <el-table-column label="最近运行" min-width="200" class-name="last-run-column"><template #default="scope"><span v-if="scope.row.lastRun">{{ runStateText(scope.row.lastRun.state) }} · {{ fmtRunTime(scope.row.lastRun.finishedAt || scope.row.lastRun.startedAt) }}</span><span v-else class="status-text">未运行</span></template></el-table-column>
             <el-table-column label="操作" min-width="300" fixed="right" class-name="op-column"><template #default="scope">
               <el-button v-if="can('workflow.task.execute') && scope.row.runState !== 'RUNNING'" text type="primary" @click="openStart([scope.row])">启动</el-button>
-              <el-popconfirm v-if="can('workflow.task.execute') && scope.row.runState === 'RUNNING'" title="停止会中断运行，可能已写入部分数据，确定停止？" @confirm="stopOne(scope.row)"><template #reference><el-button text type="warning">停止</el-button></template></el-popconfirm>
+              <el-button v-if="can('workflow.task.execute') && scope.row.runState === 'RUNNING'" text type="warning" @click="stopOne(scope.row)">停止</el-button>
               <el-button v-if="can('workflow.task.update') || scope.row.runState === 'RUNNING'" text type="primary" @click="openEdit(scope.row)">{{ scope.row.runState === 'RUNNING' ? '查看' : '编辑' }}</el-button>
               <el-button v-if="can('workflow.task.create')" text type="primary" @click="openCopy(scope.row)">复制</el-button>
               <el-button v-if="can('workflow.task.delete')" text type="danger" :disabled="scope.row.runState === 'RUNNING'" @click="removeTask(scope.row)">删除</el-button>

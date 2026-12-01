@@ -71,6 +71,7 @@ class SpaceManagementApiTest {
                 .contentType("application/json").content("{\"name\":\"华东合作方\",\"contactName\":\"王五\",\"contactInfo\":\"w@test\"}"))
                 .andExpect(status().isCreated()).andReturn();
         long spaceId = mapper.readTree(spaceRes.getResponse().getContentAsString()).get("id").asLong();
+        mvc.perform(delete("/api/data-service-admin/spaces/" + spaceId).session(session).with(csrf())).andExpect(status().isForbidden());
 
         var keyRes = mvc.perform(post("/api/data-service-admin/spaces/" + spaceId + "/keys").session(session).with(csrf())
                 .contentType("application/json").content("{\"name\":\"生产密钥\"}"))
@@ -92,5 +93,10 @@ class SpaceManagementApiTest {
 
         String auditMessages = String.join("|", jdbc.queryForList("SELECT message FROM audit_events", String.class));
         assertFalse(auditMessages.contains(token));
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'service.space.delete')");
+        mvc.perform(delete("/api/data-service-admin/spaces/" + spaceId).session(session).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(post("/api/data-service-admin/spaces/" + spaceId + "/disable").session(session).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/data-service-admin/spaces/" + spaceId).session(session).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get("/api/data-service-admin/spaces/" + spaceId).session(session)).andExpect(status().isBadRequest());
     }
 }

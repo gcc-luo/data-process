@@ -164,6 +164,7 @@ public final class PermissionCatalog {
         add(values, "service.space", "服务空间", "新增", "创建企业服务空间");
         add(values, "service.space", "服务空间", "修改", "修改服务空间联系信息");
         add(values, "service.space", "服务空间", "停用", "停用服务空间");
+        add(values, "service.space", "服务空间", "删除", "删除已停用的服务空间");
         add(values, "service.space", "服务空间", "密钥管理", "创建与停用空间访问密钥");
         add(values, "service.space", "服务空间", "服务授权", "授权或撤销空间对服务的访问与限流");
         add(values, "service.space", "服务空间", "调用统计", "查看空间调用统计");
@@ -345,6 +346,7 @@ public final class PermissionCatalog {
         route(routes, "GET", "/api/data-service-admin/services", "service.definition.read");
         route(routes, "POST", "/api/data-service-admin/services", "service.definition.create");
         route(routes, "GET", "/api/data-service-admin/services/*/grants", "service.definition.read");
+        route(routes, "GET", "/api/data-service-admin/services/*/documentation", "service.definition.read");
         route(routes, "GET", "/api/data-service-admin/services/*", "service.definition.read");
         route(routes, "PUT", "/api/data-service-admin/services/*/draft", "service.definition.update");
         route(routes, "POST", "/api/data-service-admin/services/*/debug", "service.definition.debug");
@@ -355,9 +357,11 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/data-service-admin/spaces", "service.space.create");
         route(routes, "GET", "/api/data-service-admin/spaces/*/keys", "service.space.read");
         route(routes, "GET", "/api/data-service-admin/spaces/*/services", "service.space.read");
+        route(routes, "GET", "/api/data-service-admin/spaces/*/documentation", "service.space.read");
         route(routes, "GET", "/api/data-service-admin/spaces/*/usage", "service.space.read_usage");
         route(routes, "GET", "/api/data-service-admin/spaces/*", "service.space.read");
         route(routes, "PUT", "/api/data-service-admin/spaces/*", "service.space.update");
+        route(routes, "DELETE", "/api/data-service-admin/spaces/*", "service.space.delete");
         route(routes, "POST", "/api/data-service-admin/spaces/*/disable", "service.space.disable");
         route(routes, "POST", "/api/data-service-admin/spaces/*/keys", "service.space.manage_key");
         route(routes, "POST", "/api/data-service-admin/spaces/*/keys/*/disable", "service.space.manage_key");

@@ -18,10 +18,12 @@ public class SpaceManagementController {
     public record GrantInput(int limitPerMinute) {}
 
     private final SpaceStore spaces;
+    private final ServiceDefinitionStore definitions;
     private final AuditLog audit;
 
-    public SpaceManagementController(SpaceStore spaces, AuditLog audit) {
+    public SpaceManagementController(SpaceStore spaces, ServiceDefinitionStore definitions, AuditLog audit) {
         this.spaces = spaces;
+        this.definitions = definitions;
         this.audit = audit;
     }
 
@@ -62,6 +64,13 @@ public class SpaceManagementController {
         return ResponseEntity.noContent().build();
     }
 
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable long id, Authentication auth) {
+        spaces.delete(id);
+        audit.success(auth, "service.space.delete", "service_space", id);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/{id}/keys")
     public List<SpaceStore.KeyView> listKeys(@PathVariable long id) {
         return spaces.listKeys(id);
@@ -93,6 +102,22 @@ public class SpaceManagementController {
     @GetMapping("/{id}/services")
     public List<SpaceStore.GrantView> listGrants(@PathVariable long id) {
         return spaces.listGrants(id);
+    }
+
+    public record SpaceDocumentation(String name, boolean enabled, List<ServiceDocumentation> services) {}
+
+    @GetMapping("/{id}/documentation")
+    public SpaceDocumentation documentation(@PathVariable long id) {
+        var space = spaces.find(id);
+        var services = spaces.listGrants(id).stream()
+                .filter(grant -> "PUBLISHED".equals(grant.serviceState()))
+                .map(grant -> {
+                    var draft = definitions.find(grant.serviceId());
+                    if (!"PUBLISHED".equals(draft.state()) || draft.publishedVersion() == null) return null;
+                    return ServiceDocumentation.from(definitions.version(grant.serviceId(), draft.publishedVersion()),
+                            draft.publishedVersion(), grant.limitPerMinute());
+                }).filter(java.util.Objects::nonNull).toList();
+        return new SpaceDocumentation(space.name(), space.enabled(), services);
     }
 
     @PutMapping("/{id}/services/{serviceId}")

@@ -40,7 +40,7 @@ public final class SpaceStore {
         String cleanKeyword = keyword == null ? "" : keyword.trim();
         if (cleanKeyword.length() > 160) throw new IllegalArgumentException("查询条件过长");
         List<Object> args = new ArrayList<>();
-        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        StringBuilder where = new StringBuilder(" WHERE deleted=FALSE");
         if (!cleanKeyword.isEmpty()) {
             String like = "%" + cleanKeyword.toLowerCase(Locale.ROOT)
                     .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
@@ -68,7 +68,7 @@ public final class SpaceStore {
 
     public SpaceView find(long spaceId) {
         return jdbc.query(
-                "SELECT id,name,contact_name,contact_info,enabled,created_at,updated_at FROM service_spaces WHERE id=?",
+                "SELECT id,name,contact_name,contact_info,enabled,created_at,updated_at FROM service_spaces WHERE id=? AND deleted=FALSE",
                 (rs, row) -> new SpaceView(rs.getLong(1), rs.getString(2), rs.getString(3),
                         rs.getString(4), rs.getBoolean(5), rs.getString(6), rs.getString(7)),
                 spaceId).stream().findFirst().orElseThrow(() -> new IllegalArgumentException("服务空间不存在"));
@@ -117,6 +117,16 @@ public final class SpaceStore {
         tx.executeWithoutResult(status -> {
             lockSpace(spaceId);
             jdbc.update("UPDATE service_spaces SET enabled=FALSE,updated_at=CURRENT_TIMESTAMP WHERE id=?", spaceId);
+        });
+    }
+
+    public void delete(long spaceId) {
+        tx.executeWithoutResult(status -> {
+            if (lockSpace(spaceId)) throw new IllegalStateException("请先停用服务空间再删除");
+            jdbc.update("DELETE FROM service_space_grants WHERE space_id=?", spaceId);
+            jdbc.update("DELETE FROM service_space_quota_windows WHERE space_id=?", spaceId);
+            jdbc.update("UPDATE service_space_keys SET enabled=FALSE,disabled_at=COALESCE(disabled_at,CURRENT_TIMESTAMP) WHERE space_id=?", spaceId);
+            jdbc.update("UPDATE service_spaces SET deleted=TRUE,updated_at=CURRENT_TIMESTAMP WHERE id=?", spaceId);
         });
     }
 
@@ -249,7 +259,7 @@ public final class SpaceStore {
 
     private boolean lockSpace(long spaceId) {
         var rows = jdbc.queryForList(
-                "SELECT enabled FROM service_spaces WHERE id=? FOR UPDATE", Boolean.class, spaceId);
+                "SELECT enabled FROM service_spaces WHERE id=? AND deleted=FALSE FOR UPDATE", Boolean.class, spaceId);
         if (rows.isEmpty()) throw new IllegalArgumentException("服务空间不存在");
         return Boolean.TRUE.equals(rows.get(0));
     }

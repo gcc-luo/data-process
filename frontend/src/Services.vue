@@ -1,11 +1,12 @@
 <script setup>
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import RefreshIcon from './RefreshIcon.vue'
 import ServiceWizard from './components/service/ServiceWizard.vue'
 import SpaceManagement from './components/service/SpaceManagement.vue'
 import { serviceRequest, serviceWrite } from './service-api.js'
 import { buildDebugParams, buildExternalRequest } from './service-form.js'
+import { buildServiceMarkdown, downloadServiceDocument } from './service-documentation.js'
 
 const props = defineProps({
   view: { type: String, default: 'manage' },
@@ -42,11 +43,6 @@ const appliedFilters = ref({ keyword: '', state: '' })
 const wizardOpen = ref(false)
 const wizardServiceId = ref(null)
 const wizardStep = ref(0)
-
-const grantsDialog = ref(false)
-const grantsTitle = ref('')
-const grantsRows = ref([])
-const grantsLoading = ref(false)
 
 const verifyDialog = ref(false)
 const verifyLoading = ref(false)
@@ -141,6 +137,7 @@ function openWizard(row, initialStep) {
 
 async function offlineService(row) {
   error.value = ''
+  try { await ElMessageBox.confirm(`确定下线服务「${row.name}」？下线后已授权的服务空间将无法调用此服务。`, '下线服务', { type: 'warning' }) } catch { return }
   try {
     await serviceWrite(`/api/data-service-admin/services/${row.id}/offline`, 'POST', {})
     ElMessage.success(`服务「${row.name}」已下线`)
@@ -153,6 +150,11 @@ async function offlineService(row) {
 async function deleteService(row) {
   error.value = ''
   try {
+    await ElMessageBox.confirm(`确定删除服务「${row.name}」？删除后将移除其空间授权。`, '删除服务', { type: 'warning' })
+  } catch {
+    return
+  }
+  try {
     await serviceWrite(`/api/data-service-admin/services/${row.id}`, 'DELETE')
     ElMessage.success(`服务「${row.name}」已删除`)
     await loadServices()
@@ -161,18 +163,13 @@ async function deleteService(row) {
   }
 }
 
-async function openServiceGrants(row) {
-  grantsTitle.value = row.name
-  grantsRows.value = []
-  grantsDialog.value = true
-  grantsLoading.value = true
+async function exportDocumentation(row, format) {
+  error.value = ''
   try {
-    grantsRows.value = (await serviceRequest(`/api/data-service-admin/services/${row.id}/grants`)) || []
+    const service = await serviceRequest(`/api/data-service-admin/services/${row.id}/documentation`)
+    await downloadServiceDocument(service.name, buildServiceMarkdown(service.name, [service]), format)
   } catch (e) {
-    error.value = e.message || '查询授权空间失败'
-    grantsDialog.value = false
-  } finally {
-    grantsLoading.value = false
+    error.value = e.message || '导出接口文档失败'
   }
 }
 
@@ -350,25 +347,20 @@ onBeforeUnmount(() => {
           <el-table-column label="更新时间" min-width="160">
             <template #default="s">{{ formatTime(s.row.updatedAt) }}</template>
           </el-table-column>
-          <el-table-column label="操作" fixed="right" min-width="280">
+          <el-table-column label="操作" fixed="right" min-width="340">
             <template #default="s">
+              <div class="row-actions">
               <el-button v-if="canUpdate" link type="primary" @click="openWizard(s.row, 0)">编辑</el-button>
               <el-button v-if="canDebug" link type="primary" @click="openWizard(s.row, 2)">调试</el-button>
               <el-button v-if="canPublish" link type="primary" @click="openWizard(s.row, 3)">发布</el-button>
               <el-button v-if="s.row.state === 'PUBLISHED' && canDebug" link type="primary" @click="openVerifyDialog(s.row)">外部验证</el-button>
-              <el-button link type="primary" @click="openServiceGrants(s.row)">授权空间</el-button>
-              <el-popconfirm
-                v-if="s.row.state === 'PUBLISHED' && canOffline"
-                title="下线后已授权服务空间将立即无法调用此路径，确定下线？"
-                @confirm="offlineService(s.row)"
-              >
-                <template #reference>
-                  <el-button link type="danger">下线</el-button>
-                </template>
-              </el-popconfirm>
-              <el-popconfirm v-if="s.row.state !== 'PUBLISHED' && canDelete" :title="`确定删除服务「${s.row.name}」？删除后将移除其空间授权。`" @confirm="deleteService(s.row)">
-                <template #reference><el-button link type="danger">删除</el-button></template>
-              </el-popconfirm>
+              <el-dropdown v-if="s.row.state === 'PUBLISHED'" trigger="click" @command="format => exportDocumentation(s.row, format)">
+                <el-button link type="primary">导出文档</el-button>
+                <template #dropdown><el-dropdown-menu><el-dropdown-item command="md">Markdown</el-dropdown-item><el-dropdown-item command="html">HTML</el-dropdown-item><el-dropdown-item command="docx">Word（DOCX）</el-dropdown-item></el-dropdown-menu></template>
+              </el-dropdown>
+              <el-button v-if="s.row.state === 'PUBLISHED' && canOffline" link type="danger" @click="offlineService(s.row)">下线</el-button>
+              <el-button v-if="s.row.state !== 'PUBLISHED' && canDelete" link type="danger" @click="deleteService(s.row)">删除</el-button>
+              </div>
             </template>
           </el-table-column>
         </el-table>
@@ -394,21 +386,6 @@ onBeforeUnmount(() => {
       @saved="loadServices"
       @published="loadServices"
     />
-
-    <!-- Service Authorized Spaces Dialog -->
-    <el-dialog v-model="grantsDialog" :title="`已授权服务空间 · ${grantsTitle}`" width="min(620px, 94vw)">
-      <el-table v-loading="grantsLoading" :data="grantsRows" max-height="340" empty-text="暂未授权任何服务空间">
-        <el-table-column prop="spaceName" label="服务空间" min-width="180" />
-        <el-table-column label="空间状态" width="100">
-          <template #default="s">
-            <el-tag :type="s.row.spaceEnabled ? 'success' : 'info'" size="small">{{ s.row.spaceEnabled ? '启用' : '停用' }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="限流 (次/分)" width="120">
-          <template #default="s">{{ s.row.limitPerMinute }}</template>
-        </el-table-column>
-      </el-table>
-    </el-dialog>
 
     <!-- External Published Call Verification Dialog -->
     <el-dialog v-model="verifyDialog" title="外部接口调用验证（仅针对已发布版本）" width="min(840px, 95vw)" @close="clearVerifyState">
@@ -476,6 +453,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .services-page { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; }
+.row-actions :deep(.el-button + .el-button) { margin-left: 0; }
 .list { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 14px; background: #fff; border: 1px solid var(--el-border-color-lighter); border-radius: 4px; box-shadow: var(--el-box-shadow-lighter); }
 .list .el-pagination { flex: none; padding: 12px 0 0; justify-content: flex-end; }
 .verify-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }

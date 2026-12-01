@@ -36,7 +36,7 @@ class ServiceMigrationTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM menus WHERE component='services' AND menu_type='D' AND parent_id IS NULL", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM menus WHERE component='services/manage' AND menu_type='M'", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM menus WHERE component='services/spaces' AND menu_type='M'", Integer.class));
-        assertEquals(13, jdbc.queryForObject("SELECT COUNT(*) FROM permission_catalog WHERE module_code IN ('service.definition','service.space')", Integer.class));
+        assertEquals(15, jdbc.queryForObject("SELECT COUNT(*) FROM permission_catalog WHERE module_code IN ('service.definition','service.space')", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM permission_catalog WHERE module_code IN ('service.service','service.caller','service.credential')", Integer.class));
         assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.queryForObject("SELECT COUNT(*) FROM data_services", Integer.class));
         assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.queryForObject("SELECT COUNT(*) FROM service_callers", Integer.class));

@@ -289,7 +289,12 @@ async function saveUser() {
   const ok = await mutate(id ? `/users/${id}` : '/users', body, id ? '用户信息已更新' : '用户已创建')
   if (ok) userDialog.value = false
 }
-async function toggleUserEnabled(item) { await mutate(`/users/${item.id}/enabled`, { enabled: !item.enabled }, item.enabled ? '用户已停用' : '用户已启用') }
+async function toggleUserEnabled(item) {
+  if (item.enabled) {
+    try { await ElMessageBox.confirm(`确定停用用户「${item.username}」？停用后该用户将无法登录。`, '停用用户', { type: 'warning' }) } catch { return }
+  }
+  await mutate(`/users/${item.id}/enabled`, { enabled: !item.enabled }, item.enabled ? '用户已停用' : '用户已启用')
+}
 function openMenu(item = null) {
   menuForm.value = item ? { id: item.id, name: item.name, parentId: item.parentId, menuType: item.menuType, sortOrder: item.sortOrder, routePath: item.routePath, component: item.component, icon: item.icon, visible: item.visible, enabled: item.enabled } : { id: null, name: '', parentId: null, menuType: 'M', sortOrder: 0, routePath: '', component: 'system/users', icon: '', visible: true, enabled: true }
   menuDialog.value = true

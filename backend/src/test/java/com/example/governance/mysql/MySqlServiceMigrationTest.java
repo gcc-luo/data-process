@@ -23,7 +23,7 @@ class MySqlServiceMigrationTest {
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM service_spaces", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM menus WHERE component='services/manage'", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM menus WHERE component='services/spaces'", Integer.class));
-        assertEquals(13, jdbc.queryForObject("SELECT COUNT(*) FROM permission_catalog WHERE module_code IN ('service.definition','service.space')", Integer.class));
+        assertEquals(15, jdbc.queryForObject("SELECT COUNT(*) FROM permission_catalog WHERE module_code IN ('service.definition','service.space')", Integer.class));
         assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.queryForObject("SELECT COUNT(*) FROM data_services", Integer.class));
         assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.queryForObject("SELECT COUNT(*) FROM service_source_credentials", Integer.class));
     }

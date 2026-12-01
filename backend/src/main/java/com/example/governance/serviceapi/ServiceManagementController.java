@@ -69,6 +69,14 @@ public class ServiceManagementController {
         return definitions.find(id);
     }
 
+    @GetMapping("/services/{id}/documentation")
+    public ServiceDocumentation documentation(@PathVariable long id) {
+        var draft = definitions.find(id);
+        if (!"PUBLISHED".equals(draft.state()) || draft.publishedVersion() == null)
+            throw new IllegalStateException("仅已发布服务可以导出接口文档");
+        return ServiceDocumentation.from(definitions.version(id, draft.publishedVersion()), draft.publishedVersion(), null);
+    }
+
     @PutMapping("/services/{id}/draft")
     public Map<String, Object> saveDraft(
             @PathVariable long id,
