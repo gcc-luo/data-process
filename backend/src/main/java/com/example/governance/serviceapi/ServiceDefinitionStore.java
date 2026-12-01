@@ -1,0 +1,145 @@
+package com.example.governance.serviceapi;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import java.util.Objects;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Persists drafts and immutable releases; validation is supplied by the query boundary. */
+public final class ServiceDefinitionStore {
+    public record Validated(ServiceDefinition definition, long credentialRevision) {}
+    public interface Validator { Validated validate(ServiceDefinition definition); }
+    public record Draft(long id, long revision, String state, Long publishedVersion, ServiceDefinition definition) {}
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate tx;
+    private final ObjectMapper mapper;
+    private final Validator validator;
+
+    public ServiceDefinitionStore(JdbcTemplate jdbc, PlatformTransactionManager manager, ObjectMapper mapper, Validator validator) {
+        this.jdbc = jdbc; this.tx = new TransactionTemplate(manager); this.mapper = mapper; this.validator = validator;
+    }
+
+    public long create(long owner, ServiceDefinition input) {
+        Long id = tx.execute(status -> {
+            var valid = validated(input);
+            var d = valid.definition();
+            var key = new GeneratedKeyHolder();
+            jdbc.update(connection -> {
+                var st = connection.prepareStatement("INSERT INTO object_services(name,description,owner_id,draft_json,draft_revision,state) VALUES (?,?,?,?,1,'DRAFT')", new String[]{"id"});
+                st.setString(1, d.name()); st.setString(2, d.description()); st.setLong(3, owner); st.setString(4, json(d)); return st;
+            }, key);
+            if (key.getKey() == null) throw new IllegalStateException("Service ID unavailable");
+            long created = key.getKey().longValue();
+            writeDraftRefs(created, d.objects());
+            return created;
+        });
+        return Objects.requireNonNull(id);
+    }
+
+    public long save(long id, long revision, ServiceDefinition input) {
+        Long result = tx.execute(status -> {
+            long actual = lockRevision(id);
+            if (actual != revision) throw new IllegalStateException("Draft changed");
+            var d = validated(input).definition();
+            int changed = jdbc.update("UPDATE object_services SET name=?,description=?,draft_json=?,draft_revision=draft_revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND draft_revision=?",
+                d.name(), d.description(), json(d), id, revision);
+            if (changed != 1) throw new IllegalStateException("Draft changed");
+            jdbc.update("DELETE FROM object_service_draft_refs WHERE service_id=?", id);
+            writeDraftRefs(id, d.objects());
+            return revision + 1;
+        });
+        return Objects.requireNonNull(result);
+    }
+
+    public long publish(long id, long revision, long actor) {
+        try {
+            Long result = tx.execute(status -> {
+                long actual = lockRevision(id);
+                if (actual != revision) throw new IllegalStateException("Draft changed");
+                String raw = jdbc.queryForObject("SELECT draft_json FROM object_services WHERE id=? FOR UPDATE", String.class, id);
+                ServiceDefinition stored = parse(raw);
+                Validated valid = validated(stored);
+                if (!valid.definition().equals(stored)) throw new IllegalStateException("Object metadata changed");
+                Long next = jdbc.queryForObject("SELECT COALESCE(MAX(version),0)+1 FROM object_service_versions WHERE service_id=?", Long.class, id);
+                long version = Objects.requireNonNull(next);
+                jdbc.update("INSERT INTO object_service_versions(service_id,version,method,path,definition_json,credential_revision,created_by) VALUES (?,?,?,?,?,?,?)",
+                    id, version, stored.method(), stored.path(), json(stored), valid.credentialRevision(), actor);
+                for (var ref : stored.objects()) jdbc.update("INSERT INTO object_service_refs(service_id,version,object_id,source_id,identity_hash,object_version,metadata_hash) VALUES (?,?,?,?,?,?,?)",
+                    id, version, ref.id(), ref.sourceId(), ref.identityHash(), ref.version(), ref.metadataHash());
+                jdbc.update("DELETE FROM object_service_routes WHERE service_id=?", id);
+                jdbc.update("INSERT INTO object_service_routes(method,path,service_id,version) VALUES (?,?,?,?)", stored.method(), stored.path(), id, version);
+                jdbc.update("UPDATE object_services SET state='PUBLISHED',published_version=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", version, id);
+                return version;
+            });
+            return Objects.requireNonNull(result);
+        } catch (DataIntegrityViolationException conflict) {
+            throw new IllegalStateException("Service route or reference conflicts", conflict);
+        }
+    }
+
+    public void offline(long id) {
+        tx.executeWithoutResult(status -> {
+            lockRevision(id);
+            if (jdbc.update("UPDATE object_services SET state='OFFLINE',updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='PUBLISHED'", id) != 1)
+                throw new IllegalStateException("Service is not published");
+            jdbc.update("DELETE FROM object_service_routes WHERE service_id=?", id);
+        });
+    }
+
+    public Draft find(long id) {
+        return jdbc.query("SELECT id,draft_revision,state,published_version,draft_json FROM object_services WHERE id=?", (rs, row) ->
+            new Draft(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getObject(4, Long.class), parse(rs.getString(5))), id)
+            .stream().findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown service"));
+    }
+
+    public ServiceDefinition published(long id) {
+        var drafts = jdbc.query("SELECT published_version,state FROM object_services WHERE id=?", (rs, row) ->
+            new Object[]{rs.getObject(1, Long.class), rs.getString(2)}, id);
+        if (drafts.isEmpty() || !"PUBLISHED".equals(drafts.get(0)[1]) || drafts.get(0)[0] == null)
+            throw new IllegalStateException("Service is not published");
+        return jdbc.query("SELECT definition_json FROM object_service_versions WHERE service_id=? AND version=?",
+            (rs, row) -> parse(rs.getString(1)), id, drafts.get(0)[0]).stream().findFirst()
+            .orElseThrow(() -> new IllegalStateException("Published version missing"));
+    }
+
+    /** Load exactly the immutable version returned by SpaceAccess.Admission. */
+    public ServiceDefinition version(long id, long version) {
+        return jdbc.query("SELECT definition_json FROM object_service_versions WHERE service_id=? AND version=?",
+            (rs, row) -> parse(rs.getString(1)), id, version).stream().findFirst()
+            .orElseThrow(() -> new IllegalStateException("Service version missing"));
+    }
+
+    private Validated validated(ServiceDefinition d) {
+        if (d == null || d.name() == null || d.name().isBlank() || d.description() == null || d.objects() == null || d.objects().isEmpty())
+            throw new IllegalArgumentException("Invalid service definition");
+        ServicePath.require(d.path());
+        if (d.method() == null || !List.of("GET", "POST").contains(d.method())) throw new IllegalArgumentException("Invalid method");
+        Validated valid = validator.validate(d);
+        if (valid == null || valid.definition() == null || valid.credentialRevision() < 1) throw new IllegalStateException("Definition validation unavailable");
+        return valid;
+    }
+
+    private long lockRevision(long id) {
+        return jdbc.queryForList("SELECT draft_revision FROM object_services WHERE id=? FOR UPDATE", Long.class, id)
+            .stream().findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown service"));
+    }
+
+    private void writeDraftRefs(long id, List<ServiceDefinition.ObjectRef> refs) {
+        for (var ref : refs) jdbc.update("INSERT INTO object_service_draft_refs(service_id,object_id,source_id,identity_hash,object_version,metadata_hash) VALUES (?,?,?,?,?,?)",
+            id, ref.id(), ref.sourceId(), ref.identityHash(), ref.version(), ref.metadataHash());
+    }
+
+    private String json(ServiceDefinition definition) {
+        try { return mapper.writeValueAsString(definition); }
+        catch (JsonProcessingException ex) { throw new IllegalArgumentException("Invalid service definition", ex); }
+    }
+    private ServiceDefinition parse(String raw) {
+        try { return mapper.readValue(raw, ServiceDefinition.class); }
+        catch (JsonProcessingException ex) { throw new IllegalStateException("Stored service definition is invalid", ex); }
+    }
+}
