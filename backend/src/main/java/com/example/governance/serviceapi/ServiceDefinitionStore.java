@@ -2,7 +2,9 @@ package com.example.governance.serviceapi;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,18 +17,31 @@ public final class ServiceDefinitionStore {
     public record Validated(ServiceDefinition definition, long credentialRevision) {}
     public interface Validator { Validated validate(ServiceDefinition definition); }
     public record Draft(long id, long revision, String state, Long publishedVersion, ServiceDefinition definition) {}
+    public record Summary(long id, String name, String description, String method, String path, String mode,
+            long sourceId, String state, long draftRevision, Long publishedVersion, String updatedAt) {}
+    public record Page(List<Summary> rows, long total) {}
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
     private final ObjectMapper mapper;
-    private final Validator validator;
+    private final Validator draftValidator;
+    private final Validator publishValidator;
 
     public ServiceDefinitionStore(JdbcTemplate jdbc, PlatformTransactionManager manager, ObjectMapper mapper, Validator validator) {
-        this.jdbc = jdbc; this.tx = new TransactionTemplate(manager); this.mapper = mapper; this.validator = validator;
+        this(jdbc, manager, mapper, validator, validator);
+    }
+
+    public ServiceDefinitionStore(JdbcTemplate jdbc, PlatformTransactionManager manager, ObjectMapper mapper,
+            Validator draftValidator, Validator publishValidator) {
+        this.jdbc = jdbc;
+        this.tx = new TransactionTemplate(manager);
+        this.mapper = mapper;
+        this.draftValidator = Objects.requireNonNull(draftValidator);
+        this.publishValidator = Objects.requireNonNull(publishValidator);
     }
 
     public long create(long owner, ServiceDefinition input) {
         Long id = tx.execute(status -> {
-            var valid = validated(input);
+            var valid = validated(input, false);
             var d = valid.definition();
             var key = new GeneratedKeyHolder();
             jdbc.update(connection -> {
@@ -45,7 +60,7 @@ public final class ServiceDefinitionStore {
         Long result = tx.execute(status -> {
             long actual = lockRevision(id);
             if (actual != revision) throw new IllegalStateException("Draft changed");
-            var d = validated(input).definition();
+            var d = validated(input, false).definition();
             int changed = jdbc.update("UPDATE object_services SET name=?,description=?,draft_json=?,draft_revision=draft_revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND draft_revision=?",
                 d.name(), d.description(), json(d), id, revision);
             if (changed != 1) throw new IllegalStateException("Draft changed");
@@ -63,7 +78,7 @@ public final class ServiceDefinitionStore {
                 if (actual != revision) throw new IllegalStateException("Draft changed");
                 String raw = jdbc.queryForObject("SELECT draft_json FROM object_services WHERE id=? FOR UPDATE", String.class, id);
                 ServiceDefinition stored = parse(raw);
-                Validated valid = validated(stored);
+                Validated valid = validated(stored, true);
                 if (!valid.definition().equals(stored)) throw new IllegalStateException("Object metadata changed");
                 Long next = jdbc.queryForObject("SELECT COALESCE(MAX(version),0)+1 FROM object_service_versions WHERE service_id=?", Long.class, id);
                 long version = Objects.requireNonNull(next);
@@ -107,6 +122,54 @@ public final class ServiceDefinitionStore {
             .orElseThrow(() -> new IllegalStateException("Published version missing"));
     }
 
+    public Page list(String keyword, String state, int page, int size) {
+        if (page < 1 || page > 100000 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("分页参数无效");
+        }
+        String cleanKeyword = keyword == null ? "" : keyword.trim();
+        String cleanState = state == null ? "" : state.trim().toUpperCase(Locale.ROOT);
+        if (cleanKeyword.length() > 200) throw new IllegalArgumentException("查询条件过长");
+        if (!cleanState.isEmpty() && !List.of("DRAFT", "PUBLISHED", "OFFLINE").contains(cleanState)) {
+            throw new IllegalArgumentException("服务状态筛选无效");
+        }
+        List<Object> args = new ArrayList<>();
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        if (!cleanKeyword.isEmpty()) {
+            String like = "%" + cleanKeyword.toLowerCase(Locale.ROOT)
+                    .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+            where.append(" AND LOWER(name) LIKE ? ESCAPE '!'");
+            args.add(like);
+        }
+        if (!cleanState.isEmpty()) {
+            where.append(" AND state=?");
+            args.add(cleanState);
+        }
+        long total = Objects.requireNonNull(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM object_services" + where, Long.class, args.toArray()));
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(size);
+        pageArgs.add((page - 1) * size);
+        var rows = jdbc.query(
+                "SELECT id,name,description,state,draft_revision,published_version,draft_json,updated_at FROM object_services"
+                        + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
+                (rs, row) -> {
+                    ServiceDefinition def = parse(rs.getString(7));
+                    return new Summary(
+                            rs.getLong(1),
+                            rs.getString(2),
+                            rs.getString(3),
+                            def.method(),
+                            def.path(),
+                            def.mode(),
+                            def.sourceId(),
+                            rs.getString(4),
+                            rs.getLong(5),
+                            rs.getObject(6, Long.class),
+                            rs.getString(8));
+                }, pageArgs.toArray());
+        return new Page(rows, total);
+    }
+
     /** Load exactly the immutable version returned by SpaceAccess.Admission. */
     public ServiceDefinition version(long id, long version) {
         return jdbc.query("SELECT definition_json FROM object_service_versions WHERE service_id=? AND version=?",
@@ -114,13 +177,14 @@ public final class ServiceDefinitionStore {
             .orElseThrow(() -> new IllegalStateException("Service version missing"));
     }
 
-    private Validated validated(ServiceDefinition d) {
+    private Validated validated(ServiceDefinition d, boolean forPublish) {
         if (d == null || d.name() == null || d.name().isBlank() || d.description() == null || d.objects() == null || d.objects().isEmpty())
             throw new IllegalArgumentException("Invalid service definition");
         ServicePath.require(d.path());
         if (d.method() == null || !List.of("GET", "POST").contains(d.method())) throw new IllegalArgumentException("Invalid method");
-        Validated valid = validator.validate(d);
-        if (valid == null || valid.definition() == null || valid.credentialRevision() < 1) throw new IllegalStateException("Definition validation unavailable");
+        Validated valid = (forPublish ? publishValidator : draftValidator).validate(d);
+        if (valid == null || valid.definition() == null || (forPublish && valid.credentialRevision() < 1) || (!forPublish && valid.credentialRevision() < 0))
+            throw new IllegalStateException("Definition validation unavailable");
         return valid;
     }
 

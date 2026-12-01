@@ -24,7 +24,7 @@ class DatasetDeletionApiTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder encoder;
     @BeforeEach void setup() {
-        jdbc.update("DELETE FROM audit_events"); jdbc.update("DELETE FROM data_services"); jdbc.update("DELETE FROM reports"); jdbc.update("DELETE FROM dataset_role_fields"); jdbc.update("DELETE FROM dataset_role_rules"); jdbc.update("DELETE FROM dataset_fields"); jdbc.update("DELETE FROM datasets"); jdbc.update("DELETE FROM data_sources"); jdbc.update("DELETE FROM user_roles"); jdbc.update("DELETE FROM role_permissions"); jdbc.update("DELETE FROM users"); jdbc.update("DELETE FROM roles"); jdbc.update("DELETE FROM departments");
+        jdbc.update("DELETE FROM audit_events"); jdbc.update("DELETE FROM reports"); jdbc.update("DELETE FROM dataset_role_fields"); jdbc.update("DELETE FROM dataset_role_rules"); jdbc.update("DELETE FROM dataset_fields"); jdbc.update("DELETE FROM datasets"); jdbc.update("DELETE FROM data_sources"); jdbc.update("DELETE FROM user_roles"); jdbc.update("DELETE FROM role_permissions"); jdbc.update("DELETE FROM users"); jdbc.update("DELETE FROM roles"); jdbc.update("DELETE FROM departments");
         jdbc.update("INSERT INTO departments(id,name) VALUES (10,'department')");
         jdbc.update("INSERT INTO users(id,username,password_hash,department_id,enabled,security_version) VALUES (10,'manager',?,10,TRUE,'v')", encoder.encode("password"));
         jdbc.update("INSERT INTO roles(id,name) VALUES (10,'manager')"); jdbc.update("INSERT INTO user_roles(user_id,role_id) VALUES (10,10)");
@@ -48,9 +48,6 @@ class DatasetDeletionApiTest {
         mvc.perform(delete("/api/datasets/20").session(session).with(csrf())).andExpect(status().isConflict());
         jdbc.update("DELETE FROM dataset_role_rules WHERE dataset_id=20");
         jdbc.update("INSERT INTO reports(owner_id,dataset_id,name,chart_type,query_kind,query_config,created_at) VALUES (10,20,'report','TABLE','PREVIEW','{}',CURRENT_TIMESTAMP)");
-        mvc.perform(delete("/api/datasets/20").session(session).with(csrf())).andExpect(status().isConflict());
-        jdbc.update("DELETE FROM reports WHERE dataset_id=20");
-        jdbc.update("INSERT INTO data_services(creator_id,dataset_id,name,fields_json,row_limit,state,created_at) VALUES (10,20,'service','[]',10,'DRAFT',CURRENT_TIMESTAMP)");
         mvc.perform(delete("/api/datasets/20").session(session).with(csrf())).andExpect(status().isConflict());
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM datasets WHERE id=20",Integer.class));
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM dataset_fields WHERE dataset_id=20",Integer.class));

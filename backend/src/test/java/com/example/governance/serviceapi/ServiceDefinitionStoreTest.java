@@ -52,7 +52,7 @@ class ServiceDefinitionStoreTest {
 
     private static Fixture fixture() {
         var db = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
-        Flyway.configure().locations("classpath:db/migration", "classpath:service-schema").dataSource(db).load().migrate();
+        Flyway.configure().locations("classpath:db/migration").dataSource(db).load().migrate();
         var jdbc = new JdbcTemplate(db);
         jdbc.update("INSERT INTO departments(id,name) VALUES (1,'dept')");
         jdbc.update("INSERT INTO users(id,username,password_hash,department_id,enabled,security_version) VALUES (1,'owner','hash',1,TRUE,'v')");

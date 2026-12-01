@@ -67,6 +67,7 @@ public class ObjectStore {
         var rows=jdbc.queryForList("SELECT dataset_id FROM data_objects WHERE id=? FOR UPDATE",Long.class,id);if(rows.isEmpty())throw new IllegalArgumentException("数据对象不存在");
         if(rows.get(0)!=null)throw new IllegalStateException("对象已关联数据集，请先解除关联");
         if(jdbc.queryForObject("SELECT COUNT(*) FROM data_object_operations WHERE object_id=? AND active_identity IS NOT NULL",Integer.class,id)>0)throw new IllegalStateException("对象存在待处理的结构操作，不能删除");
+        if(jdbc.queryForObject("SELECT COUNT(*) FROM object_service_draft_refs WHERE object_id=?",Integer.class,id)>0||jdbc.queryForObject("SELECT COUNT(*) FROM object_service_refs WHERE object_id=?",Integer.class,id)>0)throw new IllegalStateException("对象已被数据服务引用，不能删除");
         jdbc.update("UPDATE data_object_operations SET object_id=NULL WHERE object_id=?",id);
         jdbc.update("DELETE FROM data_object_drafts WHERE object_id=?",id);jdbc.update("DELETE FROM data_object_fields WHERE object_id=?",id);jdbc.update("DELETE FROM data_objects WHERE id=?",id);
     }

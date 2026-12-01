@@ -206,7 +206,6 @@ public class OrganizationService {
             int changed = jdbc.update("UPDATE users SET username=?,nickname=?,email=?,phone=?,department_id=?,enabled=? WHERE id=? AND deleted=FALSE", username.trim(), defaultNickname(username, nickname), blankToNull(email), blankToNull(phone), department, enabled, id);
             if (changed != 1) throw new IllegalArgumentException("Unknown user");
             replaceUserRoles(id, roles);
-            if (!enabled) jdbc.update("UPDATE service_callers SET enabled=FALSE WHERE user_id=?", id);
         });
     }
 
@@ -253,7 +252,6 @@ public class OrganizationService {
             if (id == 1 || username.equals(currentUsername)) throw new IllegalStateException("不能删除默认管理员或当前登录账号");
             jdbc.update("UPDATE users SET deleted=TRUE,enabled=FALSE,security_version=? WHERE id=?", UUID.randomUUID().toString(), id);
             jdbc.update("DELETE FROM user_roles WHERE user_id=?", id);
-            jdbc.update("UPDATE service_callers SET enabled=FALSE WHERE user_id=?", id);
         });
     }
 
@@ -317,7 +315,7 @@ public class OrganizationService {
         if (granted.contains("system.user.read")) {
             List<User> baseUsers = jdbc.query("SELECT id,username,nickname,email,phone,department_id,enabled,created_at,last_login_at FROM users WHERE deleted=FALSE ORDER BY id", (rs, row) -> new User(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getLong(6), rs.getBoolean(7), Set.of(), timestamp(rs, 8), timestamp(rs, 9)));
             users = baseUsers.stream().map(user -> new User(user.id(), user.username(), user.nickname(), user.email(), user.phone(), user.departmentId(), user.enabled(), Set.copyOf(jdbc.queryForList("SELECT role_id FROM user_roles WHERE user_id=?", Long.class, user.id())), user.createdAt(), user.lastLoginAt())).toList();
-        } else if (granted.contains("system.user.assign_roles") || granted.contains("service.caller.create")) {
+        } else if (granted.contains("system.user.assign_roles")) {
             List<User> userChoices = jdbc.query("SELECT id,username,department_id,enabled,created_at,last_login_at FROM users WHERE deleted=FALSE AND enabled=TRUE ORDER BY id", (rs, row) -> new User(rs.getLong(1), rs.getString(2), rs.getString(2), null, null, rs.getLong(3), rs.getBoolean(4), Set.of(), timestamp(rs, 5), timestamp(rs, 6)));
             users = userChoices.stream().map(user -> new User(user.id(), user.username(), user.nickname(), null, null, user.departmentId(), user.enabled(), granted.contains("system.user.assign_roles") ? Set.copyOf(jdbc.queryForList("SELECT role_id FROM user_roles WHERE user_id=?", Long.class, user.id())) : Set.of(), user.createdAt(), user.lastLoginAt())).toList();
         }

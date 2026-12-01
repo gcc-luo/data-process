@@ -14,7 +14,7 @@ class ServiceMigrationTest {
 
     @Test void upgradesOldServiceAndKeepsDatasetAndObject() {
         var db = database();
-        Flyway.configure().locations("classpath:db/migration", "classpath:service-schema").dataSource(db).target("41").load().migrate();
+        Flyway.configure().locations("classpath:db/migration").dataSource(db).target("41").load().migrate();
         var jdbc = new JdbcTemplate(db);
         jdbc.update("INSERT INTO departments(id,name) VALUES (1701,'migration-dept')");
         jdbc.update("INSERT INTO users(id,username,password_hash,department_id,enabled,security_version) VALUES (1701,'migration-user','hash',1701,TRUE,'v')");
@@ -27,21 +27,28 @@ class ServiceMigrationTest {
         jdbc.update("INSERT INTO service_grants(service_id,caller_id) VALUES (1701,1701)");
         jdbc.update("INSERT INTO service_invocations(id,service_id,caller_id,started_at,outcome) VALUES (1701,1701,1701,CURRENT_TIMESTAMP,'SUCCESS')");
 
-        Flyway.configure().locations("classpath:db/migration", "classpath:service-schema").dataSource(db).load().migrate();
+        Flyway.configure().locations("classpath:db/migration").dataSource(db).load().migrate();
 
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM datasets WHERE id=1701", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM data_objects WHERE id=1701", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM object_services", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM service_space_keys", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM menus WHERE component='services' AND menu_type='D' AND parent_id IS NULL", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM menus WHERE component='services/manage' AND menu_type='M'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM menus WHERE component='services/spaces' AND menu_type='M'", Integer.class));
+        assertEquals(14, jdbc.queryForObject("SELECT COUNT(*) FROM permission_catalog WHERE module_code IN ('service.definition','service.space','service.credential')", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM permission_catalog WHERE module_code IN ('service.service','service.caller')", Integer.class));
         assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.queryForObject("SELECT COUNT(*) FROM data_services", Integer.class));
         assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.queryForObject("SELECT COUNT(*) FROM service_callers", Integer.class));
     }
 
     @Test void migratesEmptyInstallation() {
         var db = database();
-        Flyway.configure().locations("classpath:db/migration", "classpath:service-schema").dataSource(db).load().migrate();
+        Flyway.configure().locations("classpath:db/migration").dataSource(db).load().migrate();
         var jdbc = new JdbcTemplate(db);
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM object_services", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM service_spaces", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM menus WHERE component='services/manage'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM menus WHERE component='services/spaces'", Integer.class));
     }
 }

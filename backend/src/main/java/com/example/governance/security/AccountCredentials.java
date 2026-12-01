@@ -24,6 +24,5 @@ public class AccountCredentials {
         int updated = jdbc.update("UPDATE users SET enabled=?, security_version=? WHERE id=? AND deleted=FALSE",
                 enabled, UUID.randomUUID().toString(), accountId);
         if (updated != 1) throw new IllegalArgumentException("Unknown account");
-        if (!enabled) jdbc.update("UPDATE service_callers SET enabled=FALSE WHERE user_id=?", accountId);
     }
 }

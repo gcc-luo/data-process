@@ -81,6 +81,10 @@ public final class DataSourceStore {
                 }
             } catch (java.io.IOException ex) { throw new IllegalStateException("Cannot check task references safely", ex); }
         });
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM object_service_draft_refs WHERE source_id=?", Integer.class, id) > 0
+                || jdbc.queryForObject("SELECT COUNT(*) FROM object_service_refs WHERE source_id=?", Integer.class, id) > 0
+                || jdbc.queryForObject("SELECT COUNT(*) FROM service_source_credentials WHERE source_id=?", Integer.class, id) > 0)
+            throw new IllegalStateException("Data source is referenced by a data service");
         return jdbc.update("DELETE FROM data_sources WHERE id=?", id) == 1;
     }
 

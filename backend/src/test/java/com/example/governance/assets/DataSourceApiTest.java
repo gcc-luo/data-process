@@ -31,7 +31,7 @@ class DataSourceApiTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder encoder;
     @BeforeEach void setup() {
-        jdbc.update("DELETE FROM audit_events"); jdbc.update("DELETE FROM task_node_runs"); jdbc.update("DELETE FROM task_runs"); jdbc.update("DELETE FROM workflow_node_attempts"); jdbc.update("DELETE FROM workflow_run_nodes"); jdbc.update("DELETE FROM workflow_runs"); jdbc.update("DELETE FROM workflow_schedules"); jdbc.update("DELETE FROM workflow_edges"); jdbc.update("DELETE FROM workflow_nodes"); jdbc.update("DELETE FROM workflow_versions"); jdbc.update("DELETE FROM workflow_definitions"); jdbc.update("DELETE FROM task_drafts"); jdbc.update("DELETE FROM task_watermarks"); jdbc.update("DELETE FROM task_schedules"); jdbc.update("DELETE FROM processing_task_versions"); jdbc.update("DELETE FROM processing_tasks"); jdbc.update("DELETE FROM service_invocations"); jdbc.update("DELETE FROM service_grants"); jdbc.update("DELETE FROM service_callers"); jdbc.update("DELETE FROM data_services"); jdbc.update("DELETE FROM dashboard_reports"); jdbc.update("DELETE FROM dashboards"); jdbc.update("DELETE FROM reports"); jdbc.update("DELETE FROM realtime_jobs"); jdbc.update("DELETE FROM dataset_role_fields"); jdbc.update("DELETE FROM dataset_role_rules"); jdbc.update("DELETE FROM dataset_fields"); jdbc.update("DELETE FROM datasets"); jdbc.update("DELETE FROM data_sources"); jdbc.update("DELETE FROM user_roles"); jdbc.update("DELETE FROM role_permissions");
+        jdbc.update("DELETE FROM audit_events"); jdbc.update("DELETE FROM task_node_runs"); jdbc.update("DELETE FROM task_runs"); jdbc.update("DELETE FROM workflow_node_attempts"); jdbc.update("DELETE FROM workflow_run_nodes"); jdbc.update("DELETE FROM workflow_runs"); jdbc.update("DELETE FROM workflow_schedules"); jdbc.update("DELETE FROM workflow_edges"); jdbc.update("DELETE FROM workflow_nodes"); jdbc.update("DELETE FROM workflow_versions"); jdbc.update("DELETE FROM workflow_definitions"); jdbc.update("DELETE FROM task_drafts"); jdbc.update("DELETE FROM task_watermarks"); jdbc.update("DELETE FROM task_schedules"); jdbc.update("DELETE FROM processing_task_versions"); jdbc.update("DELETE FROM processing_tasks"); jdbc.update("DELETE FROM object_service_invocations"); jdbc.update("DELETE FROM service_space_quota_windows"); jdbc.update("DELETE FROM service_space_grants"); jdbc.update("DELETE FROM service_space_keys"); jdbc.update("DELETE FROM service_spaces"); jdbc.update("DELETE FROM object_service_routes"); jdbc.update("DELETE FROM object_service_refs"); jdbc.update("DELETE FROM object_service_draft_refs"); jdbc.update("DELETE FROM object_service_versions"); jdbc.update("DELETE FROM object_services"); jdbc.update("DELETE FROM service_source_credentials"); jdbc.update("DELETE FROM dashboard_reports"); jdbc.update("DELETE FROM dashboards"); jdbc.update("DELETE FROM reports"); jdbc.update("DELETE FROM realtime_jobs"); jdbc.update("DELETE FROM dataset_role_fields"); jdbc.update("DELETE FROM dataset_role_rules"); jdbc.update("DELETE FROM dataset_fields"); jdbc.update("DELETE FROM datasets"); jdbc.update("DELETE FROM data_sources"); jdbc.update("DELETE FROM user_roles"); jdbc.update("DELETE FROM role_permissions");
         jdbc.update("DELETE FROM users"); jdbc.update("DELETE FROM roles"); jdbc.update("DELETE FROM departments");
         jdbc.update("INSERT INTO departments(id,name) VALUES (10,'test')");
         jdbc.update("INSERT INTO users(id,username,password_hash,department_id,enabled,security_version) VALUES (10,'manager',?,10,TRUE,'version')", encoder.encode("password"));
@@ -303,38 +303,6 @@ class DataSourceApiTest {
         mvc.perform(get("/api/organization").session(session)).andExpect(status().isOk())
             .andExpect(jsonPath("$.users[?(@.username=='alice')].password").doesNotExist());
         org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='user.create'", Integer.class));
-    }
-    @Test void externalServiceUsesCallerPolicyAndRateLimit() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'datasource.dataset.read'),(10,'datasource.dataset.create'),(10,'datasource.dataset.delete'),(10,'datasource.dataset.refresh'),(10,'datasource.dataset.manage_policy'),(10,'datasource.query.read'),(10,'service.service.read'),(10,'service.service.create'),(10,'service.service.submit'),(10,'service.service.approve'),(10,'service.caller.read'),(10,'service.caller.create'),(10,'service.caller.manage_grant'),(10,'service.caller.disable')");
-        jdbc.update("INSERT INTO data_sources(id,name,source_type,version_profile,host,port,database_name,username,password_cipher) VALUES (15,'db','MYSQL','MYSQL:8.x','localhost',3306,'db','u','cipher')");
-        jdbc.update("INSERT INTO datasets(id,source_id,name,schema_name,table_name) VALUES (15,15,'clients','PUBLIC','CLIENTS')");
-        jdbc.update("INSERT INTO dataset_fields(dataset_id,ordinal_no,field_name,data_type,nullable) VALUES (15,0,'DEPARTMENT_ID','BIGINT',FALSE),(15,1,'ID','INTEGER',FALSE),(15,2,'PHONE','VARCHAR',TRUE)");
-        var business = new org.springframework.jdbc.datasource.DriverManagerDataSource("jdbc:h2:mem:" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
-        new JdbcTemplate(business).execute("CREATE TABLE CLIENTS (ID INT, DEPARTMENT_ID BIGINT, PHONE VARCHAR(20))");
-        new JdbcTemplate(business).execute("INSERT INTO CLIENTS VALUES (1,10,'13800000000'),(2,11,'13900000000')");
-        when(executionSources.get(15)).thenReturn(business);
-        var session = login();
-        mvc.perform(post("/api/datasets/15/policies").session(session).with(csrf()).contentType("application/json").content("""
-            {"departmentField":"DEPARTMENT_ID","roleId":10,"scope":"OWN","fields":{"ID":"FULL","PHONE":"MASKED"}}
-            """)).andExpect(status().isNoContent());
-        var serviceResponse = mvc.perform(post("/api/services").session(session).with(csrf()).contentType("application/json").content("""
-            {"datasetId":15,"name":"clients","fields":["ID","PHONE"],"limit":20}
-            """)).andExpect(status().isCreated()).andReturn();
-        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-        long service = mapper.readTree(serviceResponse.getResponse().getContentAsString()).get("id").asLong();
-        mvc.perform(post("/api/services/" + service + "/submit").session(session).with(csrf())).andExpect(status().isNoContent());
-        mvc.perform(post("/api/services/" + service + "/approve").session(session).with(csrf())).andExpect(status().isNoContent());
-        var callerResponse = mvc.perform(post("/api/service-callers").session(session).with(csrf()).contentType("application/json").content("{\"name\":\"app\",\"userId\":10,\"limitPerMinute\":1}"))
-            .andExpect(status().isCreated()).andReturn();
-        var caller = mapper.readTree(callerResponse.getResponse().getContentAsString());
-        long callerId = caller.get("id").asLong(); String token = caller.get("token").asText();
-        mvc.perform(post("/api/services/" + service + "/callers/" + callerId).session(session).with(csrf())).andExpect(status().isNoContent());
-        mvc.perform(get("/api/service-call/" + service)).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/service-call/" + service).header("Authorization", "Bearer " + token)).andExpect(status().isOk())
-            .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].PHONE").value("****"));
-        mvc.perform(get("/api/service-call/" + service).header("Authorization", "Bearer " + token)).andExpect(status().isTooManyRequests());
-        mvc.perform(get("/api/service-callers").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$[0].token").doesNotExist());
-        org.junit.jupiter.api.Assertions.assertEquals("SUCCESS", jdbc.queryForObject("SELECT outcome FROM service_invocations", String.class));
     }
     @Test void realtimeJobCanBeStartedAndStoppedByAuthorizedUser() throws Exception {
         jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");

@@ -43,8 +43,11 @@ public class SecurityConfiguration {
     }
 
     @Bean @Order(1) SecurityFilterChain externalServiceChain(HttpSecurity http) throws Exception {
-        return http.securityMatcher("/api/service-call/**")
-                .authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.GET, "/api/service-call/**").permitAll().anyRequest().denyAll())
+        return http.securityMatcher("/api/data-service/**")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/api/data-service/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/data-service/**").permitAll()
+                        .anyRequest().denyAll())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(csrf -> csrf.disable()).requestCache(cache -> cache.disable()).build();
     }
