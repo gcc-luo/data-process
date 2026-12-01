@@ -63,8 +63,8 @@ class DriverApiTest {
         mvc.perform(get("/api/drivers").session(session)).andExpect(status().isForbidden());
         grant("datasource.driver.read");
         mvc.perform(get("/api/drivers").session(session)).andExpect(status().isOk())
-            .andExpect(jsonPath("$.length()").value(5))
-            .andExpect(jsonPath("$[?(@.builtin==true)]", org.hamcrest.Matchers.hasSize(5)));
+            .andExpect(jsonPath("$.length()").value(6))
+            .andExpect(jsonPath("$[?(@.builtin==true)]", org.hamcrest.Matchers.hasSize(6)));
     }
     @Test void uploadListAndDeleteUploadedDriverWithAudit() throws Exception {
         grant("datasource.driver.read", "datasource.driver.upload", "datasource.driver.delete");
@@ -74,9 +74,9 @@ class DriverApiTest {
             .andExpect(status().isCreated()).andExpect(jsonPath("$.id").isNumber()).andReturn();
         long id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(created.getResponse().getContentAsString()).get("id").asLong();
         mvc.perform(get("/api/drivers").session(session)).andExpect(status().isOk())
-            .andExpect(jsonPath("$[5].name").value("H2 测试驱动"))
-            .andExpect(jsonPath("$[5].builtin").value(false))
-            .andExpect(jsonPath("$[5].uploadedBy").value(10));
+            .andExpect(jsonPath("$[6].name").value("H2 测试驱动"))
+            .andExpect(jsonPath("$[6].builtin").value(false))
+            .andExpect(jsonPath("$[6].uploadedBy").value(10));
         org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='driver.upload' AND actor_id=10", Integer.class));
         mvc.perform(delete("/api/drivers/" + id).session(session).with(csrf())).andExpect(status().isNoContent());
         org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='driver.delete' AND actor_id=10", Integer.class));
@@ -123,7 +123,7 @@ class DriverApiTest {
         mvc.perform(get("/api/data-sources/profiles").session(session)).andExpect(status().isForbidden());
         grant("datasource.source.read");
         mvc.perform(get("/api/data-sources/profiles").session(session)).andExpect(status().isOk())
-            .andExpect(jsonPath("$.length()").value(5))
+            .andExpect(jsonPath("$.length()").value(6))
             .andExpect(jsonPath("$[1].id").value("MYSQL:8.x"))
             .andExpect(jsonPath("$[1].extraParams[?(@.key=='allowPublicKeyRetrieval')]").exists())
             .andExpect(jsonPath("$[2].id").value("ORACLE:11g"))

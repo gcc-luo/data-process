@@ -35,3 +35,5 @@
 | ORACLE:12c+ | ojdbc11（BOM，当前 23.7.0.25.01） | Oracle 12c / 19c / 21c+ | 待验证（无真实环境） |
 
 验证时记录服务端版本、驱动版本、连接方式（Oracle SID/服务名）、白名单参数与结果。更老 Oracle（11.2.0.1~3）或特殊驱动需求通过驱动管理页上传对应 jar 后选择使用。
+
+2026-12-01：新增 SQLSERVER:general（SQL Server 2012+）及 Microsoft JDBC 12.4.2 档案。已有档案、DDL、分页 SQL 与节点注册自动化检查；尚无真实 SQL Server 实例，连接、元数据、主数据读写及任务执行均待端到端验证。数据对象字段注释的创建、修改及清除使用 MS_Description 扩展属性；真实 SQL Server 环境下的发布、读取及权限验证仍待完成。

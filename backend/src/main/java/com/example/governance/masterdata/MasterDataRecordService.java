@@ -279,7 +279,8 @@ public class MasterDataRecordService {
                                                   String quote, boolean lock) throws SQLException {
         String selected = columns.stream().map(field -> quote(field.name(), quote)).collect(Collectors.joining(","));
         String where = keys.stream().map(field -> quote(field.name(), quote) + "=?").collect(Collectors.joining(" AND "));
-        String sql = "SELECT " + selected + " FROM " + table + " WHERE " + where + (lock ? " FOR UPDATE" : "");
+        boolean sqlServer = connection.getMetaData().getDatabaseProductName().toLowerCase(java.util.Locale.ROOT).contains("microsoft sql server");
+        String sql = "SELECT " + selected + " FROM " + table + (lock && sqlServer ? " WITH (UPDLOCK, ROWLOCK)" : "") + " WHERE " + where + (lock && !sqlServer ? " FOR UPDATE" : "");
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setQueryTimeout(30);
             List<Object> values = new ArrayList<>();

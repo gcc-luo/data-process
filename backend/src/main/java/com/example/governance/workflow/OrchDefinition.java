@@ -319,7 +319,7 @@ public final class OrchDefinition {
             }
         }
         switch (c.type()) {
-            case "source.mysql", "source.postgresql", "source.oracle" -> {
+            case "source.mysql", "source.postgresql", "source.oracle", "source.sqlserver" -> {
                 String readMode = cfg.path("readMode").asText("TABLE");
                 if ("TABLE".equals(readMode)) table(cfg, "table", n, issues);
                 else if ("SQL".equals(readMode)) sqlSelect(cfg, n, issues);
@@ -427,7 +427,7 @@ public final class OrchDefinition {
             case "control.merge" -> {
                 if (!"UNION".equals(cfg.path("strategy").asText("UNION"))) issues.add(Issue.error("COMPONENT_NOT_SUPPORTED", "node", n.id(), "config.strategy", "当前仅支持 UNION 汇聚"));
             }
-            case "sink.mysql", "sink.postgresql", "sink.oracle" -> {
+            case "sink.mysql", "sink.postgresql", "sink.oracle", "sink.sqlserver" -> {
                 table(cfg, "table", n, issues);
                 String mode = cfg.path("writeMode").asText("APPEND");
                 if (!Set.of("APPEND", "UPSERT").contains(mode)) issues.add(Issue.error("NODE_REQUIRED_FIELD", "node", n.id(), "config.writeMode", "写入方式非法"));

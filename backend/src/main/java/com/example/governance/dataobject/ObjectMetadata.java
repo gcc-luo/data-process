@@ -21,6 +21,7 @@ public class ObjectMetadata {
     private Scope scope(Connection c,long sourceId,String catalog,String schema) throws SQLException {
         var source=sources.find(sourceId).orElseThrow(()->new IllegalArgumentException("数据源不存在"));
         catalog=normalized(catalog);schema=normalized(schema);
+        if("SQLSERVER".equals(source.type())) { String current=normalized(c.getCatalog()); if(current==null)current=source.database(); if(catalog!=null&&!catalog.equals(current))throw new IllegalArgumentException("目标数据库超出数据源范围"); return new Scope(current,schema); }
         if(!"MYSQL".equals(source.type()))return new Scope(catalog,schema);
         String current=normalized(c.getCatalog());if(current==null)current=source.database();
         if(catalog!=null&&!catalog.equals(current)||schema!=null&&!schema.equals(current))throw new IllegalArgumentException("目标数据库超出数据源范围");
@@ -47,7 +48,16 @@ public class ObjectMetadata {
             List<Table> found=tables(identity.sourceId(),identity.catalog(),identity.schema()).stream().filter(t->Objects.equals(t.name(),identity.table())&&Objects.equals(t.type(),identity.type())&&Objects.equals(normalized(t.catalog()),normalized(identity.catalog()))&&Objects.equals(normalized(t.schema()),normalized(identity.schema()))).toList();if(found.size()!=1)throw new IllegalArgumentException("物理对象不存在或身份不明确");
             Set<String> keys=new HashSet<>();boolean keysKnown=true;try(var rs=md.getPrimaryKeys(scope.catalog(),scope.schema(),identity.table())){while(rs.next()){if(!Objects.equals(rs.getString("TABLE_NAME"),identity.table())||!same(scope.catalog(),rs.getString("TABLE_CAT"))||!same(scope.schema(),rs.getString("TABLE_SCHEM")))throw new SQLException("主键元数据身份不一致");keys.add(rs.getString("COLUMN_NAME"));}}catch(SQLFeatureNotSupportedException e){keysKnown=false;}
             var result=new ArrayList<Column>();try(var rs=md.getColumns(scope.catalog(),pattern(scope.schema(),escape),pattern(identity.table(),escape),"%")){var labels=columnLabels(rs.getMetaData());while(rs.next()){if(result.size()>=MAX_FIELDS)throw new SQLException("字段数量超出限制");if(!Objects.equals(rs.getString("TABLE_NAME"),identity.table())||!same(scope.catalog(),rs.getString("TABLE_CAT"))||!same(scope.schema(),rs.getString("TABLE_SCHEM")))throw new SQLException("字段元数据身份不一致");String name=rs.getString("COLUMN_NAME"), type=rs.getString("TYPE_NAME");if(name==null||type==null)throw new SQLException("字段元数据不完整");int size=rs.getInt("COLUMN_SIZE");Integer length=rs.wasNull()?null:size;int decimals=rs.getInt("DECIMAL_DIGITS");Integer scale=rs.wasNull()?null:decimals;int nullable=rs.getInt("NULLABLE");String nullState=rs.wasNull()?"UNKNOWN":nullable==DatabaseMetaData.columnNoNulls?"NO":nullable==DatabaseMetaData.columnNullable?"YES":"UNKNOWN";int ordinal=rs.getInt("ORDINAL_POSITION");if(rs.wasNull()||ordinal<1)throw new SQLException("字段顺序未知");int jdbcType=rs.getInt("DATA_TYPE");if(rs.wasNull())throw new SQLException("字段类型未知");result.add(new Column(ordinal,name,type,jdbcType,length,scale,nullState,keysKnown?(keys.contains(name)?"YES":"NO"):"UNKNOWN",metadataFlag(rs,labels,"IS_AUTOINCREMENT"),metadataFlag(rs,labels,"IS_GENERATEDCOLUMN"),metadataValue(rs,labels,"COLUMN_DEF"),metadataValue(rs,labels,"REMARKS")));}}
-            if(result.isEmpty())throw new IllegalArgumentException("未能读取字段信息");return List.copyOf(result);
+            if(result.isEmpty())throw new IllegalArgumentException("未能读取字段信息");
+            if("SQLSERVER".equals(sources.find(identity.sourceId()).orElseThrow().type())) {
+                var comments=SqlServerColumnComments.read(connection,identity.schema(),identity.table());
+                for(int i=0;i<result.size();i++) {
+                    var col=result.get(i);
+                    if(!comments.containsKey(col.name())) throw new SQLException("无法核对 SQL Server 字段注释");
+                    result.set(i,new Column(col.ordinal(),col.name(),col.type(),col.jdbcType(),col.length(),col.scale(),col.nullable(),col.primaryKey(),col.autoIncrement(),col.generated(),col.defaultValue(),comments.get(col.name())));
+                }
+            }
+            return List.copyOf(result);
         }
     }
     public List<ObjectStore.Field> fields(ObjectStore.Identity identity) throws SQLException,GeneralSecurityException {

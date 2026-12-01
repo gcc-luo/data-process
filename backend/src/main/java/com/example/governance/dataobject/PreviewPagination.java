@@ -12,9 +12,19 @@ interface PreviewPagination {
 
     static PreviewPagination forDatabase(DatabaseMetaData metadata) throws SQLException {
         String product = metadata.getDatabaseProductName().toLowerCase(Locale.ROOT);
+        if (product.contains("microsoft sql server")) return SqlServerPagination.INSTANCE;
         if (product.contains("oracle")) return OraclePagination.INSTANCE;
         if (product.contains("mysql") || product.contains("postgresql") || product.equals("h2")) return LimitOffsetPagination.INSTANCE;
         throw new SQLException("不支持的数据预览分页数据库类型: " + metadata.getDatabaseProductName());
+    }
+
+    enum SqlServerPagination implements PreviewPagination {
+        INSTANCE;
+        public String sql(String query, java.util.List<String> fields) { return query + " ORDER BY (SELECT NULL) OFFSET ? ROWS FETCH NEXT ? ROWS ONLY"; }
+        public void bind(PreparedStatement statement, int firstParameter, long offset, int size) throws SQLException {
+            statement.setLong(firstParameter, offset);
+            statement.setInt(firstParameter + 1, size);
+        }
     }
 
     enum LimitOffsetPagination implements PreviewPagination {

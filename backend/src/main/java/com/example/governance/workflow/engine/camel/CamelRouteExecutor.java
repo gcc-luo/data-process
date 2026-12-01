@@ -296,8 +296,8 @@ public final class CamelRouteExecutor implements TaskExecutor {
         var component = OrchComponents.find(node.component());
         if (component.isEmpty()) return false;
         if ("JDBC".equals(component.get().engine())) return true;
-        return Set.of("source.mysql", "source.postgresql", "source.oracle",
-                      "sink.mysql", "sink.postgresql", "sink.oracle", "transform.sql").contains(node.component());
+        return Set.of("source.mysql", "source.postgresql", "source.oracle", "source.sqlserver",
+                      "sink.mysql", "sink.postgresql", "sink.oracle", "sink.sqlserver", "transform.sql").contains(node.component());
     }
 
     private static boolean isSqlSelect(OrchDefinition.Node node) {
@@ -312,11 +312,11 @@ public final class CamelRouteExecutor implements TaskExecutor {
         String type = component.type();
         return switch (type) {
             // JDBC Source
-            case "source.mysql", "source.postgresql", "source.oracle" -> true;
+            case "source.mysql", "source.postgresql", "source.oracle", "source.sqlserver" -> true;
             // HTTP Source
             case "source.http" -> true;
             // JDBC Sink
-            case "sink.mysql", "sink.postgresql", "sink.oracle" -> true;
+            case "sink.mysql", "sink.postgresql", "sink.oracle", "sink.sqlserver" -> true;
             // HTTP Sink
             case "sink.http" -> true;
             // Transform

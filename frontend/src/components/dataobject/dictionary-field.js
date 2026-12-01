@@ -2,6 +2,7 @@ export function dictionaryField(entry, sourceType) {
   const mappings = {
     MYSQL: { varchar:'VARCHAR', char:'CHAR', integer:'INT', bigint:'BIGINT', decimal:'DECIMAL', date:'DATE', datetime:'DATETIME' },
     POSTGRESQL: { varchar:'VARCHAR', char:'CHAR', integer:'INTEGER', bigint:'BIGINT', decimal:'NUMERIC', date:'DATE', datetime:'TIMESTAMP' },
+    SQLSERVER: { varchar:'VARCHAR', char:'CHAR', integer:'INT', bigint:'BIGINT', decimal:'DECIMAL', date:'DATE', datetime:'DATETIME2' },
     ORACLE: { varchar:'VARCHAR2', char:'CHAR', integer:'NUMBER', bigint:'NUMBER', decimal:'NUMBER', date:'DATE', datetime:'TIMESTAMP' },
   }
   const type = mappings[sourceType]?.[entry.dataType]

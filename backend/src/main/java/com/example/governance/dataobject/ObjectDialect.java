@@ -19,6 +19,7 @@ public interface ObjectDialect {
         return switch (profile) {
             case "MYSQL:5.x", "MYSQL:8.x" -> new RelationalObjectDialect(RelationalObjectDialect.Engine.MYSQL);
             case "POSTGRESQL:general" -> new RelationalObjectDialect(RelationalObjectDialect.Engine.POSTGRESQL);
+            case "SQLSERVER:general" -> new RelationalObjectDialect(RelationalObjectDialect.Engine.SQLSERVER);
             case "ORACLE:11g", "ORACLE:12c+" -> new RelationalObjectDialect(RelationalObjectDialect.Engine.ORACLE);
             default -> throw new IllegalArgumentException("不支持的数据源版本");
         };

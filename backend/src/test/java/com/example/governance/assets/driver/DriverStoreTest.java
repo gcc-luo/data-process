@@ -30,8 +30,8 @@ class DriverStoreTest {
         var f = fixture(dir);
         f.drivers.registerBuiltins();
         f.drivers.registerBuiltins();
-        assertEquals(5, f.jdbc.queryForObject("SELECT COUNT(*) FROM jdbc_drivers", Integer.class));
-        assertEquals(5, f.jdbc.queryForObject("SELECT COUNT(*) FROM jdbc_drivers WHERE builtin=TRUE", Integer.class));
+        assertEquals(6, f.jdbc.queryForObject("SELECT COUNT(*) FROM jdbc_drivers", Integer.class));
+        assertEquals(6, f.jdbc.queryForObject("SELECT COUNT(*) FROM jdbc_drivers WHERE builtin=TRUE", Integer.class));
         assertEquals(0, f.jdbc.queryForObject("SELECT COUNT(*) FROM jdbc_drivers WHERE version_label IS NULL", Integer.class));
         assertTrue(Files.exists(dir.resolve("builtin/builtin-mysql-5.jar")));
     }

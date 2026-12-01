@@ -5,16 +5,17 @@ import java.util.stream.Collectors;
 
 /** Conservative cross-database type subset; rejects unrecognized identifiers and types. */
 final class RelationalObjectDialect implements ObjectDialect {
-    enum Engine { MYSQL, POSTGRESQL, ORACLE }
+    enum Engine { MYSQL, POSTGRESQL, ORACLE, SQLSERVER }
     private final Engine engine;
     RelationalObjectDialect(Engine engine) { this.engine = engine; }
     @Override public Set<String> supportedTypes() { return switch (engine) {
         case MYSQL -> Set.of("VARCHAR", "CHAR", "INT", "BIGINT", "DECIMAL", "DATE", "DATETIME");
         case POSTGRESQL -> Set.of("VARCHAR", "CHAR", "INTEGER", "BIGINT", "NUMERIC", "DATE", "TIMESTAMP");
+        case SQLSERVER -> Set.of("VARCHAR", "CHAR", "INT", "BIGINT", "DECIMAL", "DATE", "DATETIME2");
         case ORACLE -> Set.of("VARCHAR2", "CHAR", "NUMBER", "DATE", "TIMESTAMP");
     }; }
     @Override public String quoteIdentifier(String value) {
-        int max = engine == Engine.ORACLE ? 30 : engine == Engine.POSTGRESQL ? 63 : 64;
+        int max = engine == Engine.ORACLE ? 30 : engine == Engine.POSTGRESQL ? 63 : engine == Engine.SQLSERVER ? 128 : 64;
         if (value == null || value.length() > max || !value.matches("[A-Za-z_][A-Za-z0-9_]*")) throw new IllegalArgumentException("数据库标识符无效");
         String mark = engine == Engine.MYSQL ? "`" : "\"";
         return mark + value + mark;
@@ -26,12 +27,12 @@ final class RelationalObjectDialect implements ObjectDialect {
         boolean numeric = Set.of("DECIMAL", "NUMERIC", "NUMBER").contains(type);
         Integer length = f.length(), scale = f.scale();
         if (character) {
-            int limit = engine == Engine.ORACLE ? (type.equals("CHAR") ? 2000 : 4000) : engine == Engine.MYSQL && type.equals("CHAR") ? 255 : 65535;
+            int limit = engine == Engine.SQLSERVER ? 8000 : engine == Engine.ORACLE ? (type.equals("CHAR") ? 2000 : 4000) : engine == Engine.MYSQL && type.equals("CHAR") ? 255 : 65535;
             if (length == null || length < 1 || length > limit || scale != null) throw new IllegalArgumentException("字符长度无效");
             return type + "(" + length + ")";
         }
         if (numeric && length != null) {
-            int limit = engine == Engine.ORACLE ? 38 : engine == Engine.MYSQL ? 65 : 1000;
+            int limit = engine == Engine.ORACLE || engine == Engine.SQLSERVER ? 38 : engine == Engine.MYSQL ? 65 : 1000;
             int scaleLimit = engine == Engine.MYSQL ? 30 : limit;
             if (length < 1 || length > limit || scale != null && (scale < 0 || scale > length || scale > scaleLimit)) throw new IllegalArgumentException("数值精度无效");
             return type + "(" + length + (scale == null ? "" : "," + scale) + ")";
@@ -61,7 +62,12 @@ final class RelationalObjectDialect implements ObjectDialect {
     }
     @Override public List<String> createStatements(Table table) {
         List<String> result=new ArrayList<>();result.add(createTable(table));
-        if(engine!=Engine.MYSQL){String name=(table.schema()==null||table.schema().isBlank()?"":quoteIdentifier(table.schema())+".")+quoteIdentifier(table.name());for(Field f:table.fields()){String comment=commentLiteral(f.remarks());if(comment!=null)result.add("COMMENT ON COLUMN "+name+"."+quoteIdentifier(f.name())+" IS "+comment);}}
+        if(engine==Engine.SQLSERVER) {
+            if(table.schema()==null || table.schema().isBlank()) throw new IllegalArgumentException("请选择目标模式");
+            quoteIdentifier(table.schema()); quoteIdentifier(table.name());
+            for(Field f:table.fields()) { String comment=commentLiteral(f.remarks()); if(comment!=null) result.add(SqlServerColumnComments.add(table.schema(),table.name(),f.name(),comment)); }
+        }
+        if(engine!=Engine.MYSQL && engine!=Engine.SQLSERVER){String name=(table.schema()==null||table.schema().isBlank()?"":quoteIdentifier(table.schema())+".")+quoteIdentifier(table.name());for(Field f:table.fields()){String comment=commentLiteral(f.remarks());if(comment!=null)result.add("COMMENT ON COLUMN "+name+"."+quoteIdentifier(f.name())+" IS "+comment);}}
         return List.copyOf(result);
     }
     @Override public List<Change> planChanges(Table before,Table after) {
@@ -74,10 +80,19 @@ final class RelationalObjectDialect implements ObjectDialect {
         if(old.keySet().stream().anyMatch(k->!next.containsKey(k)) && next.keySet().stream().anyMatch(k->!old.containsKey(k)))throw new IllegalArgumentException("不支持字段重命名；新增和删除请分开发布");
         List<Change> changes=new ArrayList<>();
         for(Field field:next.values()){
-            Field previous=old.get(field.name());if(previous==null){String type=columnType(field),comment=commentLiteral(field.remarks());changes.add(new Change("ALTER TABLE "+table+(engine==Engine.ORACLE?" ADD (":" ADD COLUMN ")+quoteIdentifier(field.name())+" "+type+(field.nullable()?"":" NOT NULL")+(engine==Engine.MYSQL&&comment!=null?" COMMENT "+comment:"")+(engine==Engine.ORACLE?")":""),field.nullable()?"":"新增非空字段可能失败"));if(engine!=Engine.MYSQL&&comment!=null)changes.add(new Change("COMMENT ON COLUMN "+table+"."+quoteIdentifier(field.name())+" IS "+comment,""));continue;}
+            Field previous=old.get(field.name());if(previous==null){String type=columnType(field),comment=commentLiteral(field.remarks());changes.add(new Change("ALTER TABLE "+table+(engine==Engine.ORACLE?" ADD (":engine==Engine.SQLSERVER?" ADD ":" ADD COLUMN ")+quoteIdentifier(field.name())+" "+type+(field.nullable()?"":" NOT NULL")+(engine==Engine.MYSQL&&comment!=null?" COMMENT "+comment:"")+(engine==Engine.ORACLE?")":""),field.nullable()?"":"新增非空字段可能失败"));if(engine==Engine.SQLSERVER&&comment!=null){if(after.schema()==null||after.schema().isBlank())throw new IllegalArgumentException("请选择目标模式");changes.add(new Change(SqlServerColumnComments.add(after.schema(),after.name(),field.name(),comment),""));}else if(engine!=Engine.MYSQL&&comment!=null)changes.add(new Change("COMMENT ON COLUMN "+table+"."+quoteIdentifier(field.name())+" IS "+comment,""));continue;}
+            if(engine==Engine.SQLSERVER && field.remarks()!=null && !Objects.equals(previous.remarks(),field.remarks())) {
+                if(after.schema()==null||after.schema().isBlank())throw new IllegalArgumentException("请选择目标模式");
+                String comment=commentLiteral(field.remarks());
+                if(comment!=null || previous.remarks()!=null) {
+                    String operation=comment==null?"drop":previous.remarks()==null?"add":"update";
+                    changes.add(new Change(SqlServerColumnComments.change(operation,after.schema(),after.name(),field.name(),comment),""));
+                }
+            }
             boolean typeChanged=!Objects.equals(previous.type(),field.type())||!Objects.equals(previous.length(),field.length())||!Objects.equals(previous.scale(),field.scale());boolean nullChanged=previous.nullable()!=field.nullable();
             if(!typeChanged&&!nullChanged)continue;String type=columnType(field);columnType(previous);String risk=typeChanged?"类型或长度变更可能导致数据丢失":!field.nullable()?"设置非空可能失败":"";
             if(engine==Engine.MYSQL)changes.add(new Change("ALTER TABLE "+table+" MODIFY COLUMN "+quoteIdentifier(field.name())+" "+type+(field.nullable()?" NULL":" NOT NULL"),risk));
+            else if(engine==Engine.SQLSERVER)changes.add(new Change("ALTER TABLE "+table+" ALTER COLUMN "+quoteIdentifier(field.name())+" "+type+(field.nullable()?" NULL":" NOT NULL"),risk));
             else if(engine==Engine.ORACLE)changes.add(new Change("ALTER TABLE "+table+" MODIFY ("+quoteIdentifier(field.name())+" "+type+(nullChanged?(field.nullable()?" NULL":" NOT NULL"):"")+")",risk));
             else {if(typeChanged)changes.add(new Change("ALTER TABLE "+table+" ALTER COLUMN "+quoteIdentifier(field.name())+" TYPE "+type,risk));if(nullChanged)changes.add(new Change("ALTER TABLE "+table+" ALTER COLUMN "+quoteIdentifier(field.name())+(field.nullable()?" DROP NOT NULL":" SET NOT NULL"),field.nullable()?"":"设置非空可能失败"));}
         }

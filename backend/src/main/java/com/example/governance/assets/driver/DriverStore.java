@@ -29,6 +29,7 @@ public final class DriverStore {
     public static final List<Builtin> BUILTINS = List.of(
         new Builtin("builtin-mysql-5", "MySQL Connector/J 5.1", "MYSQL", "com.mysql.jdbc.Driver", "/drivers-builtin/builtin-mysql-5.jar"),
         new Builtin("builtin-mysql-8", "MySQL Connector/J (8.x+)", "MYSQL", "com.mysql.cj.jdbc.Driver", "/drivers-builtin/builtin-mysql-8.jar"),
+        new Builtin("builtin-sqlserver", "Microsoft JDBC Driver for SQL Server", "SQLSERVER", "com.microsoft.sqlserver.jdbc.SQLServerDriver", "/drivers-builtin/builtin-sqlserver.jar"),
         new Builtin("builtin-postgresql", "PostgreSQL JDBC", "POSTGRESQL", "org.postgresql.Driver", "/drivers-builtin/builtin-postgresql.jar"),
         new Builtin("builtin-ojdbc8", "Oracle JDBC (ojdbc8)", "ORACLE", "oracle.jdbc.OracleDriver", "/drivers-builtin/builtin-ojdbc8.jar"),
         new Builtin("builtin-ojdbc11", "Oracle JDBC (ojdbc11)", "ORACLE", "oracle.jdbc.OracleDriver", "/drivers-builtin/builtin-ojdbc11.jar"));

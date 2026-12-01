@@ -130,8 +130,8 @@ public final class OrchComponents {
         var list = new ArrayList<Component>();
         list.add(jdbcSource("source.mysql", "MySQL", "MYSQL", "mysql"));
         list.add(jdbcSource("source.postgresql", "PostgreSQL", "POSTGRESQL", "postgresql"));
+        list.add(jdbcSource("source.sqlserver", "SQL Server", "SQLSERVER", "sqlserver"));
         list.add(jdbcSource("source.oracle", "Oracle", "ORACLE", "oracle"));
-        list.add(disabled("source.sqlserver", "SQL Server", CATEGORY_SOURCE, "sqlserver", "blue", "尚未内置 SQL Server 驱动"));
         list.add(disabled("source.kafka", "Kafka 输入", CATEGORY_SOURCE, "kafka", "blue", "需要可测试的 Kafka Broker 与消费运行环境"));
         list.add(new Component("source.http", "HTTP API", CATEGORY_SOURCE, "HTTP", "api", "blue",
                 "调用受控 HTTP 接口获取 JSON 数据，支持分页与 JSONPath 提取", true, null,
@@ -205,6 +205,7 @@ public final class OrchComponents {
 
         list.add(jdbcSink("sink.mysql", "MySQL 写入", "MYSQL", "mysql"));
         list.add(jdbcSink("sink.postgresql", "PostgreSQL 写入", "POSTGRESQL", "postgresql"));
+        list.add(jdbcSink("sink.sqlserver", "SQL Server 写入", "SQLSERVER", "sqlserver"));
         list.add(jdbcSink("sink.oracle", "Oracle 写入", "ORACLE", "oracle"));
         list.add(new Component("sink.http", "API 推送", CATEGORY_SINK, "HTTP", "api", "green",
                 "按批将行数据以 JSON 推送到受控 HTTP 接口", true, null,
