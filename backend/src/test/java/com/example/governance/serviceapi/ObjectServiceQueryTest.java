@@ -49,7 +49,7 @@ class ObjectServiceQueryTest {
 
         var factory = mock(ConnectionFactory.class);
         when(factory.open(any(), anyString())).thenAnswer(inv -> bizDb.getConnection());
-        var execProvider = mock(ExecutionDataSourceProvider.class);
+        var execProvider = new ExecutionDataSourceProvider(sources, factory);
         var metadata = new ObjectMetadata(sources, execProvider);
 
         var identity = new ObjectStore.Identity(sourceId, catalog, "crm", "customer", "TABLE");
@@ -61,15 +61,11 @@ class ObjectServiceQueryTest {
         }
         long objectId = objects.register(dirId, identity, "客户表", "", fields);
 
-        var credStore = new ServiceCredentialStore(jdbc, tx, cipher, sources, factory);
-        credStore.put(sourceId, "ro_user", "ro_pass");
-        credStore.attest(sourceId, 1L, 1L);
-
         var limits = new QueryLimits(4, 10, 500);
         var dialectSupport = new SqlDialectSupport();
-        var validator = new ServiceDefinitionValidator(jdbc, sources, objects, metadata, credStore, dialectSupport, limits);
+        var validator = new ServiceDefinitionValidator(jdbc, sources, objects, metadata, execProvider, dialectSupport, limits);
         var defStore = new ServiceDefinitionStore(jdbc, tx, new ObjectMapper(), validator::validateDraft, validator::validatePublish);
-        var executor = new ServiceQueryExecutor(sources, objects, metadata, credStore, dialectSupport, limits);
+        var executor = new ServiceQueryExecutor(sources, objects, metadata, execProvider, dialectSupport, limits);
 
         var draftInput = new ServiceDraftInput(
                 "客户查询", "只查公开列", "GET", "crm/customer", "OBJECT", sourceId,

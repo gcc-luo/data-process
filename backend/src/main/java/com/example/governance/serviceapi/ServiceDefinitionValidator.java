@@ -2,6 +2,7 @@ package com.example.governance.serviceapi;
 
 import com.example.governance.assets.DataSourceDefinition;
 import com.example.governance.assets.DataSourceStore;
+import com.example.governance.assets.ExecutionDataSourceProvider;
 import com.example.governance.dataobject.ObjectMetadata;
 import com.example.governance.dataobject.ObjectStore;
 import com.example.governance.query.QueryLimits;
@@ -21,7 +22,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /** Validates service definitions, binds trusted object snapshots, and checks physical metadata. */
 public final class ServiceDefinitionValidator {
-    private static final String UNATTESTED_HASH = "0".repeat(64);
     private static final Set<String> OPERATORS = Set.of("EQ", "NE", "GT", "GTE", "LT", "LTE", "CONTAINS", "STARTS_WITH");
     private static final Set<String> DIRECTIONS = Set.of("ASC", "DESC");
     private static final Set<String> PARAM_TYPES = Set.of("STRING", "INTEGER", "DECIMAL", "BOOLEAN", "DATE", "DATETIME");
@@ -30,7 +30,7 @@ public final class ServiceDefinitionValidator {
     private final DataSourceStore sources;
     private final ObjectStore objects;
     private final ObjectMetadata metadata;
-    private final ServiceCredentialStore credentials;
+    private final ExecutionDataSourceProvider connections;
     private final SqlDialectSupport dialectSupport;
     private final QueryLimits limits;
 
@@ -39,14 +39,14 @@ public final class ServiceDefinitionValidator {
             DataSourceStore sources,
             ObjectStore objects,
             ObjectMetadata metadata,
-            ServiceCredentialStore credentials,
+            ExecutionDataSourceProvider connections,
             SqlDialectSupport dialectSupport,
             QueryLimits limits) {
         this.jdbc = jdbc;
         this.sources = sources;
         this.objects = objects;
         this.metadata = metadata;
-        this.credentials = credentials;
+        this.connections = connections;
         this.dialectSupport = dialectSupport;
         this.limits = limits;
     }
@@ -162,13 +162,7 @@ public final class ServiceDefinitionValidator {
             sql = input.sql().trim();
         }
 
-        var credView = credentials.view(sourceId);
-        boolean attested = credView.isPresent() && credView.get().attested();
-        if (requireLiveAttestation && !attested) {
-            throw new IllegalStateException("请先配置并核验该数据源的服务只读凭据");
-        }
-
-        Map<Long, String> metadataHashes = computeMetadataHashes(sourceId, items, attested);
+        Map<Long, String> metadataHashes = computeMetadataHashes(sourceId, items);
         List<ServiceDefinition.ObjectRef> refs = new ArrayList<>(items.size());
         for (ObjectStore.Item item : items) {
             refs.add(new ServiceDefinition.ObjectRef(
@@ -277,22 +271,8 @@ public final class ServiceDefinitionValidator {
             }
         }
 
-        var credView = credentials.view(sourceId);
-        boolean attested = credView.isPresent() && credView.get().attested();
-        if (forPublish && !attested) {
-            throw new IllegalStateException("数据源服务只读凭据未配置或未核验，禁止发布");
-        }
-        if (!attested) {
-            for (ServiceDefinition.ObjectRef ref : d.objects()) {
-                if (!UNATTESTED_HASH.equals(ref.metadataHash())) {
-                    throw new IllegalStateException("凭据状态已失效，请重新核验凭据或保存草稿");
-                }
-            }
-            return new ServiceDefinitionStore.Validated(d, 0);
-        }
-
         List<ObjectStore.Item> orderedItems = objectIds.stream().map(byId::get).toList();
-        Map<Long, String> hashes = computeMetadataHashes(sourceId, orderedItems, true);
+        Map<Long, String> hashes = computeMetadataHashes(sourceId, orderedItems);
         List<ServiceDefinition.ObjectRef> rebuiltRefs = new ArrayList<>(d.objects().size());
         for (ServiceDefinition.ObjectRef ref : d.objects()) {
             rebuiltRefs.add(new ServiceDefinition.ObjectRef(
@@ -302,7 +282,7 @@ public final class ServiceDefinitionValidator {
                 d.name(), d.description(), d.method(), d.path(), d.mode(), d.sourceId(),
                 List.copyOf(rebuiltRefs), d.outputFields(), d.parameters(), d.conditions(),
                 d.sort(), d.sql(), d.maxPageSize());
-        return new ServiceDefinitionStore.Validated(rebuilt, credView.get().revision());
+        return new ServiceDefinitionStore.Validated(rebuilt, 0L);
     }
 
     private List<ObjectStore.Item> loadObjectsInLockOrder(List<Long> objectIds) {
@@ -319,13 +299,9 @@ public final class ServiceDefinitionValidator {
         return objectIds.stream().map(loaded::get).toList();
     }
 
-    private Map<Long, String> computeMetadataHashes(long sourceId, List<ObjectStore.Item> items, boolean attested) {
+    private Map<Long, String> computeMetadataHashes(long sourceId, List<ObjectStore.Item> items) {
         Map<Long, String> result = new HashMap<>();
-        if (!attested) {
-            for (ObjectStore.Item item : items) result.put(item.id(), UNATTESTED_HASH);
-            return result;
-        }
-        try (Connection conn = credentials.open(sourceId)) {
+        try (Connection conn = connections.get(sourceId).getConnection()) {
             conn.setReadOnly(true);
             for (ObjectStore.Item item : items) {
                 List<ObjectMetadata.Column> cols = metadata.columns(conn, item.identity());
@@ -333,7 +309,7 @@ public final class ServiceDefinitionValidator {
             }
             return result;
         } catch (SQLException | GeneralSecurityException ex) {
-            throw new IllegalStateException("无法使用服务只读凭据读取物理列元数据: " + ex.getMessage(), ex);
+            throw new IllegalStateException("无法读取物理列元数据: " + ex.getMessage(), ex);
         }
     }
 

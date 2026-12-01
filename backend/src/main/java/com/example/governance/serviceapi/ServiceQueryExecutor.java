@@ -2,6 +2,7 @@ package com.example.governance.serviceapi;
 
 import com.example.governance.assets.DataSourceDefinition;
 import com.example.governance.assets.DataSourceStore;
+import com.example.governance.assets.ExecutionDataSourceProvider;
 import com.example.governance.dataobject.ObjectMetadata;
 import com.example.governance.dataobject.ObjectStore;
 import com.example.governance.query.QueryLimits;
@@ -19,7 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** Executes read-only object and validated SQL queries over dedicated attested credentials. */
+/** Executes read-only object and validated SQL queries over configured data source connections. */
 public final class ServiceQueryExecutor {
     public static final class QueryTimeoutException extends RuntimeException {
         public QueryTimeoutException(String message, Throwable cause) { super(message, cause); }
@@ -35,7 +36,7 @@ public final class ServiceQueryExecutor {
     private final DataSourceStore sources;
     private final ObjectStore objects;
     private final ObjectMetadata metadata;
-    private final ServiceCredentialStore credentials;
+    private final ExecutionDataSourceProvider connections;
     private final SqlDialectSupport dialectSupport;
     private final QueryLimits limits;
 
@@ -43,13 +44,13 @@ public final class ServiceQueryExecutor {
             DataSourceStore sources,
             ObjectStore objects,
             ObjectMetadata metadata,
-            ServiceCredentialStore credentials,
+            ExecutionDataSourceProvider connections,
             SqlDialectSupport dialectSupport,
             QueryLimits limits) {
         this.sources = sources;
         this.objects = objects;
         this.metadata = metadata;
-        this.credentials = credentials;
+        this.connections = connections;
         this.dialectSupport = dialectSupport;
         this.limits = limits;
     }
@@ -62,7 +63,7 @@ public final class ServiceQueryExecutor {
         if ("SQL".equals(definition.mode())) dialectSupport.requireVerified(engine);
 
         try (QueryLimits.Permit ignored = limits.acquire();
-             Connection conn = credentials.open(definition.sourceId())) {
+             Connection conn = connections.get(definition.sourceId()).getConnection()) {
             conn.setReadOnly(true);
             conn.setAutoCommit(false);
             try {

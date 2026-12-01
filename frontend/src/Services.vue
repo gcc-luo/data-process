@@ -24,7 +24,6 @@ const canUpdate = computed(() => can('service.definition.update'))
 const canDebug = computed(() => can('service.definition.debug'))
 const canPublish = computed(() => can('service.definition.publish'))
 const canOffline = computed(() => can('service.definition.offline'))
-const canCredential = computed(() => can('service.credential.manage') && can('datasource.source.read'))
 
 const rows = ref([])
 const total = ref(0)
@@ -42,14 +41,6 @@ const appliedFilters = ref({ keyword: '', state: '' })
 const wizardOpen = ref(false)
 const wizardServiceId = ref(null)
 const wizardStep = ref(0)
-
-const credentialDialog = ref(false)
-const credentialSourceId = ref(null)
-const credentialInfo = ref(null)
-const credentialForm = ref({ username: '', password: '' })
-const credentialLoading = ref(false)
-const credentialSaving = ref(false)
-const credentialError = ref('')
 
 const grantsDialog = ref(false)
 const grantsTitle = ref('')
@@ -173,90 +164,6 @@ async function openServiceGrants(row) {
   }
 }
 
-async function loadCredential() {
-  credentialInfo.value = null
-  credentialForm.value = { username: '', password: '' }
-  credentialError.value = ''
-  if (!credentialSourceId.value) return
-  credentialLoading.value = true
-  try {
-    const info = await serviceRequest(`/api/data-service-admin/sources/${credentialSourceId.value}/credential`)
-    credentialInfo.value = info
-    credentialForm.value = { username: info?.username || '', password: '' }
-  } catch (e) {
-    credentialError.value = e.message || '读取只读凭据失败'
-  } finally {
-    credentialLoading.value = false
-  }
-}
-
-function openCredentialDialog() {
-  credentialError.value = ''
-  credentialSourceId.value = sources.value[0]?.id || null
-  credentialDialog.value = true
-  if (credentialSourceId.value) void loadCredential()
-}
-
-function closeCredentialDialog() {
-  credentialForm.value = { username: '', password: '' }
-  credentialError.value = ''
-}
-
-async function saveCredential() {
-  credentialError.value = ''
-  if (!credentialSourceId.value) { credentialError.value = '请选择数据源'; return }
-  if (!credentialForm.value.username.trim() || !credentialForm.value.password) {
-    credentialError.value = '请输入只读账号用户名与密码'
-    return
-  }
-  credentialSaving.value = true
-  try {
-    await serviceWrite(`/api/data-service-admin/sources/${credentialSourceId.value}/credential`, 'PUT', {
-      username: credentialForm.value.username.trim(),
-      password: credentialForm.value.password,
-    })
-    credentialForm.value.password = ''
-    ElMessage.success('只读凭据已加密保存，请核验数据库账号权限后点击“核验通过”')
-    await loadCredential()
-  } catch (e) {
-    credentialError.value = e.message || '保存只读凭据失败'
-  } finally {
-    credentialSaving.value = false
-  }
-}
-
-async function attestCredential() {
-  credentialError.value = ''
-  if (!credentialSourceId.value || !credentialInfo.value?.revision) return
-  credentialSaving.value = true
-  try {
-    await serviceWrite(`/api/data-service-admin/sources/${credentialSourceId.value}/credential/attest`, 'POST', {
-      revision: credentialInfo.value.revision,
-    })
-    ElMessage.success('只读凭据已标记为核验通过')
-    await loadCredential()
-  } catch (e) {
-    credentialError.value = e.message || '核验操作失败'
-  } finally {
-    credentialSaving.value = false
-  }
-}
-
-async function deleteCredential() {
-  credentialError.value = ''
-  if (!credentialSourceId.value) return
-  credentialSaving.value = true
-  try {
-    await serviceRequest(`/api/data-service-admin/sources/${credentialSourceId.value}/credential`, { method: 'DELETE' })
-    ElMessage.success('只读凭据已删除')
-    await loadCredential()
-  } catch (e) {
-    credentialError.value = e.message || '删除只读凭据失败'
-  } finally {
-    credentialSaving.value = false
-  }
-}
-
 function clearVerifyState() {
   verifyToken.value = ''
   verifyValues.value = {}
@@ -376,7 +283,6 @@ watch(
 
 onBeforeUnmount(() => {
   verifyToken.value = ''
-  credentialForm.value.password = ''
 })
 </script>
 
@@ -404,7 +310,6 @@ onBeforeUnmount(() => {
         </div>
         <div class="list-query-actions">
           <el-button v-if="canCreate" type="primary" @click="openCreate">新增</el-button>
-          <el-button v-if="canCredential" @click="openCredentialDialog">只读凭据</el-button>
           <el-button class="refresh-button" title="刷新" aria-label="刷新" @click="loadServices"><RefreshIcon /></el-button>
         </div>
       </div>
@@ -474,61 +379,6 @@ onBeforeUnmount(() => {
       @saved="loadServices"
       @published="loadServices"
     />
-
-    <!-- Dedicated Read-Only Source Credential Dialog -->
-    <el-dialog v-model="credentialDialog" title="服务专用只读凭据" width="min(620px, 95vw)" @close="closeCredentialDialog">
-      <el-alert
-        title="JDBC setReadOnly(true) 仅是驱动提示，无法证明数据库账号无写权限。请先在目标数据库创建仅具备只读权限的独立账号并验证拒绝 INSERT/UPDATE/DELETE/DDL 与存储过程，再保存并点击“核验通过”。"
-        type="warning"
-        :closable="false"
-        show-icon
-        style="margin-bottom: 14px"
-      />
-      <el-alert v-if="credentialError" :title="credentialError" type="error" show-icon :closable="false" style="margin-bottom: 12px" />
-      <div v-loading="credentialLoading">
-        <el-form label-position="top">
-          <el-form-item label="选择数据源">
-            <el-select v-model="credentialSourceId" filterable placeholder="选择数据源" style="width: 100%" @change="loadCredential">
-              <el-option v-for="s in sources" :key="s.id" :label="`${s.name}（${s.type}）`" :value="s.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item v-if="credentialInfo" label="当前状态">
-            <el-tag :type="credentialInfo.attested ? 'success' : (credentialInfo.configured ? 'warning' : 'info')">
-              {{ credentialInfo.attested ? `已核验（修订 v${credentialInfo.revision}）` : (credentialInfo.configured ? `已配置待核验（修订 v${credentialInfo.revision}）` : '尚未配置') }}
-            </el-tag>
-          </el-form-item>
-          <el-form-item label="只读数据库账号" required>
-            <el-input v-model="credentialForm.username" maxlength="128" autocomplete="off" placeholder="例如：svc_readonly" />
-          </el-form-item>
-          <el-form-item label="账号密码" required>
-            <el-input v-model="credentialForm.password" type="password" show-password autocomplete="new-password" placeholder="保存后密码立即从浏览器内存清除" />
-          </el-form-item>
-        </el-form>
-      </div>
-      <template #footer>
-        <div class="dialog-footer-split">
-          <div>
-            <el-popconfirm v-if="credentialInfo?.configured" title="删除后依赖该数据源的所有服务将无法调试或发布，确定删除？" @confirm="deleteCredential">
-              <template #reference>
-                <el-button type="danger" plain :loading="credentialSaving">删除凭据</el-button>
-              </template>
-            </el-popconfirm>
-          </div>
-          <div class="dialog-footer-actions">
-            <el-button @click="credentialDialog = false">关闭</el-button>
-            <el-button type="primary" plain :loading="credentialSaving" @click="saveCredential">保存凭据</el-button>
-            <el-button
-              v-if="credentialInfo?.configured && !credentialInfo?.attested"
-              type="primary"
-              :loading="credentialSaving"
-              @click="attestCredential"
-            >
-              核验通过
-            </el-button>
-          </div>
-        </div>
-      </template>
-    </el-dialog>
 
     <!-- Service Authorized Spaces Dialog -->
     <el-dialog v-model="grantsDialog" :title="`已授权服务空间 · ${grantsTitle}`" width="min(620px, 94vw)">
@@ -613,8 +463,6 @@ onBeforeUnmount(() => {
 .services-page { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .list { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 14px; background: #fff; border: 1px solid var(--el-border-color-lighter); border-radius: 4px; box-shadow: var(--el-box-shadow-lighter); }
 .list .el-pagination { flex: none; padding: 12px 0 0; justify-content: flex-end; }
-.dialog-footer-split { display: flex; justify-content: space-between; align-items: center; width: 100%; }
-.dialog-footer-actions { display: flex; gap: 8px; }
 .verify-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .preview-block { border: 1px solid var(--el-border-color-lighter); border-radius: 6px; padding: 10px 12px; background: #fafcff; }
 .preview-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; color: var(--ui-text-primary); }

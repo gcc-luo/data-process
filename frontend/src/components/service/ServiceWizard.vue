@@ -61,7 +61,6 @@ const stepError = ref('')
 
 const allObjects = ref([])
 const objectDetails = ref({})
-const credentialStatus = ref(null)
 
 const debugValues = ref({})
 const debugPage = ref(1)
@@ -79,7 +78,6 @@ const canEdit = computed(() =>
 )
 const canDebug = computed(() => can('service.definition.debug'))
 const canPublish = computed(() => can('service.definition.publish'))
-const canCredential = computed(() => can('service.credential.manage') && can('datasource.source.read'))
 
 const isDirty = computed(() => JSON.stringify(toDraftPayload(draft.value)) !== lastSavedSnapshot.value)
 
@@ -175,16 +173,6 @@ async function ensureObjectDetail(id) {
   }
 }
 
-async function loadCredentialStatus(sourceId) {
-  credentialStatus.value = null
-  if (!sourceId || !canCredential.value) return
-  try {
-    credentialStatus.value = await serviceRequest(`/api/data-service-admin/sources/${sourceId}/credential`)
-  } catch {
-    credentialStatus.value = null
-  }
-}
-
 async function initWizard() {
   stepError.value = ''
   debugResult.value = null
@@ -202,7 +190,6 @@ async function initWizard() {
       draft.value = fromServerDefinition(res.definition)
       lastSavedSnapshot.value = JSON.stringify(toDraftPayload(draft.value))
       await Promise.all((draft.value.objectIds || []).map(id => ensureObjectDetail(id)))
-      await loadCredentialStatus(draft.value.sourceId)
       debugSize.value = Math.min(20, draft.value.maxPageSize || 20)
       step.value = Math.min(3, Math.max(0, props.initialStep || 0))
     } else {
@@ -212,7 +199,6 @@ async function initWizard() {
       publishedVersion.value = null
       draft.value = newDraft()
       lastSavedSnapshot.value = JSON.stringify(toDraftPayload(draft.value))
-      credentialStatus.value = null
       debugSize.value = 20
       step.value = 0
     }
@@ -247,7 +233,6 @@ function onSourceChange(sourceId) {
     conditions: [],
     sort: [],
   }
-  void loadCredentialStatus(sourceId)
 }
 
 function onModeChange(nextMode) {
@@ -487,11 +472,6 @@ function objectDisplayName(item) {
               <el-select :model-value="draft.sourceId" :disabled="!canEdit" placeholder="选择数据源" filterable @change="onSourceChange">
                 <el-option v-for="s in sources" :key="s.id" :label="`${s.name}（${s.type}）`" :value="s.id" />
               </el-select>
-              <template v-if="credentialStatus">
-                <el-tag :type="credentialStatus.attested ? 'success' : (credentialStatus.configured ? 'warning' : 'danger')" size="small">
-                  {{ credentialStatus.attested ? `只读凭据已核验 v${credentialStatus.revision}` : (credentialStatus.configured ? '只读凭据待核验' : '未配置只读凭据') }}
-                </el-tag>
-              </template>
             </div>
           </div>
 
@@ -633,7 +613,7 @@ function objectDisplayName(item) {
         <!-- Step 2: Online Draft Debug -->
         <div v-else-if="step === 2" class="step-panel">
           <el-alert
-            :title="`正在调试服务草稿（草稿修订 v${draftRevision || 1}），调试通过专用只读凭据执行，不会影响已发布的线上版本。`"
+            :title="`正在调试服务草稿（草稿修订 v${draftRevision || 1}），调试直接复用所选数据源连接在只读事务模式下执行，不会影响已发布的线上版本。`"
             type="info"
             :closable="false"
             show-icon
@@ -688,7 +668,7 @@ function objectDisplayName(item) {
         <!-- Step 3: Publish Confirmation -->
         <div v-else class="step-panel">
           <el-alert
-            title="发布将锁定当前草稿定义、所选对象结构摘要及当前数据源只读凭据修订为不可变版本，并切流对外路由 /api/data-service/{path}。"
+            title="发布将锁定当前草稿定义及所选对象物理结构摘要为不可变版本，并切流对外路由 /api/data-service/{path}。"
             type="warning"
             :closable="false"
             show-icon

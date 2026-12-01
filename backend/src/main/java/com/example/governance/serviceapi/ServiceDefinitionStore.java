@@ -183,7 +183,7 @@ public final class ServiceDefinitionStore {
         ServicePath.require(d.path());
         if (d.method() == null || !List.of("GET", "POST").contains(d.method())) throw new IllegalArgumentException("Invalid method");
         Validated valid = (forPublish ? publishValidator : draftValidator).validate(d);
-        if (valid == null || valid.definition() == null || (forPublish && valid.credentialRevision() < 1) || (!forPublish && valid.credentialRevision() < 0))
+        if (valid == null || valid.definition() == null || valid.credentialRevision() < 0)
             throw new IllegalStateException("Definition validation unavailable");
         return valid;
     }

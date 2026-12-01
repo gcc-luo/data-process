@@ -52,8 +52,8 @@ public final class PermissionCatalog {
             case "assets/objects" -> Set.of("datasource.object", "datasource.object_directory");
             case "assets/master-data" -> Set.of("datasource.master_data");
             case "tasks" -> Set.of("workflow.task", "workflow.workflow", "workflow.schedule");
-            case "services" -> Set.of("service.definition", "service.space", "service.credential");
-            case "services/manage" -> Set.of("service.definition", "service.credential");
+            case "services" -> Set.of("service.definition", "service.space");
+            case "services/manage" -> Set.of("service.definition");
             case "services/spaces" -> Set.of("service.space");
             case "reports" -> Set.of("report.report", "report.dashboard");
             default -> {
@@ -166,7 +166,6 @@ public final class PermissionCatalog {
         add(values, "service.space", "服务空间", "密钥管理", "创建与停用空间访问密钥");
         add(values, "service.space", "服务空间", "服务授权", "授权或撤销空间对服务的访问与限流");
         add(values, "service.space", "服务空间", "调用统计", "查看空间调用统计");
-        add(values, "service.credential", "服务只读凭据", "管理凭据", "配置与核验数据服务只读数据库凭据");
         add(values, "report.report", "报表管理", "查看", "读取报表");
         add(values, "report.report", "报表管理", "新增", "创建报表");
         add(values, "report.report", "报表管理", "修改", "修改报表");
@@ -362,10 +361,6 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/data-service-admin/spaces/*/keys/*/disable", "service.space.manage_key");
         route(routes, "PUT", "/api/data-service-admin/spaces/*/services/*", "service.space.manage_grant");
         route(routes, "DELETE", "/api/data-service-admin/spaces/*/services/*", "service.space.manage_grant");
-        route(routes, "GET", "/api/data-service-admin/sources/*/credential", "service.credential.manage");
-        route(routes, "PUT", "/api/data-service-admin/sources/*/credential", "service.credential.manage");
-        route(routes, "POST", "/api/data-service-admin/sources/*/credential/attest", "service.credential.manage");
-        route(routes, "DELETE", "/api/data-service-admin/sources/*/credential", "service.credential.manage");
 
         route(routes, "GET", "/api/reports", "report.report.read");
         route(routes, "POST", "/api/reports", "report.report.create");

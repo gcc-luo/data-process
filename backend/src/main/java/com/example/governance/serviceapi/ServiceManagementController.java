@@ -2,7 +2,6 @@ package com.example.governance.serviceapi;
 
 import com.example.governance.security.AccountPrincipal;
 import com.example.governance.security.AuditLog;
-import java.security.GeneralSecurityException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,14 +20,10 @@ public class ServiceManagementController {
     public record UpdateDraftRequest(long revision, ServiceDraftInput definition) {}
     public record PublishRequest(long revision) {}
     public record DebugRequest(long revision, Map<String, Object> params, Integer page, Integer size) {}
-    public record CredentialRequest(String username, String password) {}
-    public record AttestRequest(long revision) {}
-    public record CredentialResponse(boolean configured, long sourceId, String username, long revision, boolean attested) {}
     public record DebugResponse(List<Map<String, Object>> data, Map<String, Object> page, long durationMs) {}
 
     private final ServiceDefinitionStore definitions;
     private final ServiceDefinitionValidator validator;
-    private final ServiceCredentialStore credentials;
     private final ServiceQueryExecutor executor;
     private final SpaceStore spaces;
     private final SqlDialectSupport dialectSupport;
@@ -37,14 +32,12 @@ public class ServiceManagementController {
     public ServiceManagementController(
             ServiceDefinitionStore definitions,
             ServiceDefinitionValidator validator,
-            ServiceCredentialStore credentials,
             ServiceQueryExecutor executor,
             SpaceStore spaces,
             SqlDialectSupport dialectSupport,
             AuditLog audit) {
         this.definitions = definitions;
         this.validator = validator;
-        this.credentials = credentials;
         this.executor = executor;
         this.spaces = spaces;
         this.dialectSupport = dialectSupport;
@@ -138,46 +131,6 @@ public class ServiceManagementController {
     @GetMapping("/services/{id}/grants")
     public List<SpaceStore.ServiceGrantView> serviceGrants(@PathVariable long id) {
         return spaces.listGrantsForService(id);
-    }
-
-    @GetMapping("/sources/{sourceId}/credential")
-    public CredentialResponse getCredential(@PathVariable long sourceId, Authentication auth) {
-        requirePermission(auth, "datasource.source.read");
-        return credentials.view(sourceId)
-                .map(v -> new CredentialResponse(true, v.sourceId(), v.username(), v.revision(), v.attested()))
-                .orElseGet(() -> new CredentialResponse(false, sourceId, "", 0L, false));
-    }
-
-    @PutMapping("/sources/{sourceId}/credential")
-    public ResponseEntity<Void> putCredential(
-            @PathVariable long sourceId,
-            @RequestBody CredentialRequest request,
-            Authentication auth) throws GeneralSecurityException {
-        requirePermission(auth, "datasource.source.read");
-        if (request == null) throw new IllegalArgumentException("凭据参数不能为空");
-        credentials.put(sourceId, request.username(), request.password());
-        audit.success(auth, "service.credential.put", "service_credential", sourceId);
-        return ResponseEntity.noContent().build();
-    }
-
-    @PostMapping("/sources/{sourceId}/credential/attest")
-    public ResponseEntity<Void> attestCredential(
-            @PathVariable long sourceId,
-            @RequestBody AttestRequest request,
-            Authentication auth) {
-        requirePermission(auth, "datasource.source.read");
-        if (request == null || request.revision() < 1) throw new IllegalArgumentException("凭据版本号无效");
-        credentials.attest(sourceId, request.revision(), actorId(auth));
-        audit.success(auth, "service.credential.attest", "service_credential", Long.toString(sourceId), "rev=" + request.revision());
-        return ResponseEntity.noContent().build();
-    }
-
-    @DeleteMapping("/sources/{sourceId}/credential")
-    public ResponseEntity<Void> deleteCredential(@PathVariable long sourceId, Authentication auth) {
-        requirePermission(auth, "datasource.source.read");
-        credentials.delete(sourceId);
-        audit.success(auth, "service.credential.delete", "service_credential", sourceId);
-        return ResponseEntity.noContent().build();
     }
 
     @ExceptionHandler(SqlDialectSupport.SqlDialectUnverifiedException.class)

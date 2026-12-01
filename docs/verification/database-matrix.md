@@ -39,7 +39,7 @@
 2026-12-01：新增 SQLSERVER:general（SQL Server 2012+）及 Microsoft JDBC 12.4.2 档案。已有档案、DDL、分页 SQL 与节点注册自动化检查；尚无真实 SQL Server 实例，连接、元数据、主数据读写及任务执行均待端到端验证。数据对象字段注释的创建、修改及清除使用 MS_Description 扩展属性；真实 SQL Server 环境下的发布、读取及权限验证仍待完成。
 
 2026-12-01 追加（对象数据服务与企业服务空间）：
-- **H2 自动化覆盖**：V43 迁移（H2 V41→V43 清理旧表并保留数据集/数据对象、空库 V1→V43）、服务专用只读凭据加密与人工核验标记、草稿乐观锁与不可变发布快照/物理列指纹比对/同路由冲突、企业服务空间多密钥轮换与并发每分钟限流、单对象参数化查询编排与执行、JSqlParser 4.9 正向 AST 白名单、`/api/data-service/**` 无状态 Bearer 鉴权及重复参数拒绝、前端 `service-form.test.js`（6 项）与全量前端单元测试（93 项）及 Vite 构建均已在 H2/本地节点通过自动化验证。
+- **H2 自动化覆盖**：V43/V44 迁移（H2 V41→V44 清理旧表与独立凭据表并保留数据集/数据对象、空库 V1→V44）、直接复用数据源连接并在只读事务模式下查询、草稿乐观锁与不可变发布快照/物理列指纹比对/同路由冲突、企业服务空间多密钥轮换与并发每分钟限流、单对象参数化查询编排与执行、JSqlParser 4.9 正向 AST 白名单、`/api/data-service/**` 无状态 Bearer 鉴权及重复参数拒绝、前端 `service-form.test.js`（6 项）与全量前端单元测试（93 项）及 Vite 构建均已在 H2/本地节点通过自动化验证。
 - **真实数据库与方言 SQL 安全状态（fail-closed）**：`SqlDialectSupport` 默认将 MySQL、PostgreSQL、Oracle、SQL Server 全部标记为 `UNVERIFIED`（拒绝 SQL 模式发布与执行，需显式配置 `governance.data-service.verified-sql-dialects` 且经实库核验后启用）。以下真实环境端到端验证与只读账号拒写验证当前**全部未验证（无真实环境）**：
   - MySQL（V42→V43 停写维护窗口升级、外键与只读账号权限及方言 SQL）：未验证（无真实环境；已提供条件集成测试 `MySqlServiceMigrationTest`）
   - PostgreSQL（连接、分页、物理指纹、只读账号拒写及方言 SQL）：未验证（无真实环境）

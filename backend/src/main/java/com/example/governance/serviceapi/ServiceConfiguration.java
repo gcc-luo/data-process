@@ -1,8 +1,7 @@
 package com.example.governance.serviceapi;
 
-import com.example.governance.assets.CredentialCipher;
 import com.example.governance.assets.DataSourceStore;
-import com.example.governance.assets.driver.ConnectionFactory;
+import com.example.governance.assets.ExecutionDataSourceProvider;
 import com.example.governance.dataobject.ObjectMetadata;
 import com.example.governance.dataobject.ObjectStore;
 import com.example.governance.query.QueryLimits;
@@ -17,16 +16,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 @Configuration
 public class ServiceConfiguration {
     @Bean
-    ServiceCredentialStore serviceCredentialStore(
-            JdbcTemplate jdbc,
-            PlatformTransactionManager manager,
-            CredentialCipher cipher,
-            DataSourceStore sources,
-            ConnectionFactory factory) {
-        return new ServiceCredentialStore(jdbc, manager, cipher, sources, factory);
-    }
-
-    @Bean
     SqlDialectSupport sqlDialectSupport(
             @Value("${governance.data-service.verified-sql-dialects:}") List<String> verifiedDialects) {
         return new SqlDialectSupport(verifiedDialects);
@@ -38,10 +27,10 @@ public class ServiceConfiguration {
             DataSourceStore sources,
             ObjectStore objects,
             ObjectMetadata metadata,
-            ServiceCredentialStore credentials,
+            ExecutionDataSourceProvider connections,
             SqlDialectSupport dialectSupport,
             QueryLimits limits) {
-        return new ServiceDefinitionValidator(jdbc, sources, objects, metadata, credentials, dialectSupport, limits);
+        return new ServiceDefinitionValidator(jdbc, sources, objects, metadata, connections, dialectSupport, limits);
     }
 
     @Bean
@@ -69,9 +58,9 @@ public class ServiceConfiguration {
             DataSourceStore sources,
             ObjectStore objects,
             ObjectMetadata metadata,
-            ServiceCredentialStore credentials,
+            ExecutionDataSourceProvider connections,
             SqlDialectSupport dialectSupport,
             QueryLimits limits) {
-        return new ServiceQueryExecutor(sources, objects, metadata, credentials, dialectSupport, limits);
+        return new ServiceQueryExecutor(sources, objects, metadata, connections, dialectSupport, limits);
     }
 }

@@ -62,7 +62,6 @@ class ExternalObjectServiceApiTest {
         jdbc.update("DELETE FROM object_service_draft_refs");
         jdbc.update("DELETE FROM object_service_versions");
         jdbc.update("DELETE FROM object_services");
-        jdbc.update("DELETE FROM service_source_credentials");
         jdbc.update("DELETE FROM data_object_fields");
         jdbc.update("DELETE FROM data_objects");
         jdbc.update("DELETE FROM object_directories");
@@ -83,7 +82,7 @@ class ExternalObjectServiceApiTest {
                 + "(10,'service.definition.debug'),(10,'service.definition.publish'),(10,'service.definition.offline'),"
                 + "(10,'service.space.read'),(10,'service.space.create'),(10,'service.space.update'),"
                 + "(10,'service.space.disable'),(10,'service.space.manage_key'),(10,'service.space.manage_grant'),"
-                + "(10,'service.space.read_usage'),(10,'service.credential.manage')");
+                + "(10,'service.space.read_usage')");
 
         bizDb = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
         var bizJdbc = new JdbcTemplate(bizDb);
@@ -114,19 +113,7 @@ class ExternalObjectServiceApiTest {
     @Test void fullGetAndPostLifecycleIsolationQuotaAndFailClosedChecks() throws Exception {
         var session = login();
 
-        // 1. Configure and attest dedicated read-only credential
-        mvc.perform(put("/api/data-service-admin/sources/" + sourceId + "/credential").session(session).with(csrf())
-                .contentType("application/json").content("{\"username\":\"ro_reader\",\"password\":\"ro_pass\"}"))
-                .andExpect(status().isNoContent());
-        mvc.perform(get("/api/data-service-admin/sources/" + sourceId + "/credential").session(session))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.attested").value(false))
-                .andExpect(jsonPath("$.password").doesNotExist());
-        mvc.perform(post("/api/data-service-admin/sources/" + sourceId + "/credential/attest").session(session).with(csrf())
-                .contentType("application/json").content("{\"revision\":1}"))
-                .andExpect(status().isNoContent());
-
-        // 2. Create GET object service and verify object deletion is now blocked
+        // 1. Create GET object service and verify object deletion is now blocked
         String getDraftBody = """
             {
               "name":"客户信息查询",

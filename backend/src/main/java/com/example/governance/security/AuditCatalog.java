@@ -29,7 +29,6 @@ public final class AuditCatalog {
             Map.entry("service.create", "新增数据服务"), Map.entry("service.draft", "保存服务草稿"), Map.entry("service.debug", "调试数据服务"), Map.entry("service.publish", "发布数据服务"), Map.entry("service.offline", "下线数据服务"),
             Map.entry("service.submit", "提交发布申请"), Map.entry("service.withdraw", "撤回发布申请"), Map.entry("service.approve", "审批发布申请"), Map.entry("service.grant", "授予调用方访问"), Map.entry("service.revoke", "撤销调用方访问"), Map.entry("service.caller.create", "新增调用方"), Map.entry("service.caller.disable", "停用调用方"),
             Map.entry("service.space.create", "新增服务空间"), Map.entry("service.space.update", "修改服务空间"), Map.entry("service.space.disable", "停用服务空间"), Map.entry("service.space.key.create", "创建空间密钥"), Map.entry("service.space.key.disable", "停用空间密钥"), Map.entry("service.space.grant", "授权服务空间"), Map.entry("service.space.revoke", "撤销空间授权"),
-            Map.entry("service.credential.put", "配置服务凭据"), Map.entry("service.credential.attest", "核验服务凭据"), Map.entry("service.credential.delete", "删除服务凭据"),
             Map.entry("report.create", "新增报表"), Map.entry("report.update", "修改报表"), Map.entry("report.delete", "删除报表"),
             Map.entry("dashboard.create", "新增看板"), Map.entry("dashboard.update", "修改看板"), Map.entry("dashboard.delete", "删除看板"),
             Map.entry("audit.purge", "审计清理"));
@@ -37,7 +36,7 @@ public final class AuditCatalog {
     private static final Map<String, String> OBJECT_TYPES = Map.ofEntries(
             Map.entry("user", "用户"), Map.entry("account", "账号"), Map.entry("department", "部门"), Map.entry("role", "角色"), Map.entry("menu", "菜单"), Map.entry("dictionary", "数据字典"), Map.entry("dictionary_directory", "字典目录"), Map.entry("data_object", "数据对象"), Map.entry("object_directory", "数据对象目录"), Map.entry("master_data_record", "主数据记录"),
             Map.entry("datasource", "数据源"), Map.entry("driver", "JDBC 驱动"), Map.entry("dataset", "数据集"), Map.entry("task", "任务"), Map.entry("task_directory", "任务目录"), Map.entry("task_run", "任务运行"), Map.entry("workflow", "工作流"), Map.entry("run", "运行实例"),
-            Map.entry("schedule", "调度"), Map.entry("realtime", "实时同步"), Map.entry("service", "数据服务"), Map.entry("caller", "调用方"), Map.entry("service_space", "服务空间"), Map.entry("service_key", "空间密钥"), Map.entry("service_credential", "服务凭据"), Map.entry("report", "报表"), Map.entry("dashboard", "看板"));
+            Map.entry("schedule", "调度"), Map.entry("realtime", "实时同步"), Map.entry("service", "数据服务"), Map.entry("caller", "调用方"), Map.entry("service_space", "服务空间"), Map.entry("service_key", "空间密钥"), Map.entry("report", "报表"), Map.entry("dashboard", "看板"));
 
     private static final Map<String, String> RESULTS = Map.of("SUCCESS", "成功", "FAILURE", "失败");
 
