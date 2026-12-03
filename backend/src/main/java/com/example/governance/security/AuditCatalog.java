@@ -38,6 +38,17 @@ public final class AuditCatalog {
             Map.entry("bi.dataset.update", "修改BI数据集"),
             Map.entry("bi.dataset.delete", "删除BI数据集"),
             Map.entry("bi.dataset.sync", "同步BI数据集字段"),
+            Map.entry("bi.dashboard.folder.create", "新增BI仪表板目录"),
+            Map.entry("bi.dashboard.folder.update", "修改BI仪表板目录"),
+            Map.entry("bi.dashboard.folder.delete", "删除BI仪表板目录"),
+            Map.entry("bi.dashboard.create", "新增BI仪表板"),
+            Map.entry("bi.dashboard.update", "修改BI仪表板"),
+            Map.entry("bi.dashboard.delete", "删除BI仪表板"),
+            Map.entry("bi.dashboard.publish", "发布BI仪表板"),
+            Map.entry("bi.dashboard.unpublish", "撤回BI仪表板"),
+            Map.entry("bi.chart.create", "新增BI图表"),
+            Map.entry("bi.chart.update", "修改BI图表"),
+            Map.entry("bi.chart.delete", "删除BI图表"),
             Map.entry("audit.purge", "审计清理"));
 
     private static final Map<String, String> OBJECT_TYPES = Map.ofEntries(
@@ -45,7 +56,10 @@ public final class AuditCatalog {
             Map.entry("datasource", "数据源"), Map.entry("driver", "JDBC 驱动"), Map.entry("dataset", "数据集"), Map.entry("task", "任务"), Map.entry("task_directory", "任务目录"), Map.entry("task_run", "任务运行"), Map.entry("workflow", "工作流"), Map.entry("run", "运行实例"),
             Map.entry("schedule", "调度"), Map.entry("realtime", "实时同步"), Map.entry("service", "数据服务"), Map.entry("caller", "调用方"), Map.entry("service_space", "服务空间"), Map.entry("service_key", "空间密钥"), Map.entry("report", "报表"), Map.entry("dashboard", "看板"),
             Map.entry("bi_dataset_folder", "BI数据集目录"),
-            Map.entry("bi_dataset", "BI数据集"));
+            Map.entry("bi_dataset", "BI数据集"),
+            Map.entry("bi_dashboard_folder", "BI仪表板目录"),
+            Map.entry("bi_dashboard", "BI仪表板"),
+            Map.entry("bi_chart", "BI图表"));
 
     private static final Map<String, String> RESULTS = Map.of("SUCCESS", "成功", "FAILURE", "失败");
 

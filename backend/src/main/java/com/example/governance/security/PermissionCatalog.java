@@ -42,7 +42,8 @@ public final class PermissionCatalog {
             case "services", "services/manage" -> "service.definition";
             case "services/spaces" -> "service.space";
             case "reports" -> "report.report";
-            case "bi", "bi/datasets" -> "bi.dataset";
+            case "bi", "bi/dashboards" -> "bi.dashboard";
+            case "bi/datasets" -> "bi.dataset";
             default -> null;
         };
     }
@@ -57,7 +58,7 @@ public final class PermissionCatalog {
             case "services/manage" -> Set.of("service.definition");
             case "services/spaces" -> Set.of("service.space");
             case "reports" -> Set.of("report.report", "report.dashboard");
-            case "bi" -> Set.of("bi.dataset");
+            case "bi" -> Set.of("bi.dashboard", "bi.dataset");
             default -> {
                 String module = moduleForComponent(component);
                 yield module == null ? Set.of() : Set.of(module);
@@ -184,6 +185,11 @@ public final class PermissionCatalog {
         add(values, "bi.dataset", "BI数据集", "修改", "修改数据集目录、定义与字段配置");
         add(values, "bi.dataset", "BI数据集", "删除", "删除数据集目录与数据集");
         add(values, "bi.dataset", "BI数据集", "预览", "预览数据集、解析SQL列及校验计算字段");
+        add(values, "bi.dashboard", "BI仪表板", "查看", "读取仪表板目录、定义与图表数据");
+        add(values, "bi.dashboard", "BI仪表板", "新增", "创建仪表板目录与仪表板");
+        add(values, "bi.dashboard", "BI仪表板", "修改", "编辑仪表板布局与图表配置");
+        add(values, "bi.dashboard", "BI仪表板", "删除", "删除仪表板目录与仪表板");
+        add(values, "bi.dashboard", "BI仪表板", "发布", "发布或撤回仪表板");
         return List.copyOf(values);
     }
 
@@ -400,6 +406,22 @@ public final class PermissionCatalog {
         route(routes, "PUT", "/api/bi/datasets/*", "bi.dataset.update");
         route(routes, "DELETE", "/api/bi/datasets/*", "bi.dataset.delete");
         route(routes, "POST", "/api/bi/datasets/*/sync-fields", "bi.dataset.update");
+        route(routes, "GET", "/api/bi/dashboards/tree", "bi.dashboard.read");
+        route(routes, "POST", "/api/bi/dashboards/folders", "bi.dashboard.create");
+        route(routes, "PUT", "/api/bi/dashboards/folders/*", "bi.dashboard.update");
+        route(routes, "DELETE", "/api/bi/dashboards/folders/*", "bi.dashboard.delete");
+        route(routes, "POST", "/api/bi/dashboards/*/publish", "bi.dashboard.publish");
+        route(routes, "POST", "/api/bi/dashboards/*/unpublish", "bi.dashboard.publish");
+        route(routes, "GET", "/api/bi/dashboards/*", "bi.dashboard.read");
+        route(routes, "POST", "/api/bi/dashboards", "bi.dashboard.create");
+        route(routes, "PUT", "/api/bi/dashboards/*", "bi.dashboard.update");
+        route(routes, "DELETE", "/api/bi/dashboards/*", "bi.dashboard.delete");
+        route(routes, "GET", "/api/bi/charts/dashboard/*", "bi.dashboard.read");
+        route(routes, "POST", "/api/bi/charts/data", "bi.dashboard.read");
+        route(routes, "POST", "/api/bi/charts/field-values", "bi.dashboard.read");
+        route(routes, "POST", "/api/bi/charts", "bi.dashboard.update");
+        route(routes, "PUT", "/api/bi/charts/*", "bi.dashboard.update");
+        route(routes, "DELETE", "/api/bi/charts/*", "bi.dashboard.update");
         return List.copyOf(routes);
     }
 
