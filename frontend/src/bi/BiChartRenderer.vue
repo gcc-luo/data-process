@@ -6,6 +6,7 @@ import { biDashboardApi } from './bi-dashboard-api.js'
 import { buildEChartsOption, buildKpiView, buildS2Config } from './bi-chart-model.js'
 
 const props = defineProps({
+  queryData: { type: Function, default: biDashboardApi.queryChartData },
   chart: { type: Object, required: true },
   extraFilters: { type: Array, default: () => [] },
   theme: { type: String, default: 'light' },
@@ -47,7 +48,7 @@ async function load() {
   loading.value = true
   errorText.value = ''
   try {
-    const data = await biDashboardApi.queryChartData({
+    const data = await props.queryData({
       datasetId: props.chart.datasetId,
       queryConfig: props.chart.queryConfig,
       extraFilters: props.extraFilters,

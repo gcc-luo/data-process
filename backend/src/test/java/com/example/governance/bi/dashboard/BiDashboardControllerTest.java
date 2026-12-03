@@ -74,6 +74,8 @@ class BiDashboardControllerTest {
     @BeforeEach
     void setup() throws Exception {
         jdbc.update("DELETE FROM audit_events");
+        jdbc.update("DELETE FROM bi_screens");
+        jdbc.update("DELETE FROM bi_screen_groups");
         jdbc.update("DELETE FROM bi_charts");
         jdbc.update("DELETE FROM bi_dashboards");
         jdbc.update("DELETE FROM bi_dashboard_groups");
@@ -149,6 +151,65 @@ class BiDashboardControllerTest {
                 + "(10,'bi.dashboard.delete'),(10,'bi.dashboard.publish'),"
                 + "(10,'bi.dataset.read'),(10,'bi.dataset.create'),(10,'bi.dataset.update'),"
                 + "(10,'bi.dataset.delete'),(10,'bi.dataset.preview')");
+    }
+
+    @Test
+    void screenPermissionsAndLifecycleAreIndependentOfDashboards() throws Exception {
+        var session = login();
+        mvc.perform(get("/api/bi/screens/tree").session(session)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/bi/screens/chart-data").session(session).with(csrf()))
+                .andExpect(status().isForbidden());
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES "
+                + "(10,'bi.screen.read'),(10,'bi.screen.create'),(10,'bi.screen.update'),"
+                + "(10,'bi.screen.delete'),(10,'bi.screen.publish')");
+        session = login();
+
+        var folder = mvc.perform(post("/api/bi/screens/folders").session(session).with(csrf())
+                        .contentType("application/json").content("{\"name\":\"投屏目录\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        long folderId = mapper.readTree(folder.getResponse().getContentAsByteArray()).path("id").asLong();
+        String definition = """
+                {"parentId":%d,"name":"运营大屏","config":{"width":1920,"height":1080,"theme":"ocean"},
+                 "pages":[{"id":"main","name":"主屏","items":[{"id":"heading","name":"标题","type":"text",
+                   "text":"运营监控","x":120,"y":30,"width":400,"height":80}]}]}
+                """.formatted(folderId);
+        var created = mvc.perform(post("/api/bi/screens").session(session).with(csrf())
+                        .contentType("application/json").content(definition))
+                .andExpect(status().isCreated()).andReturn();
+        long screenId = mapper.readTree(created.getResponse().getContentAsByteArray()).path("id").asLong();
+        String path = "/api/bi/screens/" + screenId;
+        mvc.perform(get("/api/bi/screens/tree").session(session).param("keyword", "运营"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[1].screenId").value(screenId));
+        mvc.perform(put(path).session(session).with(csrf()).contentType("application/json")
+                        .content(definition.replace("运营监控", "销售监控")))
+                .andExpect(status().isNoContent());
+        mvc.perform(post(path + "/publish").session(session).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get(path).session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PUBLISHED"))
+                .andExpect(jsonPath("$.pages[0].items[0].text").value("销售监控"));
+        mvc.perform(put(path).session(session).with(csrf()).contentType("application/json")
+                        .content(definition.replace("运营监控", "待发布监控")))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(path + "/published").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pages[0].items[0].text").value("销售监控"));
+        mvc.perform(get(path).session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pages[0].items[0].text").value("待发布监控"));
+        mvc.perform(post(path + "/restore").session(session).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get(path).session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pages[0].items[0].text").value("销售监控"));
+        mvc.perform(put(path).session(session).with(csrf()).contentType("application/json").content(definition))
+                .andExpect(status().isNoContent());
+        mvc.perform(post(path + "/publish").session(session).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get(path + "/published").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pages[0].items[0].text").value("运营监控"));
+        mvc.perform(post(path + "/unpublish").session(session).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get(path + "/published").session(session)).andExpect(status().isNotFound());
+        mvc.perform(delete("/api/bi/screens/folders/" + folderId).session(session).with(csrf()))
+                .andExpect(status().isConflict());
+        mvc.perform(delete(path).session(session).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/bi/screens/folders/" + folderId).session(session).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(path).session(session)).andExpect(status().isNotFound());
     }
 
     @Test

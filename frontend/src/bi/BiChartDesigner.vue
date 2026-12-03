@@ -6,6 +6,7 @@ import { biDatasetApi } from './bi-dataset-api.js'
 import { CHART_TYPES, COLOR_PALETTES, createDefaultQueryConfig, createDefaultStyleConfig } from './bi-chart-model.js'
 
 const props = defineProps({
+  queryData: Function,
   modelValue: { type: Object, default: () => ({}) },
 })
 const emit = defineEmits(['confirm', 'cancel'])
@@ -174,7 +175,7 @@ watch(() => draft.datasetId, () => {}, { flush: 'post' })
 
       <section class="col-preview">
         <div class="preview-box">
-          <BiChartRenderer v-if="draft.datasetId" :chart="rendererChart" :refresh-key="refreshKey" @loaded="onLoaded" />
+          <BiChartRenderer v-if="draft.datasetId" :chart="rendererChart" :query-data="queryData" :refresh-key="refreshKey" @loaded="onLoaded" />
           <el-empty v-else description="选择数据集并拖入字段后预览" />
         </div>
         <div v-if="meta" class="preview-meta">

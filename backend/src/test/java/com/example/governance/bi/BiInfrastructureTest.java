@@ -23,7 +23,7 @@ class BiInfrastructureTest {
         assertEquals("bi.dataset", PermissionCatalog.moduleForComponent("bi/datasets"));
         assertEquals("bi.dashboard", PermissionCatalog.moduleForComponent("bi/dashboards"));
         assertEquals("bi.dashboard", PermissionCatalog.moduleForComponent("bi"));
-        assertEquals(Set.of("bi.dashboard", "bi.dataset"), PermissionCatalog.modulesForComponent("bi"));
+        assertEquals(Set.of("bi.dashboard", "bi.dataset", "bi.screen"), PermissionCatalog.modulesForComponent("bi"));
         assertEquals("bi.dataset.read", PermissionCatalog.permissionFor(HttpMethod.GET, "/api/bi/datasets/tree"));
         assertEquals("bi.dataset.create", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/datasets/folders"));
         assertEquals("bi.dataset.update", PermissionCatalog.permissionFor(HttpMethod.PUT, "/api/bi/datasets/12"));

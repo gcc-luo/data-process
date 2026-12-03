@@ -27,7 +27,7 @@ import java.util.Map;
 
 /** REST API for BI chart definitions, chart data queries, and filter candidate-value queries. */
 @RestController
-@RequestMapping("/api/bi/charts")
+@RequestMapping("/api/bi")
 public class BiChartController {
 
     private final BiChartStore charts;
@@ -43,12 +43,12 @@ public class BiChartController {
         this.audit = audit;
     }
 
-    @GetMapping("/dashboard/{dashboardId}")
+    @GetMapping("/charts/dashboard/{dashboardId}")
     public List<ChartDetail> listByDashboard(@PathVariable long dashboardId) {
         return charts.listByDashboard(dashboardId);
     }
 
-    @PostMapping
+    @PostMapping("/charts")
     public ResponseEntity<Map<String, Object>> create(
             @RequestBody(required = false) SaveChartRequest req,
             Authentication auth) {
@@ -61,7 +61,7 @@ public class BiChartController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", id));
     }
 
-    @PutMapping("/{id}")
+    @PutMapping("/charts/{id}")
     public ResponseEntity<Void> update(
             @PathVariable long id,
             @RequestBody(required = false) SaveChartRequest req,
@@ -77,7 +77,7 @@ public class BiChartController {
         return ResponseEntity.noContent().build();
     }
 
-    @DeleteMapping("/{id}")
+    @DeleteMapping("/charts/{id}")
     public ResponseEntity<Void> delete(@PathVariable long id, Authentication auth) {
         userId(auth);
         if (!charts.delete(id)) {
@@ -87,7 +87,7 @@ public class BiChartController {
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/data")
+    @PostMapping({"/charts/data", "/screens/chart-data"})
     public ResponseEntity<?> data(@RequestBody(required = false) ChartDataRequest req) {
         if (req == null) {
             throw new IllegalArgumentException("图表查询请求不能为空");
@@ -100,7 +100,7 @@ public class BiChartController {
         }
     }
 
-    @PostMapping("/field-values")
+    @PostMapping("/charts/field-values")
     public ResponseEntity<?> fieldValues(@RequestBody(required = false) FieldValuesRequest req) {
         if (req == null) {
             throw new IllegalArgumentException("字段候选值查询请求不能为空");

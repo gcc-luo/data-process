@@ -43,6 +43,7 @@ public final class PermissionCatalog {
             case "services/spaces" -> "service.space";
             case "reports" -> "report.report";
             case "bi", "bi/dashboards" -> "bi.dashboard";
+            case "bi/screens" -> "bi.screen";
             case "bi/datasets" -> "bi.dataset";
             default -> null;
         };
@@ -58,7 +59,7 @@ public final class PermissionCatalog {
             case "services/manage" -> Set.of("service.definition");
             case "services/spaces" -> Set.of("service.space");
             case "reports" -> Set.of("report.report", "report.dashboard");
-            case "bi" -> Set.of("bi.dashboard", "bi.dataset");
+            case "bi" -> Set.of("bi.dashboard", "bi.dataset", "bi.screen");
             default -> {
                 String module = moduleForComponent(component);
                 yield module == null ? Set.of() : Set.of(module);
@@ -190,6 +191,11 @@ public final class PermissionCatalog {
         add(values, "bi.dashboard", "BI仪表板", "修改", "编辑仪表板布局与图表配置");
         add(values, "bi.dashboard", "BI仪表板", "删除", "删除仪表板目录与仪表板");
         add(values, "bi.dashboard", "BI仪表板", "发布", "发布或撤回仪表板");
+        add(values, "bi.screen", "BI大屏", "查看", "读取大屏目录、定义与图表数据");
+        add(values, "bi.screen", "BI大屏", "新增", "创建大屏目录与大屏");
+        add(values, "bi.screen", "BI大屏", "修改", "编辑大屏布局与图表配置");
+        add(values, "bi.screen", "BI大屏", "删除", "删除大屏目录与大屏");
+        add(values, "bi.screen", "BI大屏", "发布", "发布或撤回大屏");
         return List.copyOf(values);
     }
 
@@ -416,6 +422,19 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/bi/dashboards", "bi.dashboard.create");
         route(routes, "PUT", "/api/bi/dashboards/*", "bi.dashboard.update");
         route(routes, "DELETE", "/api/bi/dashboards/*", "bi.dashboard.delete");
+        route(routes, "GET", "/api/bi/screens/tree", "bi.screen.read");
+        route(routes, "POST", "/api/bi/screens/folders", "bi.screen.create");
+        route(routes, "PUT", "/api/bi/screens/folders/*", "bi.screen.update");
+        route(routes, "DELETE", "/api/bi/screens/folders/*", "bi.screen.delete");
+        route(routes, "POST", "/api/bi/screens/*/publish", "bi.screen.publish");
+        route(routes, "POST", "/api/bi/screens/*/unpublish", "bi.screen.publish");
+        route(routes, "GET", "/api/bi/screens/*/published", "bi.screen.read");
+        route(routes, "GET", "/api/bi/screens/*", "bi.screen.update");
+        route(routes, "POST", "/api/bi/screens/*/restore", "bi.screen.update");
+        route(routes, "POST", "/api/bi/screens", "bi.screen.create");
+        route(routes, "PUT", "/api/bi/screens/*", "bi.screen.update");
+        route(routes, "DELETE", "/api/bi/screens/*", "bi.screen.delete");
+        route(routes, "POST", "/api/bi/screens/chart-data", "bi.screen.read");
         route(routes, "GET", "/api/bi/charts/dashboard/*", "bi.dashboard.read");
         route(routes, "POST", "/api/bi/charts/data", "bi.dashboard.read");
         route(routes, "POST", "/api/bi/charts/field-values", "bi.dashboard.read");

@@ -4,7 +4,7 @@ import { authorizedRequest, sessionExpired } from '../auth.js'
 const DASHBOARD_BASE = '/api/bi/dashboards'
 const CHART_BASE = '/api/bi/charts'
 
-function buildQuery(params = {}) {
+export function buildQuery(params = {}) {
   const qs = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== '') {
@@ -15,7 +15,7 @@ function buildQuery(params = {}) {
   return text ? `?${text}` : ''
 }
 
-async function request(path, options = {}) {
+export async function request(path, options = {}) {
   const method = (options.method || 'GET').toUpperCase()
   const response = method !== 'GET'
     ? await authorizedRequest(path, options)
@@ -37,7 +37,7 @@ async function request(path, options = {}) {
   return text ? JSON.parse(text) : null
 }
 
-function write(path, method, body) {
+export function write(path, method, body) {
   return request(path, {
     method,
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },

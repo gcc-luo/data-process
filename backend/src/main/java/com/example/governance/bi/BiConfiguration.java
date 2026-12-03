@@ -9,6 +9,8 @@ import com.example.governance.bi.dashboard.BiDashboardStore;
 import com.example.governance.bi.dataset.BiDatasetGroupStore;
 import com.example.governance.bi.dataset.BiDatasetStore;
 import com.example.governance.bi.engine.BiQueryEngine;
+import com.example.governance.bi.screen.BiScreenGroupStore;
+import com.example.governance.bi.screen.BiScreenStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -55,6 +57,17 @@ public class BiConfiguration {
             BiDashboardGroupStore groupStore,
             BiChartStore chartStore) {
         return new BiDashboardStore(jdbc, txManager, mapper, groupStore, chartStore);
+    }
+
+    @Bean
+    BiScreenGroupStore biScreenGroupStore(JdbcTemplate jdbc, PlatformTransactionManager txManager) {
+        return new BiScreenGroupStore(jdbc, txManager);
+    }
+
+    @Bean
+    BiScreenStore biScreenStore(JdbcTemplate jdbc, PlatformTransactionManager txManager,
+                                ObjectMapper mapper, BiScreenGroupStore groups) {
+        return new BiScreenStore(jdbc, txManager, mapper, groups);
     }
 
     @Bean
