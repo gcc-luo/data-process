@@ -113,19 +113,21 @@ class BiQueryEngineTest {
         assertEquals(2, innerRes.rows().size());
         assertFalse(innerRes.rows().stream().anyMatch(r -> r.get("客户名称") == null));
 
-        // Federated SQL node (using DS_<sourceId> schema) joined with DB node
-        var fedSqlRoot = new UnionNode("n_1", idA, "SQL", null, null, null,
-                "SELECT ID, CUSTOMER_ID, AMOUNT, COST FROM DS_" + idA + ".ORDERS WHERE AMOUNT >= ${min_amt}",
-                "t1", null, List.of(), List.of(innerChild));
+        // Federated native SQL node (without DS_<id> prefix) joined with DB node
+        var fedSqlChild = new UnionNode("n_2", idB, "SQL", null, null, null,
+                "SELECT id, name FROM customers WHERE region = ${region}",
+                "t2", "INNER", List.of(new JoinField("CUSTOMER_ID", "ID")), List.of());
+        var fedSqlRoot = new UnionNode("n_1", idA, "DB", null, null, "ORDERS", null, "t1", null, List.of(), List.of(fedSqlChild));
         var fedSqlRes = engine.preview(new PreviewRequest(
                 fedSqlRoot,
-                List.of(new SqlParam("min_amt", "NUMBER", "100", "")),
+                List.of(new SqlParam("region", "TEXT", "East", "")),
                 fedFields,
-                Map.of("min_amt", "100"),
+                Map.of("region", "East"),
                 10));
         assertEquals("FEDERATED", fedSqlRes.executedMode());
         assertEquals(1, fedSqlRes.rows().size());
         assertEquals("Alice", fedSqlRes.rows().get(0).get("客户名称"));
+        assertEquals(0, new BigDecimal("80.00").compareTo(new BigDecimal(String.valueOf(fedSqlRes.rows().get(0).get("毛利")))));
     }
 
     @Test
@@ -188,18 +190,28 @@ class BiQueryEngineTest {
         assertEquals(100, BiQueryEngine.clampLimit(null));
         assertEquals(1000, BiQueryEngine.clampLimit(5000));
 
-        String rawErr = "Connection to secret-db.corp.local failed; password=TopSecret123&passwd=abc&pwd=xyz";
-        String sanitized = BiQueryEngine.sanitizeMessage(rawErr, List.of(store.find(idA).orElseThrow()));
+        String rawErr = "Connection to jdbc:mysql://admin:UriPass99@secret-db.corp.local:3306/app failed; "
+                + "password='TopSecret123'&passwd=\"qPass\"&pass=p1&pwd=xyz&secret=secVal&token=tokVal";
+        String sanitized = BiQueryEngine.sanitizeMessage(rawErr, List.of(
+                store.find(idA).orElseThrow(),
+                new DataSourceDefinition("short", "H2:2.x", "db", 9092, "dbShort", "sa")));
         assertFalse(sanitized.contains("TopSecret123"));
-        assertFalse(sanitized.contains("abc"));
+        assertFalse(sanitized.contains("qPass"));
+        assertFalse(sanitized.contains("p1"));
         assertFalse(sanitized.contains("xyz"));
+        assertFalse(sanitized.contains("secVal"));
+        assertFalse(sanitized.contains("tokVal"));
+        assertFalse(sanitized.contains("UriPass99"));
         assertFalse(sanitized.contains("secret-db.corp.local"));
-        assertTrue(sanitized.contains("[host]"));
+        assertTrue(sanitized.contains("jdbc:mysql://admin:******@[host]:3306/app"));
         assertTrue(sanitized.contains("password=******"));
         assertTrue(sanitized.contains("passwd=******"));
+        assertTrue(sanitized.contains("pass=******"));
         assertTrue(sanitized.contains("pwd=******"));
+        assertTrue(sanitized.contains("secret=******"));
+        assertTrue(sanitized.contains("token=******"));
 
-        // Verify preview wraps execution errors with sanitized IllegalStateException
+        // Verify preview wraps execution errors with sanitized IllegalStateException and drops raw cause
         javax.sql.DataSource failingDs = new org.springframework.jdbc.datasource.AbstractDataSource() {
             @Override public Connection getConnection() throws java.sql.SQLException {
                 throw new java.sql.SQLException("Connect failed to secret-db.corp.local password=LivePassword99");
@@ -211,9 +223,37 @@ class BiQueryEngineTest {
         var failingEngine = new BiQueryEngine(store, id -> failingDs);
         var ex = assertThrows(IllegalStateException.class,
                 () -> failingEngine.preview(new PreviewRequest(union, List.of(), fields, Map.of(), 10)));
+        assertNull(ex.getCause());
         assertFalse(ex.getMessage().contains("LivePassword99"));
         assertFalse(ex.getMessage().contains("secret-db.corp.local"));
         assertTrue(ex.getMessage().contains("[host]"));
         assertTrue(ex.getMessage().contains("password=******"));
+
+        // Verify SQLTimeoutException maps to BiQueryTimeoutException without exposing raw cause
+        javax.sql.DataSource timeoutDs = new org.springframework.jdbc.datasource.AbstractDataSource() {
+            @Override public Connection getConnection() throws java.sql.SQLException {
+                throw new java.sql.SQLException("wrapper", new java.sql.SQLTimeoutException("driver timeout password=Secret"));
+            }
+            @Override public Connection getConnection(String username, String password) throws java.sql.SQLException {
+                return getConnection();
+            }
+        };
+        var timeoutEngine = new BiQueryEngine(store, id -> timeoutDs);
+        var timeoutEx = assertThrows(BiQueryEngine.BiQueryTimeoutException.class,
+                () -> timeoutEngine.preview(new PreviewRequest(union, List.of(), fields, Map.of(), 10)));
+        assertNull(timeoutEx.getCause());
+        assertTrue(timeoutEx.getMessage().contains("超时"));
+    }
+
+    @Test
+    void twoPassCalcRefMapPreventsDisplayNameShadowingOriginName() {
+        var root = new UnionNode("n_1", 1L, "DB", null, null, "ORDERS", null, "t1", null, List.of(), List.of());
+        var fields = List.of(
+                new DatasetField(null, "n_1", "AMOUNT", "COST", "NUMBER", "MEASURE", false, null, true, 0),
+                new DatasetField(null, "n_1", "COST", "实际成本", "NUMBER", "MEASURE", false, null, true, 1),
+                new DatasetField(null, null, "calc", "差额", "NUMBER", "MEASURE", true, "[AMOUNT] - [COST]", true, 2)
+        );
+        var compiled = BiDatasetSqlBuilder.build(root, List.of(), fields, Map.of(), Map.of(1L, BiDialect.H2), false);
+        assertTrue(compiled.sql().contains("t1.\"AMOUNT\" - t1.\"COST\" AS \"差额\""), compiled.sql());
     }
 }

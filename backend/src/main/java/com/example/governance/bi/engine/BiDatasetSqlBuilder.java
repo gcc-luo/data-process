@@ -19,7 +19,14 @@ import java.util.Set;
 public final class BiDatasetSqlBuilder {
     private BiDatasetSqlBuilder() {}
 
-    public record CompiledQuery(String sql, List<PreviewColumn> columns, Set<Long> sourceIds, String mode) {}
+    public record CompiledSqlNode(String nodeKey, long sourceId, String boundSql) {}
+
+    public record CompiledQuery(
+            String sql,
+            List<PreviewColumn> columns,
+            Set<Long> sourceIds,
+            String mode,
+            List<CompiledSqlNode> sqlNodes) {}
 
     public static CompiledQuery build(
             UnionNode root,
@@ -48,11 +55,14 @@ public final class BiDatasetSqlBuilder {
 
         BiDialect dialect = federated
                 ? BiDialect.CALCITE
-                : (sourceDialects == null ? BiDialect.POSTGRESQL : sourceDialects.getOrDefault(root.sourceId(), BiDialect.POSTGRESQL));
+                : resolveDialect(sourceDialects, root.sourceId());
 
+        List<CompiledSqlNode> sqlNodes = new ArrayList<>();
         StringBuilder fromClause = new StringBuilder();
-        fromClause.append(renderNodeSource(root, aliasByKey.get(root.nodeKey()), dialect, sqlParams, paramValues, federated));
-        appendChildJoins(root, aliasByKey, dialect, sqlParams, paramValues, federated, fromClause);
+        fromClause.append(renderNodeSource(
+                root, aliasByKey.get(root.nodeKey()), dialect, sourceDialects, sqlParams, paramValues, federated, sqlNodes));
+        appendChildJoins(
+                root, aliasByKey, dialect, sourceDialects, sqlParams, paramValues, federated, sqlNodes, fromClause);
 
         Map<String, String> calcRefMap = buildCalcRefMap(fields, aliasByKey, dialect);
 
@@ -91,7 +101,17 @@ public final class BiDatasetSqlBuilder {
         }
 
         String rawSelect = "SELECT " + selectList + " FROM " + fromClause;
-        return new CompiledQuery(rawSelect, List.copyOf(columns), Set.copyOf(sourceIds), federated ? "FEDERATED" : "SINGLE_SOURCE");
+        return new CompiledQuery(
+                rawSelect,
+                List.copyOf(columns),
+                Set.copyOf(sourceIds),
+                federated ? "FEDERATED" : "SINGLE_SOURCE",
+                List.copyOf(sqlNodes));
+    }
+
+    private static BiDialect resolveDialect(Map<Long, BiDialect> sourceDialects, Long sourceId) {
+        if (sourceDialects == null || sourceId == null) return BiDialect.POSTGRESQL;
+        return sourceDialects.getOrDefault(sourceId, BiDialect.POSTGRESQL);
     }
 
     private static Map<String, String> buildCalcRefMap(
@@ -100,16 +120,25 @@ public final class BiDatasetSqlBuilder {
             BiDialect dialect) {
         Map<String, String> calcRefMap = new HashMap<>();
         if (fields == null) return calcRefMap;
+        // Pass 1: register qualified and unqualified originNames so displayNames never shadow originNames
         for (DatasetField f : fields) {
             if (f != null && !f.isCalculated() && f.tableNodeKey() != null && f.originName() != null && !f.originName().isBlank()) {
                 String nodeAlias = aliasByKey.get(f.tableNodeKey());
                 if (nodeAlias != null) {
-                    String qualified = nodeAlias + "." + dialect.quote(f.originName());
-                    calcRefMap.putIfAbsent(f.originName(), qualified);
-                    calcRefMap.putIfAbsent(f.tableNodeKey() + "." + f.originName(), qualified);
-                    if (f.displayName() != null && !f.displayName().isBlank()) {
-                        calcRefMap.putIfAbsent(f.displayName(), qualified);
-                    }
+                    String origin = f.originName().trim();
+                    String qualified = nodeAlias + "." + dialect.quote(origin);
+                    calcRefMap.putIfAbsent(f.tableNodeKey() + "." + origin, qualified);
+                    calcRefMap.putIfAbsent(origin, qualified);
+                }
+            }
+        }
+        // Pass 2: register displayNames as fallback references
+        for (DatasetField f : fields) {
+            if (f != null && !f.isCalculated() && f.tableNodeKey() != null && f.originName() != null && !f.originName().isBlank()) {
+                String nodeAlias = aliasByKey.get(f.tableNodeKey());
+                if (nodeAlias != null && f.displayName() != null && !f.displayName().isBlank()) {
+                    String qualified = nodeAlias + "." + dialect.quote(f.originName().trim());
+                    calcRefMap.putIfAbsent(f.displayName().trim(), qualified);
                 }
             }
         }
@@ -120,11 +149,18 @@ public final class BiDatasetSqlBuilder {
             UnionNode node,
             String alias,
             BiDialect dialect,
+            Map<Long, BiDialect> sourceDialects,
             List<SqlParam> sqlParams,
             Map<String, String> paramValues,
-            boolean federated) {
+            boolean federated,
+            List<CompiledSqlNode> sqlNodes) {
         if ("SQL".equalsIgnoreCase(node.tableType())) {
-            String boundSql = BiSqlGuard.validateAndBindSql(node.sqlText(), dialect, sqlParams, paramValues);
+            BiDialect nodeDialect = federated ? resolveDialect(sourceDialects, node.sourceId()) : dialect;
+            String boundSql = BiSqlGuard.validateAndBindSql(node.sqlText(), nodeDialect, sqlParams, paramValues);
+            if (federated) {
+                sqlNodes.add(new CompiledSqlNode(node.nodeKey(), node.sourceId(), boundSql));
+                return dialect.qualifyTable("BI_SQL", node.nodeKey()) + " AS " + alias;
+            }
             return "(" + boundSql + ") AS " + alias;
         }
         if ("DB".equalsIgnoreCase(node.tableType())) {
@@ -140,9 +176,11 @@ public final class BiDatasetSqlBuilder {
             UnionNode parent,
             Map<String, String> aliasByKey,
             BiDialect dialect,
+            Map<Long, BiDialect> sourceDialects,
             List<SqlParam> sqlParams,
             Map<String, String> paramValues,
             boolean federated,
+            List<CompiledSqlNode> sqlNodes,
             StringBuilder out) {
         if (parent.children() == null) return;
         String parentAlias = aliasByKey.get(parent.nodeKey());
@@ -156,7 +194,8 @@ public final class BiDatasetSqlBuilder {
             }
             String childAlias = aliasByKey.get(child.nodeKey());
             out.append(" ").append(joinType).append(" JOIN ")
-                    .append(renderNodeSource(child, childAlias, dialect, sqlParams, paramValues, federated))
+                    .append(renderNodeSource(
+                            child, childAlias, dialect, sourceDialects, sqlParams, paramValues, federated, sqlNodes))
                     .append(" ON ");
             for (int i = 0; i < child.joinFields().size(); i++) {
                 JoinField jf = child.joinFields().get(i);
@@ -169,7 +208,8 @@ public final class BiDatasetSqlBuilder {
                         .append(" = ")
                         .append(childAlias).append(".").append(dialect.quote(jf.rightField().trim()));
             }
-            appendChildJoins(child, aliasByKey, dialect, sqlParams, paramValues, federated, out);
+            appendChildJoins(
+                    child, aliasByKey, dialect, sourceDialects, sqlParams, paramValues, federated, sqlNodes, out);
         }
     }
 }
