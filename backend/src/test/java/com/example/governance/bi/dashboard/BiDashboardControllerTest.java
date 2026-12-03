@@ -171,7 +171,8 @@ class BiDashboardControllerTest {
         String definition = """
                 {"parentId":%d,"name":"运营大屏","config":{"width":1920,"height":1080,"theme":"ocean"},
                  "pages":[{"id":"main","name":"主屏","items":[{"id":"heading","name":"标题","type":"text",
-                   "text":"运营监控","x":120,"y":30,"width":400,"height":80}]}]}
+                   "text":"运营监控","x":120,"y":30,"width":400,"height":80,"groupId":"header-group"},
+                 {"id":"border","name":"边框","type":"frame","x":100,"y":20,"width":440,"height":100,"groupId":"header-group"}]}]}
                 """.formatted(folderId);
         var created = mvc.perform(post("/api/bi/screens").session(session).with(csrf())
                         .contentType("application/json").content(definition))
@@ -186,7 +187,9 @@ class BiDashboardControllerTest {
         mvc.perform(post(path + "/publish").session(session).with(csrf())).andExpect(status().isNoContent());
         mvc.perform(get(path).session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PUBLISHED"))
-                .andExpect(jsonPath("$.pages[0].items[0].text").value("销售监控"));
+                .andExpect(jsonPath("$.pages[0].items[0].text").value("销售监控"))
+                .andExpect(jsonPath("$.pages[0].items[0].groupId").value("header-group"))
+                .andExpect(jsonPath("$.pages[0].items[1].groupId").value("header-group"));
         mvc.perform(put(path).session(session).with(csrf()).contentType("application/json")
                         .content(definition.replace("运营监控", "待发布监控")))
                 .andExpect(status().isNoContent());

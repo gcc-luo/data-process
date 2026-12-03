@@ -39,3 +39,47 @@ export function snapPosition(value, size, targets, threshold) {
   }
   return best
 }
+export function itemBounds(items) {
+  const left = Math.min(...items.map(item => item.x))
+  const top = Math.min(...items.map(item => item.y))
+  const right = Math.max(...items.map(item => item.x + item.width))
+  const bottom = Math.max(...items.map(item => item.y + item.height))
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+export function selectionUnits(items) {
+  const units = new Map()
+  for (const item of items) {
+    const key = item.groupId ? `group:${item.groupId}` : `item:${item.id}`
+    if (!units.has(key)) units.set(key, [])
+    units.get(key).push(item)
+  }
+  return [...units.values()].map(members => ({ members, ...itemBounds(members) }))
+}
+
+export function arrangeUnits(units, axis, action) {
+  const size = axis === 'x' ? 'width' : 'height'
+  if (action === 'distribute') {
+    const ordered = [...units].sort((a, b) => a[axis] - b[axis])
+    const first = ordered[0]
+    const last = ordered.at(-1)
+    const total = ordered.reduce((sum, unit) => sum + unit[size], 0)
+    const gap = (last[axis] + last[size] - first[axis] - total) / (ordered.length - 1)
+    if (gap < 0) return false
+    let cursor = first[axis]
+    for (const unit of ordered) {
+      const shift = Math.round(cursor) - unit[axis]
+      for (const item of unit.members) item[axis] += shift
+      cursor += unit[size] + gap
+    }
+    return true
+  }
+  const min = Math.min(...units.map(unit => unit[axis]))
+  const max = Math.max(...units.map(unit => unit[axis] + unit[size]))
+  for (const unit of units) {
+    const coordinate = action === 'start' ? min : action === 'end' ? max - unit[size] : (min + max - unit[size]) / 2
+    const shift = Math.round(coordinate) - unit[axis]
+    for (const item of unit.members) item[axis] += shift
+  }
+  return true
+}
