@@ -162,8 +162,15 @@ async function loadTree() {
   }
 }
 
+let detailSeq = 0
+let previewSeq = 0
+
 async function selectDatasetById(datasetId, { autoPreview = true } = {}) {
+  const seq = ++detailSeq
+  previewSeq += 1
+  previewLoading.value = false
   if (!datasetId) {
+    detailLoading.value = false
     selectedDataset.value = null
     return
   }
@@ -176,11 +183,13 @@ async function selectDatasetById(datasetId, { autoPreview = true } = {}) {
   previewPage.value = 1
   try {
     const detail = await biDatasetApi.get(datasetId)
+    if (seq !== detailSeq) return
     selectedDataset.value = detail
     currentNodeKey.value = detail?.groupId ?? null
     selectedFolderId.value = detail?.parentId ?? null
     initParamDefaults(detail)
     await nextTick()
+    if (seq !== detailSeq) return
     if (currentNodeKey.value != null) {
       treeRef.value?.setCurrentKey(currentNodeKey.value)
     }
@@ -188,15 +197,19 @@ async function selectDatasetById(datasetId, { autoPreview = true } = {}) {
       void runPreview()
     }
   } catch (err) {
+    if (seq !== detailSeq) return
     pageError.value = err?.message || '读取数据集详情失败'
   } finally {
-    detailLoading.value = false
+    if (seq === detailSeq) {
+      detailLoading.value = false
+    }
   }
 }
 
 async function runPreview() {
   const ds = selectedDataset.value
   if (!ds || !can('bi.dataset.preview')) return
+  const seq = ++previewSeq
   previewError.value = ''
   previewLoading.value = true
   try {
@@ -207,12 +220,16 @@ async function runPreview() {
       paramValues: previewParamValues.value,
       limit: previewLimit.value,
     })
+    if (seq !== previewSeq) return
     previewResult.value = res || { columns: [], rows: [], totalElapsedMs: 0, executedMode: ds.mode }
     previewPage.value = 1
   } catch (err) {
+    if (seq !== previewSeq) return
     previewError.value = err?.message || '预览数据集失败'
   } finally {
-    previewLoading.value = false
+    if (seq === previewSeq) {
+      previewLoading.value = false
+    }
   }
 }
 
@@ -714,8 +731,8 @@ onBeforeUnmount(() => {
                         empty-text="查询无数据"
                       >
                         <el-table-column
-                          v-for="col in previewResult.columns"
-                          :key="col.displayName"
+                          v-for="(col, idx) in previewResult.columns"
+                          :key="`${col.displayName}_${idx}`"
                           :label="col.displayName"
                           min-width="140"
                           show-overflow-tooltip
@@ -1048,19 +1065,21 @@ onBeforeUnmount(() => {
   flex-direction: column;
 }
 
-.detail-tabs :deep(.el-tabs__content) {
+.bi-datasets-page :deep(.el-tabs__content) {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.bi-datasets-page :deep(.el-tab-pane) {
-  flex: 1;
+.bi-datasets-page .detail-tabs :deep(.el-tabs__content > .el-tab-pane) {
+  height: 100%;
   min-height: 0;
   padding: 0;
   border: 0;
+  border-radius: 0;
   box-shadow: none;
+  background: transparent;
   display: flex;
   flex-direction: column;
 }
@@ -1146,7 +1165,7 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--el-border-color-lighter);
 }
 
-.panel-footer-pagination :deep(.el-pagination) {
+.bi-main-panel .preview-tab-body .panel-footer-pagination :deep(.el-pagination) {
   margin: 0;
 }
 

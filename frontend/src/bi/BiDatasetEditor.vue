@@ -209,6 +209,10 @@ function validateUnionJoins(node) {
   return ''
 }
 
+let tablesSeq = 0
+let datasetSeq = 0
+let previewSeq = 0
+
 async function loadSources() {
   try {
     const rows = await biDatasetApi.sources()
@@ -222,30 +226,42 @@ async function loadSources() {
 }
 
 async function loadTables() {
+  const seq = ++tablesSeq
   if (!selectedSourceId.value) {
     tables.value = []
+    tablesLoading.value = false
     return
   }
   tablesLoading.value = true
   try {
     const rows = await biDatasetApi.tables(selectedSourceId.value)
+    if (seq !== tablesSeq) return
     tables.value = Array.isArray(rows) ? rows : []
   } catch (err) {
+    if (seq !== tablesSeq) return
     tables.value = []
     ElMessage.error(err?.message || '读取数据表失败')
   } finally {
-    tablesLoading.value = false
+    if (seq === tablesSeq) {
+      tablesLoading.value = false
+    }
   }
 }
 
-async function loadDataset() {
-  errorMessage.value = ''
+async function loadDataset({ preserveError = false } = {}) {
+  const seq = ++datasetSeq
+  previewSeq += 1
+  previewLoading.value = false
+  if (!preserveError) {
+    errorMessage.value = ''
+  }
   previewResult.value = null
   previewError.value = ''
   previewSearch.value = ''
   previewQuery.value = ''
 
   if (!props.datasetId) {
+    loading.value = false
     datasetName.value = ''
     datasetDescription.value = ''
     datasetParentId.value = props.parentId != null ? Number(props.parentId) : null
@@ -260,6 +276,7 @@ async function loadDataset() {
   loading.value = true
   try {
     const detail = await biDatasetApi.get(props.datasetId)
+    if (seq !== datasetSeq) return
     datasetName.value = detail?.name || ''
     datasetDescription.value = detail?.description || ''
     datasetParentId.value = detail?.parentId ?? null
@@ -272,9 +289,12 @@ async function loadDataset() {
     }
     syncPreviewParamDefaults()
   } catch (err) {
+    if (seq !== datasetSeq) return
     errorMessage.value = err?.message || '加载数据集详情失败'
   } finally {
-    loading.value = false
+    if (seq === datasetSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -429,6 +449,7 @@ async function runPreview() {
     return
   }
 
+  const seq = ++previewSeq
   activeTab.value = 'preview'
   previewLoading.value = true
   try {
@@ -439,12 +460,16 @@ async function runPreview() {
       paramValues: previewParamValues.value,
       limit: previewLimit.value,
     })
+    if (seq !== previewSeq) return
     previewResult.value = res || { columns: [], rows: [], totalElapsedMs: 0, executedMode: datasetMode.value }
     previewPage.value = 1
   } catch (err) {
+    if (seq !== previewSeq) return
     previewError.value = err?.message || '预览查询失败'
   } finally {
-    previewLoading.value = false
+    if (seq === previewSeq) {
+      previewLoading.value = false
+    }
   }
 }
 
@@ -542,10 +567,7 @@ watch(
 
 onMounted(async () => {
   await loadSources()
-  await loadDataset()
-  if (selectedSourceId.value) {
-    await loadTables()
-  }
+  await loadDataset({ preserveError: true })
 })
 </script>
 
@@ -785,8 +807,8 @@ onMounted(async () => {
                     empty-text="查询无数据"
                   >
                     <el-table-column
-                      v-for="col in previewResult.columns"
-                      :key="col.displayName"
+                      v-for="(col, idx) in previewResult.columns"
+                      :key="`${col.displayName}_${idx}`"
                       :label="col.displayName"
                       min-width="140"
                       show-overflow-tooltip
@@ -1072,19 +1094,21 @@ onMounted(async () => {
   flex-direction: column;
 }
 
-.editor-tabs :deep(.el-tabs__content) {
+.bi-dataset-editor :deep(.el-tabs__content) {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-.editor-tabs :deep(.el-tab-pane) {
-  flex: 1;
+.bi-dataset-editor .editor-tabs :deep(.el-tabs__content > .el-tab-pane) {
+  height: 100%;
   min-height: 0;
   padding: 0;
   border: 0;
+  border-radius: 0;
   box-shadow: none;
+  background: transparent;
   display: flex;
   flex-direction: column;
 }
@@ -1170,7 +1194,7 @@ onMounted(async () => {
   border-top: 1px solid var(--el-border-color-lighter);
 }
 
-.panel-footer-pagination :deep(.el-pagination) {
+.editor-workspace .preview-tab-body .panel-footer-pagination :deep(.el-pagination) {
   margin: 0;
 }
 
