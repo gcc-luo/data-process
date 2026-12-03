@@ -42,6 +42,7 @@ public final class PermissionCatalog {
             case "services", "services/manage" -> "service.definition";
             case "services/spaces" -> "service.space";
             case "reports" -> "report.report";
+            case "bi", "bi/datasets" -> "bi.dataset";
             default -> null;
         };
     }
@@ -56,6 +57,7 @@ public final class PermissionCatalog {
             case "services/manage" -> Set.of("service.definition");
             case "services/spaces" -> Set.of("service.space");
             case "reports" -> Set.of("report.report", "report.dashboard");
+            case "bi" -> Set.of("bi.dataset");
             default -> {
                 String module = moduleForComponent(component);
                 yield module == null ? Set.of() : Set.of(module);
@@ -177,6 +179,11 @@ public final class PermissionCatalog {
         add(values, "report.dashboard", "看板管理", "新增", "创建看板");
         add(values, "report.dashboard", "看板管理", "修改", "修改看板");
         add(values, "report.dashboard", "看板管理", "删除", "删除看板");
+        add(values, "bi.dataset", "BI数据集", "查看", "读取数据集目录树、数据集定义与数据源列表");
+        add(values, "bi.dataset", "BI数据集", "新增", "创建数据集目录与数据集");
+        add(values, "bi.dataset", "BI数据集", "修改", "修改数据集目录、定义与字段配置");
+        add(values, "bi.dataset", "BI数据集", "删除", "删除数据集目录与数据集");
+        add(values, "bi.dataset", "BI数据集", "预览", "预览数据集、解析SQL列及校验计算字段");
         return List.copyOf(values);
     }
 
@@ -377,6 +384,22 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/dashboards", "report.dashboard.create");
         route(routes, "PUT", "/api/dashboards/*", "report.dashboard.update");
         route(routes, "DELETE", "/api/dashboards/*", "report.dashboard.delete");
+
+        route(routes, "GET", "/api/bi/datasets/tree", "bi.dataset.read");
+        route(routes, "POST", "/api/bi/datasets/folders", "bi.dataset.create");
+        route(routes, "PUT", "/api/bi/datasets/folders/*", "bi.dataset.update");
+        route(routes, "DELETE", "/api/bi/datasets/folders/*", "bi.dataset.delete");
+        route(routes, "GET", "/api/bi/datasets/sources", "bi.dataset.read");
+        route(routes, "GET", "/api/bi/datasets/sources/*/tables", "bi.dataset.read");
+        route(routes, "GET", "/api/bi/datasets/sources/*/columns", "bi.dataset.read");
+        route(routes, "POST", "/api/bi/datasets/preview", "bi.dataset.preview");
+        route(routes, "POST", "/api/bi/datasets/sql/parse-fields", "bi.dataset.preview");
+        route(routes, "POST", "/api/bi/datasets/calc-field/validate", "bi.dataset.preview");
+        route(routes, "GET", "/api/bi/datasets/*", "bi.dataset.read");
+        route(routes, "POST", "/api/bi/datasets", "bi.dataset.create");
+        route(routes, "PUT", "/api/bi/datasets/*", "bi.dataset.update");
+        route(routes, "DELETE", "/api/bi/datasets/*", "bi.dataset.delete");
+        route(routes, "POST", "/api/bi/datasets/*/sync-fields", "bi.dataset.update");
         return List.copyOf(routes);
     }
 

@@ -31,12 +31,21 @@ public final class AuditCatalog {
             Map.entry("service.space.create", "新增服务空间"), Map.entry("service.space.update", "修改服务空间"), Map.entry("service.space.disable", "停用服务空间"), Map.entry("service.space.delete", "删除服务空间"), Map.entry("service.space.key.create", "创建空间密钥"), Map.entry("service.space.key.disable", "停用空间密钥"), Map.entry("service.space.grant", "授权服务空间"), Map.entry("service.space.revoke", "撤销空间授权"),
             Map.entry("report.create", "新增报表"), Map.entry("report.update", "修改报表"), Map.entry("report.delete", "删除报表"),
             Map.entry("dashboard.create", "新增看板"), Map.entry("dashboard.update", "修改看板"), Map.entry("dashboard.delete", "删除看板"),
+            Map.entry("bi.dataset.folder.create", "新增BI数据集目录"),
+            Map.entry("bi.dataset.folder.update", "修改BI数据集目录"),
+            Map.entry("bi.dataset.folder.delete", "删除BI数据集目录"),
+            Map.entry("bi.dataset.create", "新增BI数据集"),
+            Map.entry("bi.dataset.update", "修改BI数据集"),
+            Map.entry("bi.dataset.delete", "删除BI数据集"),
+            Map.entry("bi.dataset.sync", "同步BI数据集字段"),
             Map.entry("audit.purge", "审计清理"));
 
     private static final Map<String, String> OBJECT_TYPES = Map.ofEntries(
             Map.entry("user", "用户"), Map.entry("account", "账号"), Map.entry("department", "部门"), Map.entry("role", "角色"), Map.entry("menu", "菜单"), Map.entry("dictionary", "数据字典"), Map.entry("dictionary_directory", "字典目录"), Map.entry("data_object", "数据对象"), Map.entry("object_directory", "数据对象目录"), Map.entry("master_data_record", "主数据记录"),
             Map.entry("datasource", "数据源"), Map.entry("driver", "JDBC 驱动"), Map.entry("dataset", "数据集"), Map.entry("task", "任务"), Map.entry("task_directory", "任务目录"), Map.entry("task_run", "任务运行"), Map.entry("workflow", "工作流"), Map.entry("run", "运行实例"),
-            Map.entry("schedule", "调度"), Map.entry("realtime", "实时同步"), Map.entry("service", "数据服务"), Map.entry("caller", "调用方"), Map.entry("service_space", "服务空间"), Map.entry("service_key", "空间密钥"), Map.entry("report", "报表"), Map.entry("dashboard", "看板"));
+            Map.entry("schedule", "调度"), Map.entry("realtime", "实时同步"), Map.entry("service", "数据服务"), Map.entry("caller", "调用方"), Map.entry("service_space", "服务空间"), Map.entry("service_key", "空间密钥"), Map.entry("report", "报表"), Map.entry("dashboard", "看板"),
+            Map.entry("bi_dataset_folder", "BI数据集目录"),
+            Map.entry("bi_dataset", "BI数据集"));
 
     private static final Map<String, String> RESULTS = Map.of("SUCCESS", "成功", "FAILURE", "失败");
 
