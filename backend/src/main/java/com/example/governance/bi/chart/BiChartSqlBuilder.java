@@ -33,7 +33,6 @@ public final class BiChartSqlBuilder {
     private static final int MAX_CHART_LIMIT = 5000;
     private static final int DEFAULT_FIELD_VALUES_LIMIT = 200;
     private static final int MAX_FIELD_VALUES_LIMIT = 200;
-    private static final int DIALECT_WRAP_LIMIT_CAP = 1000;
     private static final Pattern NUMBER_PATTERN = Pattern.compile("-?\\d+(\\.\\d+)?");
     private static final Pattern TIME_PATTERN = Pattern.compile(
             "^\\d{4}-\\d{2}-\\d{2}([ T]\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,6})?)?)?$");
@@ -177,7 +176,7 @@ public final class BiChartSqlBuilder {
         sql.append(" ORDER BY ").append(quotedCol).append(" ASC");
 
         int safeLimit = clampFieldValuesLimit(limit);
-        String wrappedSql = outerDialect.wrapLimit(sql.toString(), safeLimit);
+        String wrappedSql = wrapChartLimit(outerDialect, sql.toString(), safeLimit);
         List<ChartDataColumn> columns = List.of(
                 new ChartDataColumn(canonicalField, canonicalField, df.dataType(), "DIMENSION"));
 
@@ -623,14 +622,14 @@ public final class BiChartSqlBuilder {
         return candidate;
     }
 
-    private static int clampChartLimit(Integer limit) {
+    public static int clampChartLimit(Integer limit) {
         if (limit == null) {
             return DEFAULT_CHART_LIMIT;
         }
         return Math.max(1, Math.min(MAX_CHART_LIMIT, limit));
     }
 
-    private static int clampFieldValuesLimit(Integer limit) {
+    public static int clampFieldValuesLimit(Integer limit) {
         if (limit == null) {
             return DEFAULT_FIELD_VALUES_LIMIT;
         }
@@ -638,13 +637,11 @@ public final class BiChartSqlBuilder {
     }
 
     private static String wrapChartLimit(BiDialect dialect, String selectSql, int limit) {
-        if (limit <= DIALECT_WRAP_LIMIT_CAP) {
-            return dialect.wrapLimit(selectSql, limit);
-        }
         return switch (dialect) {
             case SQLSERVER -> "SELECT TOP " + limit + " * FROM (" + selectSql + ") _bi_lim";
             case ORACLE -> "SELECT * FROM (" + selectSql + ") _bi_lim WHERE ROWNUM <= " + limit;
-            default -> "SELECT * FROM (" + selectSql + ") _bi_lim LIMIT " + limit;
+            // Keep LIMIT on the same SELECT as ORDER BY so Calcite and MySQL do not drop inner sorts
+            case CALCITE, MYSQL, POSTGRESQL, H2 -> selectSql + " LIMIT " + limit;
         };
     }
 }
