@@ -44,6 +44,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.TimeoutException;
 
 /** Dual-path query engine: single-source pushdown and Apache Calcite federated execution. */
@@ -51,6 +52,14 @@ public class BiQueryEngine {
     @FunctionalInterface
     public interface DataSourceLookup {
         DataSource get(long sourceId) throws GeneralSecurityException;
+    }
+
+    /** Resolved datasource dialects and definitions for a dataset union tree. */
+    public record SourceContext(Map<Long, BiDialect> dialects, List<DataSourceDefinition> definitions) {
+        public SourceContext {
+            dialects = dialects == null ? Map.of() : Map.copyOf(dialects);
+            definitions = definitions == null ? List.of() : List.copyOf(definitions);
+        }
     }
 
     /** Dedicated timeout exception so HTTP controllers can map execution timeouts to 504. */
@@ -83,6 +92,22 @@ public class BiQueryEngine {
         return Math.max(1, Math.min(MAX_LIMIT, limit));
     }
 
+    public SourceContext resolveSourceContext(UnionNode root) {
+        List<UnionNode> nodes = BiDatasetModels.flattenNodes(root);
+        Map<Long, DataSourceDefinition> definitionById = new LinkedHashMap<>();
+        Map<Long, BiDialect> dialects = new HashMap<>();
+        for (UnionNode node : nodes) {
+            if (node.sourceId() == null || node.sourceId() < 1) {
+                throw new IllegalArgumentException("节点缺少有效数据源");
+            }
+            DataSourceDefinition def = definitionById.computeIfAbsent(node.sourceId(), id ->
+                    dataSourceStore.find(id)
+                            .orElseThrow(() -> new IllegalArgumentException("数据源不存在: " + id)));
+            dialects.computeIfAbsent(node.sourceId(), id -> BiDialect.fromSourceType(def.type()));
+        }
+        return new SourceContext(dialects, List.copyOf(definitionById.values()));
+    }
+
     public PreviewResult preview(PreviewRequest request) {
         if (request == null || request.union() == null) {
             throw new IllegalArgumentException("预览请求缺少数据集关联定义");
@@ -91,31 +116,59 @@ public class BiQueryEngine {
         String mode = BiDatasetModels.resolveMode(request.union());
         boolean federated = "FEDERATED".equals(mode);
 
-        List<UnionNode> nodes = BiDatasetModels.flattenNodes(request.union());
-        Map<Long, DataSourceDefinition> definitionById = new LinkedHashMap<>();
-        Map<Long, BiDialect> dialects = new HashMap<>();
-        for (UnionNode node : nodes) {
-            DataSourceDefinition def = definitionById.computeIfAbsent(node.sourceId(), id ->
-                    dataSourceStore.find(id)
-                            .orElseThrow(() -> new IllegalArgumentException("数据源不存在: " + id)));
-            dialects.computeIfAbsent(node.sourceId(), id -> BiDialect.fromSourceType(def.type()));
-        }
-        List<DataSourceDefinition> definitions = List.copyOf(definitionById.values());
+        SourceContext context = resolveSourceContext(request.union());
 
         BiDatasetSqlBuilder.CompiledQuery compiled = BiDatasetSqlBuilder.build(
                 request.union(),
                 request.sqlParams(),
                 request.fields(),
                 request.paramValues(),
-                dialects,
+                context.dialects(),
                 federated);
 
+        BiDialect outerDialect = federated
+                ? BiDialect.CALCITE
+                : context.dialects().get(request.union().sourceId());
+        String finalSql = outerDialect.wrapLimit(compiled.sql(), limit);
+        List<String> outputKeys = compiled.columns().stream()
+                .map(PreviewColumn::displayName)
+                .toList();
+
         long start = System.currentTimeMillis();
+        List<Map<String, Object>> rows = executeRawSql(
+                finalSql,
+                mode,
+                request.union().sourceId(),
+                compiled.sourceIds(),
+                compiled.sqlNodes(),
+                context,
+                outputKeys,
+                limit);
+        return new PreviewResult(compiled.columns(), rows, System.currentTimeMillis() - start, mode);
+    }
+
+    public List<Map<String, Object>> executeRawSql(
+            String finalSql,
+            String mode,
+            long primarySourceId,
+            Set<Long> sourceIds,
+            List<BiDatasetSqlBuilder.CompiledSqlNode> sqlNodes,
+            SourceContext context,
+            List<String> outputKeys,
+            int maxRows) {
+        if (finalSql == null || finalSql.isBlank()) {
+            throw new IllegalArgumentException("执行 SQL 不能为空");
+        }
+        List<String> keys = outputKeys == null ? List.of() : outputKeys;
+        int safeMaxRows = Math.max(1, maxRows);
+        boolean federated = "FEDERATED".equals(mode);
+        Map<Long, BiDialect> dialects = context == null ? Map.of() : context.dialects();
+        List<DataSourceDefinition> definitions = context == null ? List.of() : context.definitions();
+
         try {
-            List<Map<String, Object>> rows = federated
-                    ? executeFederated(compiled, dialects, limit)
-                    : executeSingleSource(request.union().sourceId(), dialects.get(request.union().sourceId()), compiled, limit);
-            return new PreviewResult(compiled.columns(), rows, System.currentTimeMillis() - start, mode);
+            return federated
+                    ? executeFederated(finalSql, sourceIds, sqlNodes, dialects, keys, safeMaxRows)
+                    : executeSingleSource(primarySourceId, finalSql, keys, safeMaxRows);
         } catch (IllegalArgumentException | BiQueryTimeoutException ex) {
             throw ex;
         } catch (Exception ex) {
@@ -161,24 +214,26 @@ public class BiQueryEngine {
 
     private List<Map<String, Object>> executeSingleSource(
             long sourceId,
-            BiDialect dialect,
-            BiDatasetSqlBuilder.CompiledQuery compiled,
-            int limit) throws Exception {
-        String finalSql = dialect.wrapLimit(compiled.sql(), limit);
+            String finalSql,
+            List<String> outputKeys,
+            int maxRows) throws Exception {
         try (Connection conn = dataSourceProvider.get(sourceId).getConnection();
              Statement stmt = conn.createStatement()) {
             stmt.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
-            stmt.setMaxRows(limit);
+            stmt.setMaxRows(maxRows);
             try (ResultSet rs = stmt.executeQuery(finalSql)) {
-                return readRows(rs, compiled.columns(), limit);
+                return readRows(rs, outputKeys, maxRows);
             }
         }
     }
 
     private List<Map<String, Object>> executeFederated(
-            BiDatasetSqlBuilder.CompiledQuery compiled,
+            String finalSql,
+            Set<Long> sourceIds,
+            List<BiDatasetSqlBuilder.CompiledSqlNode> sqlNodes,
             Map<Long, BiDialect> dialects,
-            int limit) throws Exception {
+            List<String> outputKeys,
+            int maxRows) throws Exception {
         Properties props = new Properties();
         props.setProperty("caseSensitive", "false");
         props.setProperty("unquotedCasing", "TO_LOWER");
@@ -186,24 +241,25 @@ public class BiQueryEngine {
         try (Connection raw = DriverManager.getConnection("jdbc:calcite:", props);
              CalciteConnection calcite = raw.unwrap(CalciteConnection.class)) {
             SchemaPlus root = calcite.getRootSchema();
-            for (Long sourceId : compiled.sourceIds()) {
-                DataSource ds = dataSourceProvider.get(sourceId);
-                String schemaName = "DS_" + sourceId;
-                root.add(schemaName, JdbcSchema.create(root, schemaName, ds, null, null));
+            if (sourceIds != null) {
+                for (Long sourceId : sourceIds) {
+                    DataSource ds = dataSourceProvider.get(sourceId);
+                    String schemaName = "DS_" + sourceId;
+                    root.add(schemaName, JdbcSchema.create(root, schemaName, ds, null, null));
+                }
             }
-            if (compiled.sqlNodes() != null && !compiled.sqlNodes().isEmpty()) {
+            if (sqlNodes != null && !sqlNodes.isEmpty()) {
                 SchemaPlus biSqlSchema = root.add("BI_SQL", new AbstractSchema());
-                for (BiDatasetSqlBuilder.CompiledSqlNode sqlNode : compiled.sqlNodes()) {
+                for (BiDatasetSqlBuilder.CompiledSqlNode sqlNode : sqlNodes) {
                     BiDialect nodeDialect = dialects.getOrDefault(sqlNode.sourceId(), BiDialect.POSTGRESQL);
                     biSqlSchema.add(sqlNode.nodeKey(), loadSqlNodeTable(sqlNode, nodeDialect));
                 }
             }
-            String finalSql = BiDialect.CALCITE.wrapLimit(compiled.sql(), limit);
             try (Statement stmt = calcite.createStatement()) {
                 stmt.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
-                stmt.setMaxRows(limit);
+                stmt.setMaxRows(maxRows);
                 try (ResultSet rs = stmt.executeQuery(finalSql)) {
-                    return readRows(rs, compiled.columns(), limit);
+                    return readRows(rs, outputKeys, maxRows);
                 }
             }
         }
@@ -312,12 +368,12 @@ public class BiQueryEngine {
         };
     }
 
-    private static List<Map<String, Object>> readRows(ResultSet rs, List<PreviewColumn> columns, int limit) throws SQLException {
+    private static List<Map<String, Object>> readRows(ResultSet rs, List<String> outputKeys, int limit) throws SQLException {
         List<Map<String, Object>> rows = new ArrayList<>();
         while (rs.next() && rows.size() < limit) {
             Map<String, Object> row = new LinkedHashMap<>();
-            for (int i = 0; i < columns.size(); i++) {
-                row.put(columns.get(i).displayName(), rs.getObject(i + 1));
+            for (int i = 0; i < outputKeys.size(); i++) {
+                row.put(outputKeys.get(i), rs.getObject(i + 1));
             }
             rows.add(row);
         }

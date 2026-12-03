@@ -14,6 +14,7 @@ import Reports from './Reports.vue'
 import Services from './Services.vue'
 import Realtime from './Realtime.vue'
 import BiDatasets from './bi/BiDatasets.vue'
+import BiDashboards from './bi/BiDashboards.vue'
 import { menuIconPath } from './menu-icons.js'
 
 const status = ref('正在检查')
@@ -260,7 +261,7 @@ onMounted(async () => {
       <div v-else-if="section === 'reports'" class="content"><Reports /></div>
       <div v-else-if="section === 'services'" class="content"><Services :view="groupPages.services || 'manage'" /></div>
       <div v-else-if="section === 'realtime'" class="content"><Realtime /></div>
-      <div v-else-if="section === 'bi'" class="content"><BiDatasets /></div>
+      <div v-else-if="section === 'bi'" class="content"><BiDatasets v-if="groupPages.bi === 'datasets'" /><BiDashboards v-else /></div>
       <div v-else class="content"><div class="unavailable"><h2>{{ section ? '功能尚未接入' : '当前账号没有可访问的模块' }}</h2><p>{{ section ? '该模块仍在开发。' : '请联系平台管理员为你的角色分配相应的模块操作权限。' }}</p></div></div>
     </section>
     <el-dialog v-model="profileDialog" :title="forcePassword ? '修改初始密码' : (profileMode === 'password' ? '修改密码' : '个人中心')" width="min(620px, 95vw)" :show-close="!forcePassword" :close-on-click-modal="!forcePassword" :close-on-press-escape="!forcePassword">

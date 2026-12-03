@@ -1,0 +1,815 @@
+/** Pure JS model definitions, ECharts option builders, S2 configs, KPI & filter helpers for BI dashboards. */
+
+export const CHART_TYPES = Object.freeze([
+  { type: 'BAR', label: '柱状图', category: 'bar', minDims: 1, minMeasures: 1, supportsSeries: true },
+  { type: 'STACKED_BAR', label: '堆叠柱状图', category: 'bar', minDims: 1, minMeasures: 1, supportsSeries: true },
+  { type: 'HORIZONTAL_BAR', label: '条形图', category: 'bar', minDims: 1, minMeasures: 1, supportsSeries: true },
+  { type: 'LINE', label: '折线图', category: 'line', minDims: 1, minMeasures: 1, supportsSeries: true },
+  { type: 'AREA', label: '面积图', category: 'line', minDims: 1, minMeasures: 1, supportsSeries: true },
+  { type: 'PIE', label: '饼图', category: 'pie', minDims: 1, minMeasures: 1, supportsSeries: false },
+  { type: 'DONUT', label: '环形图', category: 'pie', minDims: 1, minMeasures: 1, supportsSeries: false },
+  { type: 'SCATTER', label: '散点图', category: 'scatter', minDims: 0, minMeasures: 2, supportsSeries: true },
+  { type: 'RADAR', label: '雷达图', category: 'radar', minDims: 1, minMeasures: 1, supportsSeries: true },
+  { type: 'FUNNEL', label: '漏斗图', category: 'funnel', minDims: 1, minMeasures: 1, supportsSeries: false },
+  { type: 'GAUGE', label: '仪表盘', category: 'gauge', minDims: 0, minMeasures: 1, supportsSeries: false },
+  { type: 'DUAL_AXIS', label: '双轴图', category: 'combo', minDims: 1, minMeasures: 2, supportsSeries: false },
+  { type: 'KPI', label: '指标卡', category: 'kpi', minDims: 0, minMeasures: 1, supportsSeries: false },
+  { type: 'TABLE', label: '明细表', category: 'table', minDims: 0, minMeasures: 0, supportsSeries: false },
+  { type: 'PIVOT', label: '透视表', category: 'table', minDims: 1, minMeasures: 1, supportsSeries: true },
+])
+
+export const COLOR_PALETTES = Object.freeze({
+  default: Object.freeze({
+    key: 'default',
+    label: '商务蓝韵',
+    colors: ['#3b82f6', '#10b981', '#f59e0b', '#6366f1', '#ec4899', '#14b8a6', '#f97316', '#8b5cf6'],
+  }),
+  ocean: Object.freeze({
+    key: 'ocean',
+    label: '深海青绿',
+    colors: ['#0284c7', '#0d9488', '#2563eb', '#06b6d4', '#059669', '#38bdf8', '#4f46e5', '#2dd4bf'],
+  }),
+  warm: Object.freeze({
+    key: 'warm',
+    label: '暖阳琥珀',
+    colors: ['#ea580c', '#d97706', '#e11d48', '#f59e0b', '#dc2626', '#fb7185', '#ca8a04', '#f97316'],
+  }),
+})
+
+export const DEFAULT_CANVAS_STYLE = Object.freeze({
+  theme: 'light',
+  backgroundColor: '#f5f7fb',
+  colNum: 12,
+  rowHeight: 36,
+  margin: [12, 12],
+})
+
+export function createDefaultQueryConfig(overrides = {}) {
+  return {
+    dimensions: [],
+    seriesFields: [],
+    measures: [],
+    filters: [],
+    sorts: [],
+    drillFields: [],
+    rawMode: false,
+    limit: 1000,
+    ...overrides,
+  }
+}
+
+export function createDefaultStyleConfig(chartType = 'BAR', overrides = {}) {
+  const isLineLike = chartType === 'LINE' || chartType === 'AREA'
+  const noLegendDefault = chartType === 'KPI' || chartType === 'GAUGE' || chartType === 'TABLE'
+  return {
+    palette: 'default',
+    showTitle: true,
+    showLegend: !noLegendDefault,
+    legendPosition: 'top',
+    showLabel: chartType === 'PIE' || chartType === 'DONUT' || chartType === 'FUNNEL',
+    smooth: isLineLike,
+    xAxisTitle: '',
+    yAxisTitle: '',
+    yAxisRightTitle: '',
+    kpiPrefix: '',
+    kpiSuffix: '',
+    kpiDecimals: 0,
+    gaugeMax: 100,
+    showRowTotals: chartType === 'PIVOT',
+    showColTotals: false,
+    showSubTotals: false,
+    showRowNumber: false,
+    ...overrides,
+  }
+}
+
+function resolvePalette(paletteKey) {
+  if (Array.isArray(paletteKey) && paletteKey.length > 0) return paletteKey
+  return (COLOR_PALETTES[paletteKey] || COLOR_PALETTES.default).colors
+}
+
+function resolveThemeTokens(theme) {
+  const isDark = theme === 'dark'
+  return {
+    isDark,
+    textColor: isDark ? '#e5eaf3' : '#1f2937',
+    subTextColor: isDark ? '#9ca3af' : '#6b7280',
+    axisLineColor: isDark ? 'rgba(255, 255, 255, 0.22)' : '#d1d5db',
+    splitLineColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#e5e7eb',
+    tooltipBg: isDark ? '#1e2430' : '#ffffff',
+    tooltipBorder: isDark ? '#334155' : '#e5e7eb',
+  }
+}
+
+function partitionColumns(columns) {
+  const cols = Array.isArray(columns) ? columns : []
+  const dims = []
+  const series = []
+  const measures = []
+  const untyped = []
+
+  for (const col of cols) {
+    if (!col || !col.key) continue
+    if (col.role === 'DIMENSION') dims.push(col)
+    else if (col.role === 'SERIES') series.push(col)
+    else if (col.role === 'MEASURE') measures.push(col)
+    else untyped.push(col)
+  }
+
+  for (const col of untyped) {
+    if (col.dataType === 'NUMBER') measures.push(col)
+    else dims.push(col)
+  }
+
+  return { dims, series, measures, all: cols }
+}
+
+function formatDimValue(value) {
+  if (value === null || value === undefined || value === '') return '(空)'
+  return String(value)
+}
+
+function toNumeric(value) {
+  if (value === null || value === undefined || value === '') return null
+  const num = Number(value)
+  return Number.isFinite(num) ? num : null
+}
+
+function colLabel(col) {
+  return col?.label || col?.key || ''
+}
+
+function buildLegendConfig(style, tokens, dataNames = null) {
+  const show = style.showLegend !== false
+  const pos = style.legendPosition || 'top'
+  const base = {
+    show,
+    type: 'scroll',
+    textStyle: { color: tokens.subTextColor, fontSize: 12 },
+  }
+  if (Array.isArray(dataNames)) {
+    base.data = dataNames
+  }
+  if (pos === 'bottom') return { ...base, bottom: 4, left: 'center', orient: 'horizontal' }
+  if (pos === 'left') return { ...base, left: 6, top: 'middle', orient: 'vertical' }
+  if (pos === 'right') return { ...base, right: 6, top: 'middle', orient: 'vertical' }
+  return { ...base, top: 4, left: 'center', orient: 'horizontal' }
+}
+
+function buildGridConfig(style) {
+  const showLegend = style.showLegend !== false
+  const pos = style.legendPosition || 'top'
+  return {
+    top: showLegend && pos === 'top' ? 42 : 24,
+    bottom: showLegend && pos === 'bottom' ? 44 : 24,
+    left: showLegend && pos === 'left' ? 110 : 18,
+    right: showLegend && pos === 'right' ? 110 : 18,
+    containLabel: true,
+  }
+}
+
+function buildCartesianAxisStyles(tokens) {
+  return {
+    axisLine: { lineStyle: { color: tokens.axisLineColor } },
+    axisTick: { lineStyle: { color: tokens.axisLineColor } },
+    axisLabel: { color: tokens.subTextColor, fontSize: 11 },
+    splitLine: { lineStyle: { color: tokens.splitLineColor, type: 'dashed' } },
+    nameTextStyle: { color: tokens.subTextColor, fontSize: 11 },
+  }
+}
+
+function buildCategoryKey(row, dims) {
+  if (!dims.length) return '总计'
+  return dims.map(d => formatDimValue(row?.[d.key])).join(' / ')
+}
+
+function buildSeriesKey(row, seriesCols) {
+  return seriesCols.map(s => formatDimValue(row?.[s.key])).join(' / ')
+}
+
+function extractCategoriesAndSeries(rows, dims, seriesCols, measures) {
+  const categories = []
+  const categorySet = new Set()
+  for (const row of rows) {
+    const cat = buildCategoryKey(row, dims)
+    if (!categorySet.has(cat)) {
+      categorySet.add(cat)
+      categories.push(cat)
+    }
+  }
+
+  if (seriesCols.length === 0) {
+    const rowByCat = new Map()
+    for (const row of rows) {
+      const cat = buildCategoryKey(row, dims)
+      if (!rowByCat.has(cat)) rowByCat.set(cat, row)
+    }
+    const items = measures.map(m => ({
+      name: colLabel(m),
+      measure: m,
+      data: categories.map(cat => toNumeric(rowByCat.get(cat)?.[m.key])),
+    }))
+    return { categories, items }
+  }
+
+  const seriesKeys = []
+  const seriesKeySet = new Set()
+  const cellMap = new Map()
+
+  for (const row of rows) {
+    const cat = buildCategoryKey(row, dims)
+    const sKey = buildSeriesKey(row, seriesCols)
+    if (!seriesKeySet.has(sKey)) {
+      seriesKeySet.add(sKey)
+      seriesKeys.push(sKey)
+    }
+    cellMap.set(`${cat}\0${sKey}`, row)
+  }
+
+  const items = []
+  for (const sKey of seriesKeys) {
+    for (const m of measures) {
+      const name = measures.length === 1 ? sKey : `${sKey} - ${colLabel(m)}`
+      items.push({
+        name,
+        measure: m,
+        data: categories.map(cat => {
+          const row = cellMap.get(`${cat}\0${sKey}`)
+          return row ? toNumeric(row[m.key]) : null
+        }),
+      })
+    }
+  }
+  return { categories, items }
+}
+
+function buildTooltip(trigger, tokens) {
+  return {
+    trigger,
+    confine: true,
+    backgroundColor: tokens.tooltipBg,
+    borderColor: tokens.tooltipBorder,
+    textStyle: { color: tokens.textColor, fontSize: 12 },
+  }
+}
+
+function buildCartesianChart(chartType, rows, dims, seriesCols, measures, style, tokens, colors) {
+  const { categories, items } = extractCategoriesAndSeries(rows, dims, seriesCols, measures)
+  const axisStyles = buildCartesianAxisStyles(tokens)
+  const isHorizontal = chartType === 'HORIZONTAL_BAR'
+  const isStacked = chartType === 'STACKED_BAR'
+  const isLine = chartType === 'LINE' || chartType === 'AREA'
+  const isArea = chartType === 'AREA'
+  const labelPosition = isHorizontal ? 'right' : 'top'
+
+  const categoryAxis = {
+    type: 'category',
+    data: categories,
+    boundaryGap: !isArea,
+    name: isHorizontal ? (style.yAxisTitle || '') : (style.xAxisTitle || ''),
+    ...axisStyles,
+  }
+  const valueAxis = {
+    type: 'value',
+    name: isHorizontal ? (style.xAxisTitle || '') : (style.yAxisTitle || ''),
+    ...axisStyles,
+  }
+
+  const series = items.map(item => {
+    const base = {
+      name: item.name,
+      type: isLine ? 'line' : 'bar',
+      data: item.data,
+      label: {
+        show: Boolean(style.showLabel),
+        position: labelPosition,
+        color: tokens.textColor,
+      },
+    }
+    if (isStacked) base.stack = 'total'
+    if (isLine) base.smooth = Boolean(style.smooth)
+    if (isArea) base.areaStyle = { opacity: 0.25 }
+    if (!isLine) base.barMaxWidth = 44
+    return base
+  })
+
+  return {
+    color: colors,
+    tooltip: buildTooltip('axis', tokens),
+    legend: buildLegendConfig(style, tokens, items.map(i => i.name)),
+    grid: buildGridConfig(style),
+    xAxis: isHorizontal ? valueAxis : categoryAxis,
+    yAxis: isHorizontal ? categoryAxis : valueAxis,
+    series,
+  }
+}
+
+function buildDualAxisChart(rows, dims, measures, style, tokens, colors) {
+  const { categories, items } = extractCategoriesAndSeries(rows, dims, [], measures)
+  const axisStyles = buildCartesianAxisStyles(tokens)
+  const leftName = style.yAxisTitle || colLabel(measures[0]) || ''
+  const rightName = style.yAxisRightTitle || colLabel(measures[1]) || ''
+
+  const series = items.map((item, idx) => {
+    const isPrimary = idx === 0
+    return {
+      name: item.name,
+      type: isPrimary ? 'bar' : 'line',
+      yAxisIndex: isPrimary ? 0 : 1,
+      smooth: !isPrimary && Boolean(style.smooth),
+      barMaxWidth: isPrimary ? 40 : undefined,
+      data: item.data,
+      label: {
+        show: Boolean(style.showLabel),
+        position: 'top',
+        color: tokens.textColor,
+      },
+    }
+  })
+
+  return {
+    color: colors,
+    tooltip: buildTooltip('axis', tokens),
+    legend: buildLegendConfig(style, tokens, items.map(i => i.name)),
+    grid: buildGridConfig(style),
+    xAxis: {
+      type: 'category',
+      data: categories,
+      name: style.xAxisTitle || '',
+      ...axisStyles,
+    },
+    yAxis: [
+      {
+        type: 'value',
+        name: leftName,
+        ...axisStyles,
+      },
+      {
+        type: 'value',
+        name: rightName,
+        ...axisStyles,
+        splitLine: { show: false },
+      },
+    ],
+    series,
+  }
+}
+
+function buildPieOrFunnelChart(chartType, rows, dims, measures, style, tokens, colors) {
+  const m0 = measures[0]
+  const data = rows.map(row => ({
+    name: buildCategoryKey(row, dims),
+    value: m0 ? (toNumeric(row[m0.key]) ?? 0) : 0,
+  }))
+  const showLegend = style.showLegend !== false
+  const pos = style.legendPosition || 'top'
+  const isDonut = chartType === 'DONUT'
+  const isFunnel = chartType === 'FUNNEL'
+
+  const center = pos === 'left'
+    ? ['58%', '52%']
+    : pos === 'right'
+      ? ['42%', '52%']
+      : pos === 'bottom'
+        ? ['50%', '46%']
+        : ['50%', showLegend ? '55%' : '50%']
+
+  const seriesItem = isFunnel
+    ? {
+        name: colLabel(m0) || '漏斗',
+        type: 'funnel',
+        left: pos === 'left' ? '26%' : '12%',
+        right: pos === 'right' ? '26%' : '12%',
+        top: showLegend && pos === 'top' ? 46 : 20,
+        bottom: showLegend && pos === 'bottom' ? 46 : 20,
+        sort: 'descending',
+        gap: 2,
+        label: {
+          show: style.showLabel !== false,
+          position: 'inside',
+          color: '#ffffff',
+        },
+        data,
+      }
+    : {
+        name: colLabel(m0) || '占比',
+        type: 'pie',
+        radius: isDonut ? ['42%', '68%'] : '65%',
+        center,
+        label: {
+          show: style.showLabel !== false,
+          color: tokens.textColor,
+          formatter: '{b}: {d}%',
+        },
+        data,
+      }
+
+  return {
+    color: colors,
+    tooltip: { ...buildTooltip('item', tokens), formatter: '{b}: {c} ({d}%)' },
+    legend: buildLegendConfig(style, tokens),
+    series: [seriesItem],
+  }
+}
+
+function buildScatterChart(rows, dims, seriesCols, measures, style, tokens, colors) {
+  const axisStyles = buildCartesianAxisStyles(tokens)
+  const useTwoMeasures = measures.length >= 2
+  const xCol = useTwoMeasures ? measures[0] : dims[0]
+  const yCol = useTwoMeasures ? measures[1] : measures[0]
+  const sizeCol = useTwoMeasures ? measures[2] : null
+
+  const buildPoint = row => {
+    const xVal = useTwoMeasures ? toNumeric(row?.[xCol?.key]) : formatDimValue(row?.[xCol?.key])
+    const yVal = toNumeric(row?.[yCol?.key])
+    const coords = sizeCol ? [xVal, yVal, toNumeric(row?.[sizeCol.key])] : [xVal, yVal]
+    const name = dims.length > 0 ? buildCategoryKey(row, dims) : undefined
+    return name ? { name, value: coords } : coords
+  }
+
+  let series
+  if (seriesCols.length > 0) {
+    const groups = new Map()
+    for (const row of rows) {
+      const sKey = buildSeriesKey(row, seriesCols)
+      if (!groups.has(sKey)) groups.set(sKey, [])
+      groups.get(sKey).push(buildPoint(row))
+    }
+    series = Array.from(groups.entries()).map(([name, data]) => ({
+      name,
+      type: 'scatter',
+      symbolSize: 10,
+      data,
+      label: { show: Boolean(style.showLabel), position: 'top', color: tokens.textColor },
+    }))
+  } else {
+    series = [
+      {
+        name: colLabel(yCol) || '散点',
+        type: 'scatter',
+        symbolSize: 10,
+        data: rows.map(buildPoint),
+        label: { show: Boolean(style.showLabel), position: 'top', color: tokens.textColor },
+      },
+    ]
+  }
+
+  const xAxis = useTwoMeasures
+    ? { type: 'value', name: style.xAxisTitle || colLabel(xCol) || '', ...axisStyles }
+    : {
+        type: 'category',
+        data: [...new Set(rows.map(r => formatDimValue(r?.[xCol?.key])))],
+        name: style.xAxisTitle || colLabel(xCol) || '',
+        ...axisStyles,
+      }
+
+  return {
+    color: colors,
+    tooltip: buildTooltip('item', tokens),
+    legend: buildLegendConfig(style, tokens, series.map(s => s.name)),
+    grid: buildGridConfig(style),
+    xAxis,
+    yAxis: {
+      type: 'value',
+      name: style.yAxisTitle || colLabel(yCol) || '',
+      ...axisStyles,
+    },
+    series,
+  }
+}
+
+function buildRadarChart(rows, dims, seriesCols, measures, style, tokens, colors) {
+  let indicator = []
+  let radarData = []
+
+  if (seriesCols.length === 0 && measures.length > 1) {
+    indicator = measures.map(m => {
+      const maxVal = rows.reduce((acc, r) => Math.max(acc, toNumeric(r?.[m.key]) ?? 0), 0)
+      return { name: colLabel(m), max: maxVal > 0 ? Math.ceil(maxVal * 1.2) : 100 }
+    })
+    radarData = rows.map(row => ({
+      name: dims.length > 0 ? buildCategoryKey(row, dims) : '指标',
+      value: measures.map(m => toNumeric(row?.[m.key]) ?? 0),
+    }))
+  } else {
+    const { categories, items } = extractCategoriesAndSeries(rows, dims, seriesCols, measures)
+    const maxVal = items.reduce(
+      (acc, item) => Math.max(acc, ...item.data.map(v => v ?? 0)),
+      0
+    )
+    const ceiling = maxVal > 0 ? Math.ceil(maxVal * 1.2) : 100
+    indicator = (categories.length ? categories : ['暂无']).map(name => ({ name, max: ceiling }))
+    radarData = items.map(item => ({
+      name: item.name,
+      value: categories.length ? item.data.map(v => v ?? 0) : [0],
+    }))
+  }
+
+  return {
+    color: colors,
+    tooltip: buildTooltip('item', tokens),
+    legend: buildLegendConfig(style, tokens, radarData.map(d => d.name)),
+    radar: {
+      indicator,
+      center: ['50%', style.showLegend !== false && (style.legendPosition || 'top') === 'top' ? '56%' : '50%'],
+      radius: '62%',
+      axisName: { color: tokens.subTextColor },
+      splitLine: { lineStyle: { color: tokens.splitLineColor } },
+      splitArea: { show: false },
+      axisLine: { lineStyle: { color: tokens.axisLineColor } },
+    },
+    series: [
+      {
+        type: 'radar',
+        data: radarData,
+        areaStyle: { opacity: 0.16 },
+        label: { show: Boolean(style.showLabel), color: tokens.textColor },
+      },
+    ],
+  }
+}
+
+function buildGaugeChart(rows, measures, style, tokens, colors) {
+  const m0 = measures[0]
+  const raw = rows[0] && m0 ? toNumeric(rows[0][m0.key]) : 0
+  const value = raw ?? 0
+  const configuredMax = Number(style.gaugeMax)
+  const max = Number.isFinite(configuredMax) && configuredMax > 0
+    ? configuredMax
+    : Math.max(100, Math.ceil(Math.abs(value) * 1.2) || 100)
+
+  return {
+    color: colors,
+    tooltip: buildTooltip('item', tokens),
+    series: [
+      {
+        name: colLabel(m0) || '指标',
+        type: 'gauge',
+        min: 0,
+        max,
+        progress: { show: true, width: 12 },
+        axisLine: { lineStyle: { width: 12, color: [[1, tokens.splitLineColor]] } },
+        axisTick: { show: false },
+        splitLine: { length: 8, lineStyle: { width: 2, color: tokens.axisLineColor } },
+        axisLabel: { distance: 18, color: tokens.subTextColor, fontSize: 11 },
+        title: { color: tokens.subTextColor, fontSize: 13, offsetCenter: [0, '72%'] },
+        detail: {
+          valueAnimation: true,
+          fontSize: 22,
+          fontWeight: 600,
+          color: tokens.textColor,
+          offsetCenter: [0, '44%'],
+        },
+        data: [{ value, name: colLabel(m0) || '指标' }],
+      },
+    ],
+  }
+}
+
+/**
+ * Generates an ECharts 6 option object for any of the 12 ECharts-backed BI chart types.
+ */
+export function buildEChartsOption(chartType, dataResult, styleConfig = {}, theme = 'light') {
+  const style = createDefaultStyleConfig(chartType, styleConfig)
+  const tokens = resolveThemeTokens(theme)
+  const colors = resolvePalette(style.palette)
+  const { dims, series: seriesCols, measures } = partitionColumns(dataResult?.columns)
+  const rows = Array.isArray(dataResult?.rows) ? dataResult.rows : []
+
+  switch (chartType) {
+    case 'BAR':
+    case 'STACKED_BAR':
+    case 'HORIZONTAL_BAR':
+    case 'LINE':
+    case 'AREA':
+      return buildCartesianChart(chartType, rows, dims, seriesCols, measures, style, tokens, colors)
+    case 'DUAL_AXIS':
+      return buildDualAxisChart(rows, dims, measures, style, tokens, colors)
+    case 'PIE':
+    case 'DONUT':
+    case 'FUNNEL':
+      return buildPieOrFunnelChart(chartType, rows, dims, measures, style, tokens, colors)
+    case 'SCATTER':
+      return buildScatterChart(rows, dims, seriesCols, measures, style, tokens, colors)
+    case 'RADAR':
+      return buildRadarChart(rows, dims, seriesCols, measures, style, tokens, colors)
+    case 'GAUGE':
+      return buildGaugeChart(rows, measures, style, tokens, colors)
+    default:
+      return buildCartesianChart('BAR', rows, dims, seriesCols, measures, style, tokens, colors)
+  }
+}
+
+/**
+ * Generates `@antv/s2` `dataCfg` and `options` for TABLE (TableSheet) or PIVOT (PivotSheet).
+ */
+export function buildS2Config(chartType, dataResult, styleConfig = {}) {
+  const style = createDefaultStyleConfig(chartType, styleConfig)
+  const { dims, series: seriesCols, measures, all } = partitionColumns(dataResult?.columns)
+  const rows = Array.isArray(dataResult?.rows) ? dataResult.rows : []
+  const meta = all.map(c => ({ field: c.key, name: colLabel(c) }))
+
+  if (chartType === 'PIVOT') {
+    const rowFields = dims.map(c => c.key)
+    const colFields = seriesCols.map(c => c.key)
+    const valueFields = measures.map(c => c.key)
+    return {
+      dataCfg: {
+        fields: {
+          rows: rowFields,
+          columns: colFields,
+          values: valueFields,
+          valueInCols: true,
+        },
+        meta,
+        data: rows,
+      },
+      options: {
+        hierarchyType: 'grid',
+        totals: {
+          row: {
+            showGrandTotals: Boolean(style.showRowTotals),
+            showSubTotals: Boolean(style.showSubTotals) && rowFields.length > 1,
+            calcGrandTotals: { aggregation: 'SUM' },
+            calcSubTotals: { aggregation: 'SUM' },
+            subTotalsDimensions: rowFields.slice(0, -1),
+          },
+          col: {
+            showGrandTotals: Boolean(style.showColTotals),
+            showSubTotals: Boolean(style.showSubTotals) && colFields.length > 1,
+            calcGrandTotals: { aggregation: 'SUM' },
+            calcSubTotals: { aggregation: 'SUM' },
+            subTotalsDimensions: colFields.slice(0, -1),
+          },
+        },
+      },
+    }
+  }
+
+  return {
+    dataCfg: {
+      fields: {
+        columns: all.map(c => c.key),
+      },
+      meta,
+      data: rows,
+    },
+    options: {
+      seriesNumber: {
+        enable: Boolean(style.showRowNumber),
+        text: '序号',
+      },
+    },
+  }
+}
+
+function formatKpiNumber(rawValue, prefix, suffix, decimals) {
+  if (rawValue === null || rawValue === undefined || rawValue === '') return '--'
+  const num = Number(rawValue)
+  if (!Number.isFinite(num)) return `${prefix}${String(rawValue)}${suffix}`
+  const safeDecimals = Number.isInteger(Number(decimals)) && Number(decimals) >= 0 ? Number(decimals) : 0
+  const formatted = num.toLocaleString('en-US', {
+    minimumFractionDigits: safeDecimals,
+    maximumFractionDigits: safeDecimals,
+  })
+  return `${prefix}${formatted}${suffix}`
+}
+
+/**
+ * Extracts primary KPI metric, formatted display value, and secondary sub-metrics.
+ */
+export function buildKpiView(dataResult, styleConfig = {}) {
+  const style = createDefaultStyleConfig('KPI', styleConfig)
+  const { measures, all } = partitionColumns(dataResult?.columns)
+  const rows = Array.isArray(dataResult?.rows) ? dataResult.rows : []
+  const firstRow = rows[0] || null
+  const metricCols = measures.length > 0 ? measures : all
+  const primaryCol = metricCols[0] || null
+  const prefix = style.kpiPrefix ?? ''
+  const suffix = style.kpiSuffix ?? ''
+  const decimals = style.kpiDecimals ?? 0
+
+  const rawPrimary = firstRow && primaryCol ? firstRow[primaryCol.key] : null
+  const numPrimary = toNumeric(rawPrimary)
+  const primaryValue = numPrimary !== null ? numPrimary : rawPrimary
+
+  const subMetrics = metricCols.slice(1).map(col => {
+    const raw = firstRow ? firstRow[col.key] : null
+    const num = toNumeric(raw)
+    return {
+      key: col.key,
+      label: colLabel(col),
+      value: num !== null ? num : raw,
+      formattedValue: formatKpiNumber(raw, prefix, suffix, decimals),
+    }
+  })
+
+  return {
+    key: primaryCol?.key || null,
+    label: colLabel(primaryCol) || '指标',
+    value: primaryValue ?? null,
+    formattedValue: formatKpiNumber(rawPrimary, prefix, suffix, decimals),
+    hasData: firstRow !== null && rawPrimary !== null && rawPrimary !== undefined && rawPrimary !== '',
+    subMetrics,
+  }
+}
+
+function normalizeConditionValues(values) {
+  if (Array.isArray(values)) {
+    return values
+      .filter(v => v !== null && v !== undefined && String(v).trim() !== '')
+      .map(v => String(v))
+  }
+  if (values !== null && values !== undefined && String(values).trim() !== '') {
+    return [String(values)]
+  }
+  return []
+}
+
+function targetsChart(targetChartIds, chartId) {
+  if (!Array.isArray(targetChartIds) || targetChartIds.length === 0) return true
+  if (chartId === null || chartId === undefined) return false
+  const target = String(chartId)
+  return targetChartIds.some(id => String(id) === target)
+}
+
+function pushCondition(out, seen, field, operator, values) {
+  const cleanField = typeof field === 'string' ? field.trim() : ''
+  if (!cleanField) return
+  const op = String(operator || 'EQ').trim().toUpperCase()
+  const isUnary = op === 'IS_NULL' || op === 'IS_NOT_NULL'
+  const cleanValues = isUnary ? [] : normalizeConditionValues(values)
+  if (!isUnary && cleanValues.length === 0) return
+  if (op === 'BETWEEN' && cleanValues.length < 2) return
+
+  const sig = `${cleanField}\0${op}\0${cleanValues.join('\0')}`
+  if (seen.has(sig)) return
+  seen.add(sig)
+  out.push({ field: cleanField, operator: op, values: cleanValues })
+}
+
+/**
+ * Merges active dashboard FilterWidgets and chart linkage conditions targeted at `chartId`
+ * into a `FilterCondition[]` list for `/api/bi/charts/data`.
+ */
+export function mergeChartFilters(filterWidgets = [], chartId, linkageState = null) {
+  const merged = []
+  const seen = new Set()
+
+  if (Array.isArray(filterWidgets)) {
+    for (const widget of filterWidgets) {
+      if (!widget || widget.enabled === false || !widget.field) continue
+      if (!targetsChart(widget.targetChartIds, chartId)) continue
+      const rawValues = widget.values !== undefined ? widget.values : widget.value
+      let op = widget.operator
+      if (!op) {
+        op = Array.isArray(rawValues) && rawValues.length > 1 ? 'IN' : 'EQ'
+      }
+      if ((op === 'IS_NULL' || op === 'IS_NOT_NULL') && widget.value === false) continue
+      pushCondition(merged, seen, widget.field, op, rawValues)
+    }
+  }
+
+  const collectLinkageEntry = entry => {
+    if (!entry) return
+    if (entry.sourceChartId != null && chartId != null && String(entry.sourceChartId) === String(chartId)) {
+      return
+    }
+    const targetIds = Array.isArray(entry.targetChartIds)
+      ? entry.targetChartIds
+      : entry.targetChartId != null
+        ? [entry.targetChartId]
+        : null
+    if (!targetsChart(targetIds, chartId)) return
+
+    if (Array.isArray(entry.conditions)) {
+      for (const cond of entry.conditions) {
+        if (cond) pushCondition(merged, seen, cond.field, cond.operator, cond.values ?? cond.value)
+      }
+    } else if (entry.field) {
+      pushCondition(merged, seen, entry.field, entry.operator, entry.values ?? entry.value)
+    }
+  }
+
+  if (Array.isArray(linkageState)) {
+    for (const entry of linkageState) collectLinkageEntry(entry)
+  } else if (linkageState && typeof linkageState === 'object') {
+    if (Array.isArray(linkageState.conditions) || linkageState.field) {
+      collectLinkageEntry(linkageState)
+    } else {
+      for (const [key, value] of Object.entries(linkageState)) {
+        if (Array.isArray(value)) {
+          if (chartId != null && String(key) === String(chartId)) {
+            for (const cond of value) {
+              if (cond) pushCondition(merged, seen, cond.field, cond.operator, cond.values ?? cond.value)
+            }
+          }
+        } else if (value && typeof value === 'object') {
+          collectLinkageEntry({ sourceChartId: value.sourceChartId ?? key, ...value })
+        }
+      }
+    }
+  }
+
+  return merged
+}

@@ -42,8 +42,8 @@ class OrganizationNavigationTest {
         var roots = rows.stream().filter(menu -> menu.parentId() == null).map(OrganizationService.Menu::component).toList();
         assertEquals(List.of("assets", "processing", "services", "bi", "system"), roots);
         var components = components(f, "admin");
-        assertEquals(19, components.size());
-        assertTrue(components.containsAll(List.of("assets", "assets/sources", "assets/drivers", "assets/dictionary", "assets/objects", "processing", "processing/tasks", "services", "services/manage", "services/spaces", "bi", "bi/datasets", "system/departments", "system/roles", "system/users", "system/menus", "system/permissions", "system/audit")));
+        assertEquals(20, components.size());
+        assertTrue(components.containsAll(List.of("assets", "assets/sources", "assets/drivers", "assets/dictionary", "assets/objects", "processing", "processing/tasks", "services", "services/manage", "services/spaces", "bi", "bi/dashboards", "bi/datasets", "system/departments", "system/roles", "system/users", "system/menus", "system/permissions", "system/audit")));
         assertFalse(components.contains("assets/datasets"));
     }
 

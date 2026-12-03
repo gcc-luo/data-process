@@ -21,7 +21,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class BiInfrastructureTest {
     @Test void permissionAndAuditCatalogIncludeBiDatasetEntries() {
         assertEquals("bi.dataset", PermissionCatalog.moduleForComponent("bi/datasets"));
-        assertEquals(Set.of("bi.dataset"), PermissionCatalog.modulesForComponent("bi"));
+        assertEquals("bi.dashboard", PermissionCatalog.moduleForComponent("bi/dashboards"));
+        assertEquals("bi.dashboard", PermissionCatalog.moduleForComponent("bi"));
+        assertEquals(Set.of("bi.dashboard", "bi.dataset"), PermissionCatalog.modulesForComponent("bi"));
         assertEquals("bi.dataset.read", PermissionCatalog.permissionFor(HttpMethod.GET, "/api/bi/datasets/tree"));
         assertEquals("bi.dataset.create", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/datasets/folders"));
         assertEquals("bi.dataset.update", PermissionCatalog.permissionFor(HttpMethod.PUT, "/api/bi/datasets/12"));
@@ -29,8 +31,38 @@ class BiInfrastructureTest {
         assertEquals("bi.dataset.preview", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/datasets/preview"));
         assertEquals("bi.dataset.preview", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/datasets/sql/parse-fields"));
         assertEquals("bi.dataset.preview", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/datasets/calc-field/validate"));
+        assertEquals("bi.dashboard.read", PermissionCatalog.permissionFor(HttpMethod.GET, "/api/bi/dashboards/tree"));
+        assertEquals("bi.dashboard.create", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/dashboards/folders"));
+        assertEquals("bi.dashboard.update", PermissionCatalog.permissionFor(HttpMethod.PUT, "/api/bi/dashboards/folders/5"));
+        assertEquals("bi.dashboard.delete", PermissionCatalog.permissionFor(HttpMethod.DELETE, "/api/bi/dashboards/folders/5"));
+        assertEquals("bi.dashboard.publish", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/dashboards/9/publish"));
+        assertEquals("bi.dashboard.publish", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/dashboards/9/unpublish"));
+        assertEquals("bi.dashboard.read", PermissionCatalog.permissionFor(HttpMethod.GET, "/api/bi/dashboards/9"));
+        assertEquals("bi.dashboard.create", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/dashboards"));
+        assertEquals("bi.dashboard.update", PermissionCatalog.permissionFor(HttpMethod.PUT, "/api/bi/dashboards/9"));
+        assertEquals("bi.dashboard.delete", PermissionCatalog.permissionFor(HttpMethod.DELETE, "/api/bi/dashboards/9"));
+        assertEquals("bi.dashboard.read", PermissionCatalog.permissionFor(HttpMethod.GET, "/api/bi/charts/dashboard/9"));
+        assertEquals("bi.dashboard.read", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/charts/data"));
+        assertEquals("bi.dashboard.read", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/charts/field-values"));
+        assertEquals("bi.dashboard.update", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/charts"));
+        assertEquals("bi.dashboard.update", PermissionCatalog.permissionFor(HttpMethod.PUT, "/api/bi/charts/15"));
+        assertEquals("bi.dashboard.update", PermissionCatalog.permissionFor(HttpMethod.DELETE, "/api/bi/charts/15"));
         assertEquals("新增BI数据集", AuditCatalog.actionLabel("bi.dataset.create"));
         assertEquals("BI数据集", AuditCatalog.objectTypeLabel("bi_dataset"));
+        assertEquals("新增BI仪表板目录", AuditCatalog.actionLabel("bi.dashboard.folder.create"));
+        assertEquals("修改BI仪表板目录", AuditCatalog.actionLabel("bi.dashboard.folder.update"));
+        assertEquals("删除BI仪表板目录", AuditCatalog.actionLabel("bi.dashboard.folder.delete"));
+        assertEquals("新增BI仪表板", AuditCatalog.actionLabel("bi.dashboard.create"));
+        assertEquals("修改BI仪表板", AuditCatalog.actionLabel("bi.dashboard.update"));
+        assertEquals("删除BI仪表板", AuditCatalog.actionLabel("bi.dashboard.delete"));
+        assertEquals("发布BI仪表板", AuditCatalog.actionLabel("bi.dashboard.publish"));
+        assertEquals("撤回BI仪表板", AuditCatalog.actionLabel("bi.dashboard.unpublish"));
+        assertEquals("新增BI图表", AuditCatalog.actionLabel("bi.chart.create"));
+        assertEquals("修改BI图表", AuditCatalog.actionLabel("bi.chart.update"));
+        assertEquals("删除BI图表", AuditCatalog.actionLabel("bi.chart.delete"));
+        assertEquals("BI仪表板目录", AuditCatalog.objectTypeLabel("bi_dashboard_folder"));
+        assertEquals("BI仪表板", AuditCatalog.objectTypeLabel("bi_dashboard"));
+        assertEquals("BI图表", AuditCatalog.objectTypeLabel("bi_chart"));
     }
 
     @Test void dataSourceDeleteRejectsSourceReferencedByBiDataset() throws Exception {
