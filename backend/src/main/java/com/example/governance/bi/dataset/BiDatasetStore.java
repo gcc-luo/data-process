@@ -179,12 +179,28 @@ public class BiDatasetStore {
                             rs.getString(6),
                             readUnion(rs.getString(7)),
                             readSqlParams(rs.getString(8)),
-                            fields(id),
+                            List.of(),
                             createdTs == null ? null : createdTs.toInstant(),
                             updatedTs == null ? null : updatedTs.toInstant());
                 },
                 datasetId);
-        return rows.stream().findFirst();
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        DatasetDetail row = rows.get(0);
+        List<DatasetField> loadedFields = fields(row.id());
+        return Optional.of(new DatasetDetail(
+                row.id(),
+                row.groupId(),
+                row.parentId(),
+                row.name(),
+                row.description(),
+                row.mode(),
+                row.union(),
+                row.sqlParams(),
+                loadedFields,
+                row.createdAt(),
+                row.updatedAt()));
     }
 
     public int syncNodeFields(long datasetId, String nodeKey, List<DatasetField> discovered) {

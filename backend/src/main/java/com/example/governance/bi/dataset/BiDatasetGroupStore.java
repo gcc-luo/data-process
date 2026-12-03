@@ -113,11 +113,8 @@ public class BiDatasetGroupStore {
         Boolean updated = tx.execute(status -> {
             List<String> types = jdbc.queryForList(
                     "SELECT node_type FROM bi_dataset_groups WHERE id=? FOR UPDATE", String.class, id);
-            if (types.isEmpty()) {
+            if (types.isEmpty() || !"FOLDER".equals(types.get(0))) {
                 return false;
-            }
-            if (!"FOLDER".equals(types.get(0))) {
-                throw new IllegalArgumentException("指定节点不是目录");
             }
             if (parentId != null) {
                 assertFolderExists(parentId);
@@ -140,11 +137,8 @@ public class BiDatasetGroupStore {
         Boolean deleted = tx.execute(status -> {
             List<String> types = jdbc.queryForList(
                     "SELECT node_type FROM bi_dataset_groups WHERE id=? FOR UPDATE", String.class, id);
-            if (types.isEmpty()) {
+            if (types.isEmpty() || !"FOLDER".equals(types.get(0))) {
                 return false;
-            }
-            if (!"FOLDER".equals(types.get(0))) {
-                throw new IllegalArgumentException("指定节点不是目录");
             }
             Integer childCount = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM bi_dataset_groups WHERE parent_id=?", Integer.class, id);
@@ -185,8 +179,7 @@ public class BiDatasetGroupStore {
         }
         Integer count = jdbc.queryForObject(sql.toString(), Integer.class, args.toArray());
         if (count != null && count > 0) {
-            String kind = "FOLDER".equals(nodeType) ? "目录" : "数据集";
-            throw new IllegalArgumentException("同级目录下已存在同名" + kind + ": " + name.trim());
+            throw new IllegalStateException("同级下已存在同名节点: " + name.trim());
         }
     }
 

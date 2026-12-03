@@ -74,7 +74,7 @@ class BiDatasetStoreTest {
         long childOrders = env.groupStore().createFolder(rootFinance, "订单明细", 1L);
 
         // Duplicate sibling folder rejected under same parent, allowed under different parent
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(IllegalStateException.class,
                 () -> env.groupStore().createFolder(rootFinance, "订单明细", 1L));
         long otherChild = env.groupStore().createFolder(rootMarketing, "订单明细", 1L);
         assertTrue(otherChild > 0);
@@ -123,7 +123,7 @@ class BiDatasetStoreTest {
         assertTrue(datasetId > 0);
 
         // Duplicate dataset sibling rejected
-        assertThrows(IllegalArgumentException.class, () -> env.datasetStore().create(
+        assertThrows(IllegalStateException.class, () -> env.datasetStore().create(
                 new SaveDatasetRequest(folderA, "订单宽表", "", rootNode, List.of(), fields), 1L));
 
         Optional<DatasetDetail> foundOpt = env.datasetStore().find(datasetId);
@@ -135,6 +135,10 @@ class BiDatasetStoreTest {
         assertEquals("n_1", detail.union().nodeKey());
         assertEquals(1, detail.sqlParams().size());
         assertEquals(3, detail.fields().size());
+
+        // Non-folder (DATASET) group node returns false on folder update/delete
+        assertFalse(env.groupStore().updateFolder(detail.groupId(), folderA, "订单宽表"));
+        assertFalse(env.groupStore().deleteFolder(detail.groupId()));
 
         // Tree includes dataset under folderA
         List<TreeNode> tree = env.groupStore().listTree("订单宽表");
