@@ -25,6 +25,7 @@ export const menuIconPaths = Object.freeze({
   key: 'M14 9a4 4 0 1 1-7.5 2L3 14.5V18h3.5l1.2-1.2V15h2.2l1.1-1.1A4 4 0 0 1 14 9Zm1.5-1.5h.01',
   bi: 'M3 4h18v14H3zM7 14v-3m5 3V8m5 6v-5M8 21h8',
   biDataset: 'M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 16h7M16.5 13v6',
+  biDashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
 })
 
 const labels = {
@@ -54,6 +55,7 @@ const labels = {
   key: '服务空间',
   bi: 'BI报表',
   biDataset: '数据集',
+  biDashboard: '仪表板',
 }
 
 export const menuIconOptions = Object.entries(menuIconPaths).map(([key, path]) => ({ key, path, label: labels[key] || key }))
