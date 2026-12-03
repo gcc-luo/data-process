@@ -166,7 +166,7 @@ public final class BiDatasetSqlBuilder {
         if ("DB".equalsIgnoreCase(node.tableType())) {
             String qualified = federated
                     ? dialect.qualifyTable("DS_" + node.sourceId(), node.tableName())
-                    : dialect.qualifyTable(node.catalogName(), node.schemaName(), node.tableName());
+                    : dialect.qualifyDbTable(node.catalogName(), node.schemaName(), node.tableName());
             return qualified + " AS " + alias;
         }
         throw new IllegalArgumentException("不支持的数据节点类型: " + node.tableType());

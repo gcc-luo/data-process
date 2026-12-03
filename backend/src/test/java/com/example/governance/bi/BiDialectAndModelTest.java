@@ -33,5 +33,8 @@ class BiDialectAndModelTest {
         assertEquals("SELECT * FROM (SELECT 1) _bi_lim WHERE ROWNUM <= 100", BiDialect.ORACLE.wrapLimit("SELECT 1", 100));
         assertEquals("`DS_1`.`sales`.`orders`", BiDialect.CALCITE.qualifyTable("DS_1", "sales", "orders"));
         assertEquals("\"orders\"", BiDialect.POSTGRESQL.quote("orders"));
+        assertEquals("`sparta1`.`ads_batch_ot_it_fusion`", BiDialect.MYSQL.qualifyDbTable("sparta1", "sparta1", "ads_batch_ot_it_fusion"));
+        assertEquals("\"public\".\"orders\"", BiDialect.POSTGRESQL.qualifyDbTable("gov", "public", "orders"));
+        assertEquals("[gov].[dbo].[orders]", BiDialect.SQLSERVER.qualifyDbTable("gov", "dbo", "orders"));
     }
 }

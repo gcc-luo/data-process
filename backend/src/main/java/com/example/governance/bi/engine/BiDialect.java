@@ -59,6 +59,24 @@ public enum BiDialect {
         return String.join(".", quoted);
     }
 
+    public String qualifyDbTable(String catalog, String schema, String table) {
+        if (table == null || table.isBlank()) throw new IllegalArgumentException("Table name is required");
+        String cleanCatalog = catalog == null || catalog.isBlank() ? null : catalog.trim();
+        String cleanSchema = schema == null || schema.isBlank() ? null : schema.trim();
+        String cleanTable = table.trim();
+        return switch (this) {
+            case MYSQL -> {
+                String db = cleanSchema != null ? cleanSchema : cleanCatalog;
+                yield db != null ? qualifyTable(db, cleanTable) : qualifyTable(cleanTable);
+            }
+            case POSTGRESQL, ORACLE, H2 -> cleanSchema != null ? qualifyTable(cleanSchema, cleanTable) : qualifyTable(cleanTable);
+            case SQLSERVER -> (cleanCatalog != null && cleanSchema != null && !cleanCatalog.equals(cleanSchema))
+                    ? qualifyTable(cleanCatalog, cleanSchema, cleanTable)
+                    : qualifyTable(cleanSchema != null ? cleanSchema : cleanCatalog, cleanTable);
+            case CALCITE -> qualifyTable(cleanCatalog, cleanSchema, cleanTable);
+        };
+    }
+
     public String wrapLimit(String selectSql, int limit) {
         int safeLimit = Math.max(1, Math.min(1000, limit));
         return switch (this) {
