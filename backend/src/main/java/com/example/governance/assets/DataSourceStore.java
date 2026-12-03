@@ -84,6 +84,8 @@ public final class DataSourceStore {
         if (jdbc.queryForObject("SELECT COUNT(*) FROM object_service_draft_refs WHERE source_id=?", Integer.class, id) > 0
                 || jdbc.queryForObject("SELECT COUNT(*) FROM object_service_refs WHERE source_id=?", Integer.class, id) > 0)
             throw new IllegalStateException("Data source is referenced by a data service");
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM bi_dataset_tables WHERE source_id=?", Integer.class, id) > 0)
+            throw new IllegalStateException("Data source is referenced by a BI dataset");
         return jdbc.update("DELETE FROM data_sources WHERE id=?", id) == 1;
     }
 
@@ -105,7 +107,7 @@ public final class DataSourceStore {
         if (rows.isEmpty()) throw new IllegalArgumentException("Unknown data source");
         return new LockedCredentials(rows.get(0).getKey(), cipher.decrypt(rows.get(0).getValue()));
     }
-    String passwordForExecution(long id) throws GeneralSecurityException {
+    public String passwordForExecution(long id) throws GeneralSecurityException {
         String encrypted = jdbc.queryForObject("SELECT password_cipher FROM data_sources WHERE id=?", String.class, id);
         return cipher.decrypt(encrypted);
     }
