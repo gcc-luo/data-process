@@ -40,10 +40,10 @@ class OrganizationNavigationTest {
         grantUser(f, 10, "admin", 10, true, PermissionCatalog.codes());
         var rows = f.org.navigation("admin");
         var roots = rows.stream().filter(menu -> menu.parentId() == null).map(OrganizationService.Menu::component).toList();
-        assertEquals(List.of("assets", "processing", "services", "system"), roots);
+        assertEquals(List.of("assets", "processing", "services", "bi", "system"), roots);
         var components = components(f, "admin");
-        assertEquals(17, components.size());
-        assertTrue(components.containsAll(List.of("assets", "assets/sources", "assets/drivers", "assets/dictionary", "assets/objects", "processing", "processing/tasks", "services", "services/manage", "services/spaces", "system/departments", "system/roles", "system/users", "system/menus", "system/permissions", "system/audit")));
+        assertEquals(19, components.size());
+        assertTrue(components.containsAll(List.of("assets", "assets/sources", "assets/drivers", "assets/dictionary", "assets/objects", "processing", "processing/tasks", "services", "services/manage", "services/spaces", "bi", "bi/datasets", "system/departments", "system/roles", "system/users", "system/menus", "system/permissions", "system/audit")));
         assertFalse(components.contains("assets/datasets"));
     }
 
