@@ -107,7 +107,7 @@ public final class DataSourceStore {
         if (rows.isEmpty()) throw new IllegalArgumentException("Unknown data source");
         return new LockedCredentials(rows.get(0).getKey(), cipher.decrypt(rows.get(0).getValue()));
     }
-    String passwordForExecution(long id) throws GeneralSecurityException {
+    public String passwordForExecution(long id) throws GeneralSecurityException {
         String encrypted = jdbc.queryForObject("SELECT password_cipher FROM data_sources WHERE id=?", String.class, id);
         return cipher.decrypt(encrypted);
     }
