@@ -23,6 +23,8 @@ export const menuIconPaths = Object.freeze({
   processing: 'M4 5h16l-6 7v5l-4 2v-7L4 5Z',
   service: 'M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7Zm0 8a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-2Zm4-7h.01M8 16h.01',
   key: 'M14 9a4 4 0 1 1-7.5 2L3 14.5V18h3.5l1.2-1.2V15h2.2l1.1-1.1A4 4 0 0 1 14 9Zm1.5-1.5h.01',
+  bi: 'M3 4h18v14H3zM7 14v-3m5 3V8m5 6v-5M8 21h8',
+  biDataset: 'M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 16h7M16.5 13v6',
 })
 
 const labels = {
@@ -50,6 +52,8 @@ const labels = {
   processing: '数据处理',
   service: '服务管理',
   key: '服务空间',
+  bi: 'BI报表',
+  biDataset: '数据集',
 }
 
 export const menuIconOptions = Object.entries(menuIconPaths).map(([key, path]) => ({ key, path, label: labels[key] || key }))
