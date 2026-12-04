@@ -252,12 +252,12 @@ onBeforeUnmount(() => {
             <el-table-column label="运行状态" width="90"><template #default="scope"><el-tag :type="scope.row.runState === 'RUNNING' ? 'success' : 'info'" size="small">{{ scope.row.runState === 'RUNNING' ? '运行中' : '停止' }}</el-tag></template></el-table-column>
             <el-table-column label="最近运行" min-width="200" class-name="last-run-column"><template #default="scope"><span v-if="scope.row.lastRun">{{ runStateText(scope.row.lastRun.state) }} · {{ fmtRunTime(scope.row.lastRun.finishedAt || scope.row.lastRun.startedAt) }}</span><span v-else class="status-text">未运行</span></template></el-table-column>
             <el-table-column label="操作" min-width="300" fixed="right" class-name="op-column"><template #default="scope">
-              <el-button v-if="can('workflow.task.execute') && scope.row.runState !== 'RUNNING'" text type="primary" @click="openStart([scope.row])">启动</el-button>
-              <el-button v-if="can('workflow.task.execute') && scope.row.runState === 'RUNNING'" text type="warning" @click="stopOne(scope.row)">停止</el-button>
-              <el-button v-if="can('workflow.task.update') || scope.row.runState === 'RUNNING'" text type="primary" @click="openEdit(scope.row)">{{ scope.row.runState === 'RUNNING' ? '查看' : '编辑' }}</el-button>
-              <el-button v-if="can('workflow.task.create')" text type="primary" @click="openCopy(scope.row)">复制</el-button>
-              <el-button v-if="can('workflow.task.delete')" text type="danger" :disabled="scope.row.runState === 'RUNNING'" @click="removeTask(scope.row)">删除</el-button>
-              <el-button v-if="can('workflow.task.read')" text type="primary" @click="openRuns(scope.row)">运行记录</el-button>
+              <el-button v-if="can('workflow.task.execute') && scope.row.runState !== 'RUNNING'" link type="primary" @click="openStart([scope.row])">启动</el-button>
+              <el-button v-if="can('workflow.task.execute') && scope.row.runState === 'RUNNING'" link type="warning" @click="stopOne(scope.row)">停止</el-button>
+              <el-button v-if="can('workflow.task.update') || scope.row.runState === 'RUNNING'" link type="primary" @click="openEdit(scope.row)">{{ scope.row.runState === 'RUNNING' ? '查看' : '编辑' }}</el-button>
+              <el-button v-if="can('workflow.task.create')" link type="primary" @click="openCopy(scope.row)">复制</el-button>
+              <el-button v-if="can('workflow.task.delete')" link type="danger" :disabled="scope.row.runState === 'RUNNING'" @click="removeTask(scope.row)">删除</el-button>
+              <el-button v-if="can('workflow.task.read')" link type="primary" @click="openRuns(scope.row)">运行记录</el-button>
             </template></el-table-column>
           </el-table>
           <div class="pagination"><el-pagination v-model:current-page="paging.page.value" v-model:page-size="paging.pageSize.value" :total="paging.total.value" :page-sizes="[10,20,50]" layout="total, sizes, prev, pager, next"/></div>

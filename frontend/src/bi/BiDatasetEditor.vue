@@ -894,10 +894,19 @@ onMounted(async () => {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  min-height: 52px;
   padding: 10px 14px;
   background: #fff;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 5px;
+}
+
+.editor-header :deep(.el-button) {
+  height: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+  padding: 0 12px;
+  font-size: 12px;
 }
 
 .header-left {

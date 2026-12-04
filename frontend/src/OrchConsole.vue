@@ -116,7 +116,7 @@ defineExpose({ focusNode })
           <el-select v-model="logNode" size="small" clearable placeholder="全部节点" style="width:150px"><el-option v-for="n in nodeOptions" :key="n.key" :label="n.name" :value="n.key" /></el-select>
           <el-select v-model="logLevel" size="small" clearable placeholder="级别" style="width:100px"><el-option label="INFO" value="INFO" /><el-option label="WARN" value="WARN" /><el-option label="ERROR" value="ERROR" /></el-select>
           <el-input v-model="logSearch" size="small" clearable placeholder="搜索日志" style="width:180px" />
-          <el-button size="small" text class="log-download" :disabled="!filteredLogs.length" @click="downloadLogs">下载</el-button>
+          <el-button size="small" link class="log-download" :disabled="!filteredLogs.length" @click="downloadLogs">下载</el-button>
         </div>
         <div class="log-body">
           <div v-if="!filteredLogs.length" class="console-empty">无日志</div>

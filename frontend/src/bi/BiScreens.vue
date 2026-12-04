@@ -30,6 +30,7 @@ const current = ref(null)
 const selectedNodeKey = ref(0)
 const selectedFolder = ref({ id: 0, parentId: null })
 const editMode = ref(false)
+const isEditing = computed(() => Boolean(editMode.value && current.value && can('bi.screen.update')))
 const viewerKey = ref(0)
 const editor = ref(null)
 
@@ -207,7 +208,12 @@ onMounted(loadTree)
 <template>
   <section class="bi-page bi-screens-page">
     <el-alert v-if="pageError" :title="pageError" type="error" show-icon closable class="page-alert" @close="pageError = ''" />
-    <div class="bi-dash-layout">
+    <div v-if="isEditing" class="dash-stage">
+      <BiScreenEditor ref="editor" :key="`${current.screenId}-edit-${viewerKey}`" :screen-id="current.screenId"
+        :published="current.status === 'PUBLISHED'" :can-edit="can('bi.screen.update')" mode="edit"
+        @close="onEditorClose" @edit="editMode = true" @saved="onSaved" />
+    </div>
+    <div v-else class="bi-dash-layout">
       <BiCatalogTree
         :items="treeData"
         root-label="大屏目录"
@@ -240,8 +246,8 @@ onMounted(loadTree)
         </div>
         <template v-if="current">
           <div class="dash-stage">
-            <BiScreenEditor ref="editor" :key="`${current.screenId}-${editMode}-${viewerKey}`" :screen-id="current.screenId" :published="current.status === 'PUBLISHED'" :can-edit="can('bi.screen.update')"
-              :mode="editMode && can('bi.screen.update') ? 'edit' : 'view'" @close="onEditorClose" @edit="editMode = true" @saved="onSaved" />
+            <BiScreenEditor ref="editor" :key="`${current.screenId}-view-${viewerKey}`" :screen-id="current.screenId" :published="current.status === 'PUBLISHED'" :can-edit="can('bi.screen.update')"
+              mode="view" @close="onEditorClose" @edit="editMode = true" @saved="onSaved" />
           </div>
         </template>
         <div v-else class="empty-panel">

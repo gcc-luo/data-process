@@ -105,8 +105,8 @@ function removeHeader(key, i) { props.node.config[key].splice(i, 1) }
                   <el-select v-model="node.config[f.key]" filterable clearable placeholder="选择数据源" class="grow">
                     <el-option v-for="s in filteredSources" :key="s.id" :label="`${s.name}（${s.type}）`" :value="s.id" />
                   </el-select>
-                  <el-button text type="primary" :disabled="!node.config[f.key]" @click="emit('test-connection', node.config[f.key])">测试</el-button>
-                  <el-button text type="primary" @click="emit('new-datasource')">新建</el-button>
+                  <el-button link type="primary" :disabled="!node.config[f.key]" @click="emit('test-connection', node.config[f.key])">测试</el-button>
+                  <el-button link type="primary" @click="emit('new-datasource')">新建</el-button>
                 </div>
                 <div v-else-if="f.type === 'table'" class="source-field">
                   <!-- 展开下拉即自动加载表列表，无需先点「浏览」 -->
@@ -114,7 +114,7 @@ function removeHeader(key, i) { props.node.config[key].splice(i, 1) }
                              :loading="tablesLoading" @visible-change="v => v && node.config.sourceId && emit('load-tables', node.config.sourceId)">
                     <el-option v-for="t in tables || []" :key="t" :label="t" :value="t" />
                   </el-select>
-                  <el-button text type="primary" :disabled="!node.config.sourceId" @click="emit('load-tables', node.config.sourceId)">浏览</el-button>
+                  <el-button link type="primary" :disabled="!node.config.sourceId" @click="emit('load-tables', node.config.sourceId)">浏览</el-button>
                 </div>
                 <SqlMonaco v-else-if="f.type === 'sql'" v-model="node.config[f.key]" :readonly="readonly" @run="runQuery(node)" />
                 <el-input v-else-if="f.type === 'textarea'" v-model="node.config[f.key]" type="textarea" :rows="3" :placeholder="f.placeholder" />
@@ -137,26 +137,26 @@ function removeHeader(key, i) { props.node.config[key].splice(i, 1) }
                       <el-input v-model="op.pattern" size="small" placeholder="正则" />
                       <el-input v-model="op.replacement" size="small" placeholder="替换为" />
                     </template>
-                    <el-button text type="danger" size="small" @click="removeOperation(i)">删除</el-button>
+                    <el-button link type="danger" size="small" @click="removeOperation(i)">删除</el-button>
                   </div>
-                  <el-button text type="primary" size="small" @click="addOperation">+ 添加步骤</el-button>
+                  <el-button link type="primary" size="small" @click="addOperation">+ 添加步骤</el-button>
                 </div>
                 <div v-else-if="f.type === 'rules'" class="list-editor">
                   <div v-for="(r, i) in node.config.rules || []" :key="i" class="list-row">
                     <el-input v-model="r.key" size="small" placeholder="出口标识" style="width:90px" />
                     <el-input v-model="r.label" size="small" placeholder="名称" style="width:80px" />
                     <el-input v-model="r.expression" size="small" placeholder="条件表达式" class="grow mono" />
-                    <el-button text type="danger" size="small" @click="removeRule(i)">删除</el-button>
+                    <el-button link type="danger" size="small" @click="removeRule(i)">删除</el-button>
                   </div>
-                  <el-button text type="primary" size="small" @click="addRule">+ 添加分支</el-button>
+                  <el-button link type="primary" size="small" @click="addRule">+ 添加分支</el-button>
                 </div>
                 <div v-else-if="f.type === 'headers'" class="list-editor">
                   <div v-for="(h, i) in node.config[f.key] || []" :key="i" class="list-row">
                     <el-input v-model="h.name" size="small" placeholder="名称" />
                     <el-input v-model="h.value" size="small" placeholder="值" />
-                    <el-button text type="danger" size="small" @click="removeHeader(f.key, i)">删除</el-button>
+                    <el-button link type="danger" size="small" @click="removeHeader(f.key, i)">删除</el-button>
                   </div>
-                  <el-button text type="primary" size="small" @click="addHeader(f.key)">+ 添加</el-button>
+                  <el-button link type="primary" size="small" @click="addHeader(f.key)">+ 添加</el-button>
                 </div>
                 <el-input v-else v-model="node.config[f.key]" :placeholder="f.placeholder" />
               </el-form-item>
@@ -180,9 +180,9 @@ function removeHeader(key, i) { props.node.config[key].splice(i, 1) }
                   <div v-for="(h, i) in node.config[f.key] || []" :key="i" class="list-row">
                     <el-input v-model="h.name" size="small" placeholder="名称" />
                     <el-input v-model="h.value" size="small" placeholder="值" />
-                    <el-button text type="danger" size="small" @click="removeHeader(f.key, i)">删除</el-button>
+                    <el-button link type="danger" size="small" @click="removeHeader(f.key, i)">删除</el-button>
                   </div>
-                  <el-button text type="primary" size="small" @click="addHeader(f.key)">+ 添加</el-button>
+                  <el-button link type="primary" size="small" @click="addHeader(f.key)">+ 添加</el-button>
                 </div>
                 <el-input v-else v-model="node.config[f.key]" :placeholder="f.placeholder" />
               </el-form-item>

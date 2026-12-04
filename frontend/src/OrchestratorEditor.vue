@@ -722,8 +722,8 @@ onBeforeUnmount(() => {
         <el-table-column prop="publishedBy" label="发布人" width="110" />
         <el-table-column label="发布时间" min-width="160"><template #default="{ row }">{{ row.publishedAt ? String(row.publishedAt).replace('T', ' ').slice(0, 19) : '—' }}</template></el-table-column>
         <el-table-column label="操作" width="150"><template #default="{ row }">
-          <el-button text type="primary" size="small" @click="viewVersion(row)">查看</el-button>
-          <el-button v-if="can('workflow.task.update')" text type="warning" size="small" @click="restoreVersion(row)">载入草稿</el-button>
+          <el-button link type="primary" size="small" @click="viewVersion(row)">查看</el-button>
+          <el-button v-if="can('workflow.task.update')" link type="warning" size="small" @click="restoreVersion(row)">载入草稿</el-button>
         </template></el-table-column>
       </el-table>
     </el-dialog>

@@ -157,7 +157,7 @@ async function remove() {
       <el-alert type="info" :closable="false" show-icon title="定时运行固定使用已发布版本；错过的触发不补跑。" />
     </div>
     <template #footer>
-      <el-button v-if="existing" type="danger" text :loading="deleting" @click="remove">删除计划</el-button>
+      <el-button v-if="existing" type="danger" link :loading="deleting" @click="remove">删除计划</el-button>
       <el-button @click="close">取消</el-button>
       <el-button type="primary" :loading="saving" @click="save">保存</el-button>
     </template>

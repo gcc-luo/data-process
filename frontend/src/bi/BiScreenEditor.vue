@@ -51,8 +51,41 @@ const chartItemId = ref(null)
 const snapping = ref(true)
 const zoom = ref(null)
 const guides = ref({})
+const leftTab = ref('components')
+const rightTab = ref('canvas')
+const leftCollapsed = ref(false)
+const rightCollapsed = ref(false)
+const openSections = ref({ theme: true, size: true, bg: true, guides: true, appearance: true, typo: true, layout: true })
 let observer
 let gesture
+
+function toggleSection(key) {
+  openSections.value[key] = !openSections.value[key]
+}
+
+const COMPONENT_ICONS = Object.freeze({
+  chart: 'M4 20h16M7 16V9M12 16V5M17 16v-4',
+  text: 'M5 6h14M12 6v13',
+  frame: 'M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4',
+  line: 'M3 12h18',
+  header: 'M3 7h18l-3 8H6z',
+  'section-title': 'M4 16l4-8h2l-4 8M4 19h16',
+  'screen-border': 'M3 4h18v16H3z',
+  'kpi-badge': 'M6 6h12l3 6-3 6H6l-3-6z',
+  ring: 'M12 4a8 8 0 1 0 0 16 8 8 0 1 0 0-16M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8',
+})
+
+function stepZoom(delta) {
+  const current = zoom.value ?? scale.value
+  const next = Math.round(Math.max(0.25, Math.min(1.5, current + delta)) * 20) / 20
+  zoom.value = next
+}
+
+function applyResolution(width, height) {
+  if (!config.value) return
+  config.value.width = width
+  config.value.height = height
+}
 
 const editing = computed(() => props.mode === 'edit')
 const config = computed(() => screen.value?.config)
@@ -60,6 +93,9 @@ watch(() => screen.value?.config, value => normalizeScreenConfig(value), { immed
 const page = computed(() => screen.value?.pages.find(entry => entry.id === pageId.value))
 const selectedItems = computed(() => page.value?.items.filter(entry => selection.value.includes(entry.id)) || [])
 const item = computed(() => selectedItems.value.length === 1 ? selectedItems.value[0] : null)
+watch(() => item.value?.id, id => {
+  rightTab.value = id ? 'prop' : 'canvas'
+})
 const units = computed(() => selectionUnits(selectedItems.value))
 const canArrange = computed(() => units.value.length >= 2 && selectedItems.value.every(entry => !entry.locked))
 const canEditSelection = computed(() => selectedItems.value.length > 0 && selectedItems.value.every(entry => !entry.locked))
@@ -503,78 +539,160 @@ async function fullscreen() {
     </div>
     <template v-if="screen">
       <header class="screen-toolbar">
-        <strong>{{ screen.name }}</strong>
-        <div class="toolbar-actions">
+        <div class="tb-group">
           <template v-if="editing">
-            <el-button :disabled="saving" @click="loadShowcase">载入示例布局</el-button>
-            <el-button :disabled="saving || historyIndex <= 0" @click="travelHistory(-1)">撤销</el-button>
-            <el-button :disabled="saving || historyIndex >= history.length - 1" @click="travelHistory(1)">重做</el-button>
-            <el-button v-if="published" :disabled="saving" @click="restorePublished">恢复已发布版本</el-button>
-            <el-button @click="close" :disabled="saving">退出编辑</el-button>
-            <el-button type="primary" :loading="saving" @click="save">保存草稿</el-button>
+            <div class="studio-brand">
+              <svg viewBox="0 0 24 24" class="brand-svg" aria-hidden="true">
+                <path d="M12 2L3 7l9 5 9-5-9-5z" fill="#3b82f6" />
+                <path d="M3 12l9 5 9-5" stroke="#2563eb" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M3 17l9 5 9-5" stroke="#60a5fa" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>大屏可视化编辑器</span>
+            </div>
+            <span class="tb-divider" />
+            <button type="button" class="tb-btn" :disabled="saving" @click="close">
+              <svg viewBox="0 0 24 24"><path d="M19 12H5m6-6l-6 6 6 6" /></svg>
+              <span>退出编辑</span>
+            </button>
+            <strong class="tb-title">{{ screen.name }}</strong>
+            <button type="button" class="tb-btn tb-toggle" :class="{ active: !leftCollapsed }" @click="leftCollapsed = !leftCollapsed">
+              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><line x1="9" y1="4" x2="9" y2="20" /></svg>
+              <span>左侧栏</span>
+            </button>
+          </template>
+          <strong v-else class="tb-title">{{ screen.name }}</strong>
+        </div>
+
+        <div v-if="editing" class="tb-group tb-center">
+          <button type="button" class="tb-btn" :disabled="saving || historyIndex <= 0" @click="travelHistory(-1)">
+            <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+            <span>撤销</span>
+          </button>
+          <button type="button" class="tb-btn" :disabled="saving || historyIndex >= history.length - 1" @click="travelHistory(1)">
+            <svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+            <span>重做</span>
+          </button>
+          <label class="tb-btn tb-check" :class="{ active: snapping }">
+            <el-checkbox v-model="snapping">吸附</el-checkbox>
+          </label>
+          <el-dropdown trigger="click" :disabled="!canArrange">
+            <button type="button" class="tb-btn" :disabled="!canArrange">
+              <svg viewBox="0 0 24 24"><line x1="4" y1="4" x2="4" y2="20" /><rect x="8" y="6" width="12" height="5" rx="1" /><rect x="8" y="13" width="8" height="5" rx="1" /></svg>
+              <span>对齐与分布</span>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-for="option in [
+                  ['x', 'start', '左对齐'], ['x', 'center', '水平居中'], ['x', 'end', '右对齐'],
+                  ['y', 'start', '顶部对齐'], ['y', 'center', '垂直居中'], ['y', 'end', '底部对齐'],
+                  ['x', 'distribute', '水平等距'], ['y', 'distribute', '垂直等距'],
+                ]" :key="option[2]" :disabled="option[1] === 'distribute' && units.length < 3"
+                  @click="arrange(option[0], option[1])">{{ option[2] }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <button type="button" class="tb-btn" :disabled="!canArrange" @click="changeGroup(true)">
+            <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1" /><rect x="13" y="4" width="7" height="7" rx="1" /><rect x="4" y="13" width="7" height="7" rx="1" /><rect x="13" y="13" width="7" height="7" rx="1" /></svg>
+            <span>组合</span>
+          </button>
+          <button type="button" class="tb-btn" :disabled="!canUngroup" @click="changeGroup(false)">
+            <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2" /><rect x="8" y="8" width="8" height="8" rx="1" /></svg>
+            <span>解组</span>
+          </button>
+          <button type="button" class="tb-btn" :disabled="saving" @click="loadShowcase">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M10 10v10" /></svg>
+            <span>载入示例布局</span>
+          </button>
+        </div>
+
+        <div class="tb-group toolbar-actions">
+          <template v-if="editing">
+            <button type="button" class="tb-btn tb-toggle" :class="{ active: !rightCollapsed }" @click="rightCollapsed = !rightCollapsed">
+              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><line x1="15" y1="4" x2="15" y2="20" /></svg>
+              <span>属性栏</span>
+            </button>
+            <button v-if="published" type="button" class="tb-btn" :disabled="saving" @click="restorePublished">恢复已发布</button>
+            <button type="button" class="tb-btn tb-primary" :disabled="saving" @click="save">
+              <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>
+              <span>{{ saving ? '保存中...' : '保存草稿' }}</span>
+            </button>
           </template>
           <template v-else>
-            <el-button @click="refreshKey++">刷新数据</el-button>
-            <el-button v-if="canEdit" @click="emit('edit')">编辑草稿</el-button>
-            <el-button v-if="screen.status === 'PUBLISHED'" type="primary" @click="fullscreen">全屏投屏</el-button>
+            <button type="button" class="tb-btn" @click="refreshKey++">
+              <svg viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+              <span>刷新数据</span>
+            </button>
+            <button v-if="canEdit" type="button" class="tb-btn" @click="emit('edit')">
+              <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+              <span>编辑草稿</span>
+            </button>
+            <button v-if="screen.status === 'PUBLISHED'" type="button" class="tb-btn tb-primary" @click="fullscreen">
+              <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" /></svg>
+              <span>全屏投屏</span>
+            </button>
           </template>
         </div>
       </header>
-      <div class="screen-body" :class="{ editing }" :inert="saving">
-        <aside v-if="editing" class="screen-panel" aria-label="图层和组件">
-          <div class="panel-title">基础与图表</div>
-          <div class="add-components">
-            <el-button v-for="[type, label] in BASIC_COMPONENTS" :key="type" size="small"
-              @click="type === 'chart' ? openChart() : addItem(type)">{{ label }}</el-button>
+
+      <div class="screen-body" :class="{ editing, 'collapse-left': editing && leftCollapsed, 'collapse-right': editing && rightCollapsed }" :inert="saving">
+        <aside v-if="editing" class="dock dock-left" aria-label="图层和组件">
+          <div class="dock-tabs">
+            <button type="button" class="dock-tab" :class="{ active: leftTab === 'components' }" @click="leftTab = 'components'">组件库</button>
+            <button type="button" class="dock-tab" :class="{ active: leftTab === 'layers' }" @click="leftTab = 'layers'">
+              图层 ({{ page.items.length }})
+            </button>
           </div>
-          <div class="panel-title">科技装饰</div>
-          <div class="add-components">
-            <el-button v-for="[type, label] in DECORATION_COMPONENTS" :key="type" size="small"
-              @click="addItem(type)">{{ label }}</el-button>
+          <div class="dock-scroll">
+            <template v-if="leftTab === 'components'">
+              <div class="panel-title">基础与图表</div>
+              <div class="tile-grid">
+                <button v-for="[type, label] in BASIC_COMPONENTS" :key="type" type="button" class="comp-tile"
+                  @click="type === 'chart' ? openChart() : addItem(type)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="COMPONENT_ICONS[type]" /></svg>
+                  <span>{{ label }}</span>
+                </button>
+              </div>
+              <div class="panel-title">科技装饰</div>
+              <div class="tile-grid">
+                <button v-for="[type, label] in DECORATION_COMPONENTS" :key="type" type="button" class="comp-tile"
+                  @click="addItem(type)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="COMPONENT_ICONS[type]" /></svg>
+                  <span>{{ label }}</span>
+                </button>
+              </div>
+            </template>
+
+            <template v-else>
+              <div v-if="!page.items.length" class="dock-empty">画布暂无图层，请先在「组件库」中添加</div>
+              <div class="layer-list">
+                <div v-for="layer in [...page.items].reverse()" :key="layer.id" class="layer-row"
+                  :class="{ active: selection.includes(layer.id) }">
+                  <el-checkbox :model-value="selection.includes(layer.id)" :aria-label="`选择图层 ${layer.name}`"
+                    @change="selectItem(layer, true)" />
+                  <button type="button" class="layer-name" :aria-pressed="selection.includes(layer.id)"
+                    :title="layer.name" @click="selectItem(layer, $event.shiftKey || $event.ctrlKey || $event.metaKey)">{{ layer.name }}</button>
+                  <span v-if="layer.groupId" class="group-label" :title="`组 ${layerGroups.get(layer.groupId)}`">{{ layerGroups.get(layer.groupId) }}</span>
+                  <button type="button" class="layer-icon-btn" :class="{ muted: layer.hidden }" :title="layer.hidden ? '显示' : '隐藏'"
+                    :aria-label="layer.hidden ? `显示 ${layer.name}` : `隐藏 ${layer.name}`" @click="layer.hidden = !layer.hidden">
+                    <svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg>
+                  </button>
+                  <button type="button" class="layer-icon-btn" :class="{ locked: layer.locked }" :title="layer.locked ? '解锁' : '锁定'"
+                    :aria-label="layer.locked ? `解锁 ${layer.name}` : `锁定 ${layer.name}`" @click="layer.locked = !layer.locked">
+                    <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                  </button>
+                </div>
+              </div>
+            </template>
           </div>
-          <div class="panel-title">图层<span v-if="selection.length > 1" class="selection-count">已选 {{ selection.length }} 项</span></div>
-          <div v-for="layer in [...page.items].reverse()" :key="layer.id" class="layer-row">
-            <el-checkbox :model-value="selection.includes(layer.id)" :aria-label="`选择图层 ${layer.name}`"
-              @change="selectItem(layer, true)" />
-            <button type="button" class="layer-name" :aria-pressed="selection.includes(layer.id)"
-              @click="selectItem(layer, $event.shiftKey || $event.ctrlKey || $event.metaKey)">{{ layer.name }}</button>
-            <span v-if="layer.groupId" class="group-label" :title="`组 ${layerGroups.get(layer.groupId)}`">{{ layerGroups.get(layer.groupId) }}</span>
-            <el-checkbox v-model="layer.hidden">隐藏</el-checkbox>
-          </div>
-          <div v-if="item" class="layer-actions">
+          <div v-if="leftTab === 'layers' && item" class="layer-footer">
             <el-button size="small" @click="duplicateItem">复制</el-button>
             <el-button size="small" @click="moveLayer(1)">上移</el-button>
             <el-button size="small" @click="moveLayer(-1)">下移</el-button>
-            <el-checkbox v-model="item.locked">锁定</el-checkbox>
+            <el-button size="small" type="danger" plain @click="removeItem">删除</el-button>
           </div>
         </aside>
 
         <div class="stage-column">
-          <div v-if="editing" class="stage-tools">
-            <el-select v-model="zoom" :value-on-clear="null" size="small" aria-label="画布缩放">
-              <el-option label="适应画布" :value="null" />
-              <el-option v-for="factor in [0.25, 0.5, 0.75, 1]" :key="factor" :label="`${factor * 100}%`" :value="factor" />
-            </el-select>
-            <el-checkbox v-model="snapping">吸附</el-checkbox>
-            <span>拖动空白处框选，按 Shift 追加选择</span>
-            <div class="arrangement-actions">
-              <el-dropdown trigger="click" :disabled="!canArrange">
-                <el-button size="small" :disabled="!canArrange">对齐与分布</el-button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item v-for="option in [
-                      ['x', 'start', '左对齐'], ['x', 'center', '水平居中'], ['x', 'end', '右对齐'],
-                      ['y', 'start', '顶部对齐'], ['y', 'center', '垂直居中'], ['y', 'end', '底部对齐'],
-                      ['x', 'distribute', '水平等距'], ['y', 'distribute', '垂直等距'],
-                    ]" :key="option[2]" :disabled="option[1] === 'distribute' && units.length < 3"
-                      @click="arrange(option[0], option[1])">{{ option[2] }}</el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
-              <el-button size="small" :disabled="!canArrange" @click="changeGroup(true)">组合</el-button>
-              <el-button size="small" :disabled="!canUngroup" @click="changeGroup(false)">解组</el-button>
-            </div>
-          </div>
           <div ref="stage" class="screen-stage" :class="{ projecting }">
             <div class="stage-surface" :class="{ rulers: editing }"
               :style="{ width: `${config.width * scale}px`, height: `${config.height * scale}px` }">
@@ -621,164 +739,229 @@ async function fullscreen() {
                 @click="selectPage(entry.id)">{{ entry.name }}</button>
             </div>
           </div>
-          <div class="page-tabs" aria-label="大屏页面">
-            <el-button v-for="entry in screen.pages" :key="entry.id" size="small"
-              :type="entry.id === pageId ? 'primary' : 'default'" @click="selectPage(entry.id)">{{ entry.name }}</el-button>
-            <el-button v-if="editing" size="small" @click="addPage">新增页面</el-button>
+          <div class="stage-bottom">
+            <div class="page-tabs" aria-label="大屏页面">
+              <el-button v-for="entry in screen.pages" :key="entry.id" size="small"
+                :type="entry.id === pageId ? 'primary' : 'default'" @click="selectPage(entry.id)">{{ entry.name }}</el-button>
+              <el-button v-if="editing" size="small" @click="addPage">+ 新增页面</el-button>
+            </div>
+            <div v-if="editing" class="zoom-bar">
+              <el-button size="small" @click="stepZoom(-0.1)">-</el-button>
+              <el-select v-model="zoom" :value-on-clear="null" size="small" aria-label="画布缩放" class="zoom-select">
+                <el-option :label="`适应画布 (${Math.round(fit * 100)}%)`" :value="null" />
+                <el-option v-for="factor in [0.25, 0.5, 0.75, 1, 1.25]" :key="factor" :label="`${Math.round(factor * 100)}%`" :value="factor" />
+              </el-select>
+              <el-button size="small" @click="stepZoom(0.1)">+</el-button>
+            </div>
           </div>
         </div>
 
-        <aside v-if="editing" class="screen-panel properties" aria-label="属性">
-          <el-form label-position="top" size="small">
-            <div class="panel-title">大屏设置</div>
-            <el-form-item label="大屏名称"><el-input v-model="screen.name" maxlength="128" /></el-form-item>
-            <div class="geometry">
-              <el-form-item label="画布宽度"><el-input-number v-model="config.width" :min="320" :max="7680" :precision="0" :controls="false" /></el-form-item>
-              <el-form-item label="画布高度"><el-input-number v-model="config.height" :min="320" :max="7680" :precision="0" :controls="false" /></el-form-item>
-            </div>
-            <el-form-item label="主题"><BiThemePicker v-model="config.themeId" /></el-form-item>
-            <el-form-item label="默认组件外框">
-              <el-select v-model="config.frameId"><el-option v-for="f in FRAMES" :key="f.id" :label="f.label" :value="f.id" /></el-select>
-            </el-form-item>
-            <el-form-item label="画布背景">
-              <el-select v-model="config.background.mode"><el-option v-for="m in BACKGROUND_PRESETS" :key="m.id" :label="m.label" :value="m.id" /></el-select>
-            </el-form-item>
-            <el-form-item v-if="['solid', 'linear', 'radial'].includes(config.background.mode)" label="颜色">
-              <el-color-picker v-model="config.background.color" />
-              <el-color-picker v-if="config.background.mode !== 'solid'" v-model="config.background.color2" style="margin-left: 8px" />
-            </el-form-item>
-            <el-form-item v-if="config.background.mode === 'image'" label="背景图（http/https 或上传 ≤ 2 MB）">
-              <el-input v-model="config.background.image" placeholder="https://" @change="onBackgroundImage" />
-              <el-upload :show-file-list="false" accept="image/png,image/jpeg,image/webp" :auto-upload="false" :on-change="uploadBackground">
-                <el-button size="small" style="margin-top: 6px">上传图片</el-button>
-              </el-upload>
-            </el-form-item>
-            <el-form-item label="纹理">
-              <el-select v-model="config.background.pattern" clearable placeholder="跟随主题"><el-option v-for="p in PATTERNS" :key="p.id" :label="p.label" :value="p.id" /></el-select>
-            </el-form-item>
-            <el-form-item label="页面名称"><el-input v-model="page.name" maxlength="128" /></el-form-item>
-            <el-button v-if="screen.pages.length > 1" size="small" @click="removePage">删除页面</el-button>
-            <template v-if="guideLines.x.length || guideLines.y.length">
-              <div class="panel-title">参考线</div>
-              <div class="guide-list">
-                <template v-for="axis in ['x', 'y']" :key="axis">
-                  <el-tag v-for="position in guideLines[axis]" :key="position" closable @close="removeGuide(axis, position)">
-                    {{ axis.toUpperCase() }} {{ position }}
-                  </el-tag>
-                </template>
-              </div>
-            </template>
-            <template v-if="item">
-              <div class="panel-title">组件属性</div>
-              <el-form-item label="图层名称"><el-input v-model="item.name" maxlength="128" :disabled="item.locked" /></el-form-item>
-              <div class="geometry">
-                <el-form-item v-for="(label, key) in { x: 'X', y: 'Y', width: '宽度', height: '高度' }" :key="key" :label="label">
-                  <el-input-number v-model="item[key]" :min="['x', 'y'].includes(key) ? 0 : 1"
-                    :max="7680" :precision="0" :controls="false" :disabled="item.locked" />
-                </el-form-item>
-              </div>
-              <template v-if="item.type === 'text'">
-                <el-form-item label="显示文本"><el-input v-model="item.text" type="textarea" :disabled="item.locked" /></el-form-item>
-                <div class="geometry">
-                  <el-form-item label="字号"><el-input-number v-model="item.fontSize" :min="8" :max="240" :controls="false" :disabled="item.locked" /></el-form-item>
-                  <el-form-item label="字重">
-                    <el-select v-model="item.fontWeight" :disabled="item.locked">
-                      <el-option label="常规" :value="400" /><el-option label="中等" :value="600" /><el-option label="加粗" :value="700" /><el-option label="特粗" :value="800" />
-                    </el-select>
-                  </el-form-item>
-                </div>
-                <el-form-item label="字体">
-                  <el-select v-model="item.fontFamily" :disabled="item.locked">
-                    <el-option v-for="f in FONT_FAMILIES" :key="f.id" :label="f.label" :value="f.id" />
-                  </el-select>
-                </el-form-item>
-                <div class="geometry">
-                  <el-form-item label="字间距"><el-input-number v-model="item.letterSpacing" :min="0" :max="40" :controls="false" :disabled="item.locked" /></el-form-item>
-                  <el-form-item label="对齐">
-                    <el-select v-model="item.textAlign" :disabled="item.locked">
-                      <el-option label="左对齐" value="left" /><el-option label="居中" value="center" /><el-option label="右对齐" value="right" />
-                    </el-select>
-                  </el-form-item>
-                </div>
-                <div class="geometry">
-                  <el-form-item label="文字颜色"><el-color-picker v-model="item.color" :disabled="item.locked" /></el-form-item>
-                  <el-form-item label="文字发光"><el-switch v-model="item.textGlow" :disabled="item.locked" /></el-form-item>
-                </div>
-              </template>
-              <template v-else-if="item.type === 'frame'">
-                <el-form-item label="边框风格">
-                  <el-select v-model="item.frameId" :disabled="item.locked">
-                    <el-option v-for="f in FRAMES" :key="f.id" :label="f.label" :value="f.id" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="背景透明度">
-                  <el-slider v-model="item.opacity" :min="0.1" :max="1" :step="0.05" :disabled="item.locked" />
-                </el-form-item>
-              </template>
-              <template v-else-if="isDecorationType(item.type)">
-                <el-form-item label="装饰风格">
-                  <el-select v-model="item.variant" :disabled="item.locked">
-                    <el-option v-for="v in DECORATION_TYPES[item.type].variants" :key="v.id" :label="v.label" :value="v.id" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item v-if="item.type !== 'screen-border'" label="标题文本">
-                  <el-input v-model="item.text" maxlength="120" :disabled="item.locked" />
-                </el-form-item>
-                <el-form-item v-if="item.type === 'header'" label="副标题">
-                  <el-input v-model="item.subtitle" maxlength="120" placeholder="可选英文或说明" :disabled="item.locked" />
-                </el-form-item>
-                <template v-if="['kpi-badge', 'ring'].includes(item.type)">
-                  <div class="geometry">
-                    <el-form-item label="指标数值"><el-input v-model="item.value" maxlength="40" :disabled="item.locked" /></el-form-item>
-                    <el-form-item label="单位"><el-input v-model="item.unit" maxlength="16" :disabled="item.locked" /></el-form-item>
+        <aside v-if="editing" class="dock dock-right properties" aria-label="属性">
+          <div class="dock-tabs">
+            <button type="button" class="dock-tab" :class="{ active: rightTab === 'prop' }" @click="rightTab = 'prop'">属性</button>
+            <button type="button" class="dock-tab" :class="{ active: rightTab === 'canvas' }" @click="rightTab = 'canvas'">画布</button>
+          </div>
+          <div class="dock-scroll">
+            <el-form label-position="top" size="small">
+              <template v-if="rightTab === 'prop'">
+                <div v-if="!item" class="dock-empty">请在画布或「图层」中选择一个组件</div>
+                <template v-else>
+                  <div class="prop-section">
+                    <button type="button" class="prop-section-head" @click="toggleSection('appearance')">
+                      <span>外观与内容</span>
+                      <svg viewBox="0 0 24 24" :class="{ open: openSections.appearance }"><path d="M6 9l6 6 6-6" /></svg>
+                    </button>
+                    <div v-show="openSections.appearance" class="prop-section-body">
+                      <el-form-item label="图层名称"><el-input v-model="item.name" maxlength="128" :disabled="item.locked" /></el-form-item>
+                      <el-form-item v-if="item.type === 'text'" label="显示文本">
+                        <el-input v-model="item.text" type="textarea" :rows="3" :disabled="item.locked" />
+                      </el-form-item>
+                      <template v-else-if="item.type === 'frame'">
+                        <el-form-item label="边框风格">
+                          <el-select v-model="item.frameId" :disabled="item.locked">
+                            <el-option v-for="f in FRAMES" :key="f.id" :label="f.label" :value="f.id" />
+                          </el-select>
+                        </el-form-item>
+                        <el-form-item label="背景透明度">
+                          <el-slider v-model="item.opacity" :min="0.1" :max="1" :step="0.05" :disabled="item.locked" />
+                        </el-form-item>
+                      </template>
+                      <template v-else-if="isDecorationType(item.type)">
+                        <el-form-item label="装饰风格">
+                          <el-select v-model="item.variant" :disabled="item.locked">
+                            <el-option v-for="v in DECORATION_TYPES[item.type].variants" :key="v.id" :label="v.label" :value="v.id" />
+                          </el-select>
+                        </el-form-item>
+                        <el-form-item v-if="item.type !== 'screen-border'" label="标题文本">
+                          <el-input v-model="item.text" maxlength="120" :disabled="item.locked" />
+                        </el-form-item>
+                        <el-form-item v-if="item.type === 'header'" label="副标题">
+                          <el-input v-model="item.subtitle" maxlength="120" placeholder="可选英文或说明" :disabled="item.locked" />
+                        </el-form-item>
+                        <div v-if="['kpi-badge', 'ring'].includes(item.type)" class="geometry">
+                          <el-form-item label="指标数值"><el-input v-model="item.value" maxlength="40" :disabled="item.locked" /></el-form-item>
+                          <el-form-item label="单位"><el-input v-model="item.unit" maxlength="16" :disabled="item.locked" /></el-form-item>
+                        </div>
+                      </template>
+                      <template v-else-if="item.type === 'chart'">
+                        <el-form-item label="组件外框">
+                          <el-select v-model="item.frameId" clearable placeholder="跟随画布" :disabled="item.locked">
+                            <el-option v-for="f in FRAMES" :key="f.id" :label="f.label" :value="f.id" />
+                          </el-select>
+                        </el-form-item>
+                        <el-button size="small" type="primary" plain :disabled="item.locked" @click="openChart(item)">配置图表</el-button>
+                      </template>
+                    </div>
+                  </div>
+
+                  <div v-if="item.type === 'text' || isDecorationType(item.type)" class="prop-section">
+                    <button type="button" class="prop-section-head" @click="toggleSection('typo')">
+                      <span>排版与动效</span>
+                      <svg viewBox="0 0 24 24" :class="{ open: openSections.typo }"><path d="M6 9l6 6 6-6" /></svg>
+                    </button>
+                    <div v-show="openSections.typo" class="prop-section-body">
+                      <template v-if="item.type === 'text' || item.type !== 'screen-border'">
+                        <div class="geometry">
+                          <el-form-item label="字号"><el-input-number v-model="item.fontSize" :min="8" :max="240" :controls="false" :disabled="item.locked" /></el-form-item>
+                          <el-form-item v-if="['kpi-badge', 'ring'].includes(item.type)" label="数值字号">
+                            <el-input-number v-model="item.valueSize" :min="14" :max="160" :controls="false" :disabled="item.locked" />
+                          </el-form-item>
+                          <el-form-item v-else label="字重">
+                            <el-select v-model="item.fontWeight" :disabled="item.locked">
+                              <el-option label="常规" :value="400" /><el-option label="中等" :value="600" /><el-option label="加粗" :value="700" /><el-option label="特粗" :value="800" />
+                            </el-select>
+                          </el-form-item>
+                        </div>
+                        <div class="geometry">
+                          <el-form-item label="字体">
+                            <el-select v-model="item.fontFamily" :disabled="item.locked">
+                              <el-option v-for="f in FONT_FAMILIES" :key="f.id" :label="f.label" :value="f.id" />
+                            </el-select>
+                          </el-form-item>
+                          <el-form-item label="字间距"><el-input-number v-model="item.letterSpacing" :min="0" :max="40" :controls="false" :disabled="item.locked" /></el-form-item>
+                        </div>
+                        <div class="geometry">
+                          <el-form-item v-if="item.type === 'text'" label="对齐">
+                            <el-select v-model="item.textAlign" :disabled="item.locked">
+                              <el-option label="左对齐" value="left" /><el-option label="居中" value="center" /><el-option label="右对齐" value="right" />
+                            </el-select>
+                          </el-form-item>
+                          <el-form-item label="文字颜色"><el-color-picker v-model="item.color" :disabled="item.locked" /></el-form-item>
+                          <el-form-item label="文字发光"><el-switch v-model="item.textGlow" :disabled="item.locked" /></el-form-item>
+                        </div>
+                      </template>
+                      <template v-if="isDecorationType(item.type)">
+                        <div class="geometry">
+                          <el-form-item label="装饰配色"><el-color-picker v-model="item.accent" :disabled="item.locked" /></el-form-item>
+                          <el-form-item label="开启动画"><el-switch v-model="item.animate" :disabled="item.locked" /></el-form-item>
+                        </div>
+                        <el-form-item label="发光强度">
+                          <el-slider v-model="item.glow" :min="0" :max="1.5" :step="0.1" :disabled="item.locked" />
+                        </el-form-item>
+                        <div v-if="['header', 'screen-border', 'ring'].includes(item.type)" class="geometry">
+                          <el-form-item label="描边线宽"><el-input-number v-model="item.strokeWidth" :min="1" :max="8" :controls="false" :disabled="item.locked" /></el-form-item>
+                          <el-form-item v-if="item.animate" label="动画周期(秒)"><el-input-number v-model="item.animSpeed" :min="2" :max="60" :controls="false" :disabled="item.locked" /></el-form-item>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
+
+                  <div class="prop-section">
+                    <button type="button" class="prop-section-head" @click="toggleSection('layout')">
+                      <span>位置与尺寸</span>
+                      <svg viewBox="0 0 24 24" :class="{ open: openSections.layout }"><path d="M6 9l6 6 6-6" /></svg>
+                    </button>
+                    <div v-show="openSections.layout" class="prop-section-body">
+                      <div class="geometry">
+                        <el-form-item v-for="(label, key) in { x: 'X', y: 'Y', width: '宽度', height: '高度' }" :key="key" :label="label">
+                          <el-input-number v-model="item[key]" :min="['x', 'y'].includes(key) ? 0 : 1"
+                            :max="7680" :precision="0" :controls="false" :disabled="item.locked" />
+                        </el-form-item>
+                      </div>
+                      <el-button size="small" type="danger" plain :disabled="item.locked" @click="removeItem">删除组件</el-button>
+                    </div>
                   </div>
                 </template>
-                <template v-if="item.type !== 'screen-border'">
-                  <div class="geometry">
-                    <el-form-item label="标题字号"><el-input-number v-model="item.fontSize" :min="10" :max="120" :controls="false" :disabled="item.locked" /></el-form-item>
-                    <el-form-item v-if="['kpi-badge', 'ring'].includes(item.type)" label="数值字号">
-                      <el-input-number v-model="item.valueSize" :min="14" :max="160" :controls="false" :disabled="item.locked" />
-                    </el-form-item>
-                    <el-form-item v-else label="字重">
-                      <el-select v-model="item.fontWeight" :disabled="item.locked">
-                        <el-option label="常规" :value="400" /><el-option label="中等" :value="600" /><el-option label="加粗" :value="700" /><el-option label="特粗" :value="800" />
-                      </el-select>
-                    </el-form-item>
+              </template>
+
+              <template v-else>
+                <div class="prop-section">
+                  <button type="button" class="prop-section-head" @click="toggleSection('theme')">
+                    <span>主题风格</span>
+                    <svg viewBox="0 0 24 24" :class="{ open: openSections.theme }"><path d="M6 9l6 6 6-6" /></svg>
+                  </button>
+                  <div v-show="openSections.theme" class="prop-section-body">
+                    <BiThemePicker v-model="config.themeId" compact />
                   </div>
-                  <div class="geometry">
-                    <el-form-item label="字体">
-                      <el-select v-model="item.fontFamily" :disabled="item.locked">
-                        <el-option v-for="f in FONT_FAMILIES" :key="f.id" :label="f.label" :value="f.id" />
-                      </el-select>
-                    </el-form-item>
-                    <el-form-item label="字间距"><el-input-number v-model="item.letterSpacing" :min="0" :max="32" :controls="false" :disabled="item.locked" /></el-form-item>
-                  </div>
-                  <div class="geometry">
-                    <el-form-item label="文字颜色"><el-color-picker v-model="item.color" :disabled="item.locked" /></el-form-item>
-                    <el-form-item label="文字发光"><el-switch v-model="item.textGlow" :disabled="item.locked" /></el-form-item>
-                  </div>
-                </template>
-                <div class="geometry">
-                  <el-form-item label="装饰配色"><el-color-picker v-model="item.accent" :disabled="item.locked" /></el-form-item>
-                  <el-form-item label="开启动画"><el-switch v-model="item.animate" :disabled="item.locked" /></el-form-item>
                 </div>
-                <el-form-item label="发光强度">
-                  <el-slider v-model="item.glow" :min="0" :max="1.5" :step="0.1" :disabled="item.locked" />
-                </el-form-item>
-                <div v-if="['header', 'screen-border', 'ring'].includes(item.type)" class="geometry">
-                  <el-form-item label="描边线宽"><el-input-number v-model="item.strokeWidth" :min="1" :max="8" :controls="false" :disabled="item.locked" /></el-form-item>
-                  <el-form-item v-if="item.animate" label="动画周期(秒)"><el-input-number v-model="item.animSpeed" :min="2" :max="60" :controls="false" :disabled="item.locked" /></el-form-item>
+
+                <div class="prop-section">
+                  <button type="button" class="prop-section-head" @click="toggleSection('size')">
+                    <span>尺寸与页面</span>
+                    <svg viewBox="0 0 24 24" :class="{ open: openSections.size }"><path d="M6 9l6 6 6-6" /></svg>
+                  </button>
+                  <div v-show="openSections.size" class="prop-section-body">
+                    <el-form-item label="大屏名称"><el-input v-model="screen.name" maxlength="128" /></el-form-item>
+                    <div class="geometry">
+                      <el-form-item label="画布宽度"><el-input-number v-model="config.width" :min="320" :max="7680" :precision="0" :controls="false" /></el-form-item>
+                      <el-form-item label="画布高度"><el-input-number v-model="config.height" :min="320" :max="7680" :precision="0" :controls="false" /></el-form-item>
+                    </div>
+                    <div class="preset-pills">
+                      <button v-for="[pw, ph] in [[1920, 1080], [2560, 1440], [3840, 2160]]" :key="pw" type="button"
+                        class="preset-pill" :class="{ active: config.width === pw && config.height === ph }"
+                        @click="applyResolution(pw, ph)">{{ pw }}×{{ ph }}</button>
+                    </div>
+                    <el-form-item label="当前页面名"><el-input v-model="page.name" maxlength="128" /></el-form-item>
+                    <el-button v-if="screen.pages.length > 1" size="small" type="danger" plain @click="removePage">删除页面</el-button>
+                  </div>
+                </div>
+
+                <div class="prop-section">
+                  <button type="button" class="prop-section-head" @click="toggleSection('bg')">
+                    <span>外框与背景</span>
+                    <svg viewBox="0 0 24 24" :class="{ open: openSections.bg }"><path d="M6 9l6 6 6-6" /></svg>
+                  </button>
+                  <div v-show="openSections.bg" class="prop-section-body">
+                    <el-form-item label="默认组件外框">
+                      <el-select v-model="config.frameId"><el-option v-for="f in FRAMES" :key="f.id" :label="f.label" :value="f.id" /></el-select>
+                    </el-form-item>
+                    <el-form-item label="画布背景">
+                      <el-select v-model="config.background.mode"><el-option v-for="m in BACKGROUND_PRESETS" :key="m.id" :label="m.label" :value="m.id" /></el-select>
+                    </el-form-item>
+                    <el-form-item v-if="['solid', 'linear', 'radial'].includes(config.background.mode)" label="颜色">
+                      <el-color-picker v-model="config.background.color" />
+                      <el-color-picker v-if="config.background.mode !== 'solid'" v-model="config.background.color2" style="margin-left: 8px" />
+                    </el-form-item>
+                    <el-form-item v-if="config.background.mode === 'image'" label="背景图（http/https 或上传 ≤ 2 MB）">
+                      <el-input v-model="config.background.image" placeholder="https://" @change="onBackgroundImage" />
+                      <el-upload :show-file-list="false" accept="image/png,image/jpeg,image/webp" :auto-upload="false" :on-change="uploadBackground">
+                        <el-button size="small" style="margin-top: 6px">上传图片</el-button>
+                      </el-upload>
+                    </el-form-item>
+                    <el-form-item label="纹理">
+                      <el-select v-model="config.background.pattern" clearable placeholder="跟随主题"><el-option v-for="p in PATTERNS" :key="p.id" :label="p.label" :value="p.id" /></el-select>
+                    </el-form-item>
+                  </div>
+                </div>
+
+                <div v-if="guideLines.x.length || guideLines.y.length" class="prop-section">
+                  <button type="button" class="prop-section-head" @click="toggleSection('guides')">
+                    <span>参考线</span>
+                    <svg viewBox="0 0 24 24" :class="{ open: openSections.guides }"><path d="M6 9l6 6 6-6" /></svg>
+                  </button>
+                  <div v-show="openSections.guides" class="prop-section-body">
+                    <div class="guide-list">
+                      <template v-for="axis in ['x', 'y']" :key="axis">
+                        <el-tag v-for="position in guideLines[axis]" :key="position" closable @close="removeGuide(axis, position)">
+                          {{ axis.toUpperCase() }} {{ position }}
+                        </el-tag>
+                      </template>
+                    </div>
+                  </div>
                 </div>
               </template>
-              <el-form-item v-if="item.type === 'chart'" label="组件外框">
-                <el-select v-model="item.frameId" clearable placeholder="跟随画布" :disabled="item.locked">
-                  <el-option v-for="f in FRAMES" :key="f.id" :label="f.label" :value="f.id" />
-                </el-select>
-              </el-form-item>
-              <el-button v-if="item.type === 'chart'" size="small" :disabled="item.locked" @click="openChart(item)">配置图表</el-button>
-              <el-button size="small" type="danger" plain :disabled="item.locked" @click="removeItem">删除组件</el-button>
-            </template>
-          </el-form>
+            </el-form>
+          </div>
         </aside>
       </div>
       <el-dialog v-model="chartDialog" title="图表配置" width="min(1040px, 95vw)" destroy-on-close append-to-body>
@@ -790,35 +973,122 @@ async function fullscreen() {
 </template>
 
 <style scoped>
-.screen-workspace { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.screen-workspace { height: 100%; display: flex; flex-direction: column; min-height: 0; background: #fff; }
 .draft-placeholder { flex: 1; display: grid; place-items: center; }
-.screen-toolbar, .stage-tools, .page-tabs { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--el-bg-color); }
-.screen-toolbar { justify-content: space-between; border-bottom: 1px solid var(--el-border-color-lighter); }
-.toolbar-actions { display: flex; flex-wrap: wrap; }
-.screen-body { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); }
-.screen-body.editing { grid-template-columns: 182px minmax(0, 1fr) 248px; }
-.screen-panel { min-height: 0; overflow: auto; padding: 12px; background: var(--el-bg-color); }
-.screen-panel:first-child { border-right: 1px solid var(--el-border-color-lighter); }
-.properties { border-left: 1px solid var(--el-border-color-lighter); }
-.panel-title { font-size: 13px; font-weight: 650; margin: 12px 0 8px; }
-.panel-title:first-child { margin-top: 0; }
-.add-components, .layer-actions, .guide-list { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.screen-toolbar {
+  height: 54px; flex: none; display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; padding: 0 16px; background: #fff; border-bottom: 1px solid #e8edf5;
+}
+.studio-brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: #1e293b; white-space: nowrap; }
+.brand-svg { width: 22px; height: 22px; flex: none; }
+.tb-group { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: nowrap; }
+.tb-center { overflow-x: auto; padding: 2px 0; }
+.tb-title { font-size: 14px; font-weight: 700; color: #1e293b; white-space: nowrap; padding: 0 2px; }
+.tb-divider { width: 1px; height: 18px; background: #e2e8f0; margin: 0 2px; flex: none; }
+.tb-btn {
+  height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #e6ecf4; background: #fff;
+  color: #475569; font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px;
+  cursor: pointer; white-space: nowrap; transition: all .15s ease;
+}
+.tb-btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.tb-btn:hover:not(:disabled) { border-color: #cbd5e1; background: #f8fafc; color: #1e293b; }
+.tb-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.tb-btn.tb-toggle.active { border-color: #bfdbfe; background: #eff6ff; color: #2563eb; }
+.tb-btn.tb-check { padding: 0 10px; }
+.tb-btn.tb-check :deep(.el-checkbox) { height: auto; color: inherit; font-weight: 500; }
+.tb-btn.tb-primary {
+  border: 0; color: #fff; font-weight: 600;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, .26);
+}
+.tb-btn.tb-primary:hover:not(:disabled) { filter: brightness(1.06); color: #fff; background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); }
+.toolbar-actions { display: flex; align-items: center; gap: 8px; }
+.screen-body { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); transition: grid-template-columns .18s ease; }
+.screen-body.editing { grid-template-columns: 236px minmax(0, 1fr) 288px; }
+.screen-body.editing.collapse-left { grid-template-columns: 0px minmax(0, 1fr) 288px; }
+.screen-body.editing.collapse-right { grid-template-columns: 236px minmax(0, 1fr) 0px; }
+.screen-body.editing.collapse-left.collapse-right { grid-template-columns: 0px minmax(0, 1fr) 0px; }
+.screen-body.editing.collapse-left .dock-left,
+.screen-body.editing.collapse-right .dock-right { border: 0; }
+.dock { min-height: 0; min-width: 0; display: flex; flex-direction: column; background: #fff; overflow: hidden; }
+.dock-left { border-right: 1px solid #e8edf5; }
+.dock-right { border-left: 1px solid #e8edf5; }
+.dock-tabs {
+  flex: none; height: 44px; padding: 0 12px; border-bottom: 1px solid #eef2f7;
+  display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; background: #fff;
+}
+.dock-tab {
+  position: relative; border: 0; background: transparent; color: #64748b;
+  font-size: 13px; font-weight: 500; cursor: pointer; transition: color .15s;
+}
+.dock-tab:hover { color: #334155; }
+.dock-tab.active { color: #2563eb; font-weight: 600; }
+.dock-tab.active::after {
+  content: ""; position: absolute; left: 16%; right: 16%; bottom: 0; height: 2px;
+  border-radius: 2px 2px 0 0; background: #2563eb;
+}
+.dock-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; }
+.dock-right .dock-scroll { padding: 0; }
+.dock-empty { padding: 32px 14px; text-align: center; font-size: 12px; color: #94a3b8; }
+.panel-title { font-size: 13px; font-weight: 600; color: #334155; margin: 14px 0 10px; }
+.panel-title:first-child { margin-top: 2px; }
+.tile-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.comp-tile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+  padding: 13px 6px; border: 1px solid #e8edf5; border-radius: 8px;
+  background: #fafcff; color: #334155; font-size: 12px; font-weight: 500;
+  cursor: pointer; transition: all .15s ease; box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
+}
+.comp-tile:hover {
+  border-color: #93c5fd; background: #eff6ff; color: #2563eb;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, .1); transform: translateY(-1px);
+}
+.comp-tile svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.guide-list { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .screen-body :deep(.el-button + .el-button) { margin-left: 0; }
-.layer-row { display: flex; align-items: center; gap: 6px; }
-.layer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: transparent; color: inherit; border: 0; border-radius: 3px; padding: 6px; cursor: pointer; }
-.layer-name[aria-pressed=true] { background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
+.layer-list { display: flex; flex-direction: column; gap: 4px; }
+.layer-row { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; border: 1px solid transparent; }
+.layer-row:hover { background: #f8fafc; }
+.layer-row.active { background: #eff6ff; border-color: #bfdbfe; }
+.layer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: transparent; color: #334155; border: 0; padding: 4px 2px; font-size: 12px; cursor: pointer; }
+.layer-name[aria-pressed=true] { color: #2563eb; font-weight: 600; }
+.layer-icon-btn { width: 24px; height: 24px; flex: none; padding: 0; border: 0; background: transparent; color: #94a3b8; cursor: pointer; display: grid; place-items: center; border-radius: 4px; }
+.layer-icon-btn:hover { background: #e0f2fe; color: #2563eb; }
+.layer-icon-btn.muted { opacity: 0.4; }
+.layer-icon-btn.locked { color: #f59e0b; }
+.layer-icon-btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+.layer-footer {
+  flex: none; padding: 10px 12px; border-top: 1px solid #eef2f7;
+  background: #f8fafc; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+}
+.prop-section { border-bottom: 1px solid #eef2f7; }
+.prop-section-head {
+  width: 100%; border: 0; background: transparent; padding: 12px 14px;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 13px; font-weight: 600; color: #1e293b; cursor: pointer;
+}
+.prop-section-head:hover { background: #fafcff; }
+.prop-section-head svg { width: 14px; height: 14px; stroke: #94a3b8; fill: none; stroke-width: 2; transition: transform .15s; }
+.prop-section-head svg.open { transform: rotate(180deg); }
+.prop-section-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 6px; }
+.prop-section-body :deep(.el-form-item) { margin-bottom: 8px; }
+.prop-section-body :deep(.el-form-item:last-child) { margin-bottom: 0; }
+.prop-section-body :deep(.el-form-item__label) { font-size: 12px; color: #64748b; padding-bottom: 4px; }
+.prop-section-body :deep(.el-input__wrapper),
+.prop-section-body :deep(.el-select__wrapper) { border-radius: 7px; box-shadow: 0 0 0 1px #e2e8f0 inset; }
+.preset-pills { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 6px; }
+.preset-pill { padding: 4px 9px; font-size: 11px; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; color: #64748b; cursor: pointer; transition: all .14s; }
+.preset-pill:hover { border-color: #93c5fd; color: #2563eb; }
+.preset-pill.active { border-color: #93c5fd; background: #eff6ff; color: #2563eb; font-weight: 600; }
 .geometry { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
 .geometry :deep(.el-input-number) { width: 100%; }
 .stage-column { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.stage-tools { flex-wrap: wrap; color: var(--el-text-color-secondary); font-size: 12px; }
-.arrangement-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.stage-tools .el-select { width: 114px; }
-.screen-stage { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: safe center; background: #243345; position: relative; }
+.screen-stage { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: safe center; background: #eef3f9; position: relative; }
 .screen-stage.projecting { position: fixed; inset: 0; z-index: 3000; background: #000; }
 .exit-projection { position: absolute; top: 12px; right: 12px; }
 .stage-surface { position: relative; flex: none; }
-.stage-surface.rulers { margin: 24px 6px 6px 24px; }
-.screen-canvas { position: absolute; inset: 0 auto auto 0; transform-origin: top left; color: var(--screen-text); overflow: hidden; }
+.stage-surface.rulers { margin: 24px 8px 8px 24px; }
+.screen-canvas { position: absolute; inset: 0 auto auto 0; transform-origin: top left; color: var(--screen-text); overflow: hidden; border-radius: 2px; box-shadow: 0 10px 30px rgba(15, 23, 42, .16); }
 .screen-item { position: absolute; box-sizing: border-box; }
 .screen-item.draggable { touch-action: none; cursor: move; }
 .screen-item.draggable > :deep(*) { pointer-events: none; }
@@ -826,35 +1096,41 @@ async function fullscreen() {
 .selection-box, .marquee { position: absolute; pointer-events: none; z-index: 998; box-sizing: border-box; }
 .selection-box { border: 2px dashed var(--screen-accent); }
 .marquee { border: 2px solid var(--screen-accent); background: color-mix(in srgb, var(--screen-accent) 20%, transparent); }
-.selection-count { margin-left: 6px; color: var(--el-text-color-secondary); font-weight: 400; }
 .group-label { color: var(--el-color-primary); font-size: 12px; }
 .screen-item.selected { outline: 2px solid var(--screen-accent); }
 .screen-text { white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; height: 100%; }
 .screen-item.screen-border:not(.editing-item) { pointer-events: none; }
 .screen-item.line { background: linear-gradient(var(--screen-accent), var(--screen-accent)) center / 100% 2px no-repeat; }
 .resize-grip { position: absolute; bottom: 0; right: 0; border: 0; padding: 0; width: 22px; height: 22px; background: var(--screen-accent); cursor: nwse-resize; pointer-events: auto !important; }
-.ruler { position: absolute; overflow: hidden; background: #dbe4ec; color: #293b4b; font: 10px system-ui; cursor: crosshair; }
+.ruler { position: absolute; overflow: hidden; background: #f8fafc; color: #64748b; font: 10px system-ui; cursor: crosshair; }
 .ruler span { position: absolute; pointer-events: none; padding: 2px; }
-.ruler-x { bottom: 100%; left: 0; right: 0; height: 19px; }
-.ruler-x span { border-left: 1px solid #8497aa; }
-.ruler-y { right: 100%; top: 0; bottom: 0; width: 19px; }
-.ruler-y span { border-top: 1px solid #8497aa; writing-mode: vertical-rl; }
+.ruler-x { bottom: 100%; left: 0; right: 0; height: 20px; border-bottom: 1px solid #e2e8f0; }
+.ruler-x span { border-left: 1px solid #cbd5e1; }
+.ruler-y { right: 100%; top: 0; bottom: 0; width: 20px; border-right: 1px solid #e2e8f0; }
+.ruler-y span { border-top: 1px solid #cbd5e1; writing-mode: vertical-rl; }
 .guide { position: absolute; pointer-events: none; background: #efb944; z-index: 999; }
 .guide.x { top: 0; bottom: 0; width: 1px; }
 .guide.y { left: 0; right: 0; height: 1px; }
 .guide.snap { background: #49e4dc; }
-.page-tabs { overflow: auto; }
+.stage-bottom {
+  height: 46px; flex: none; display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 0 16px; background: #fff; border-top: 1px solid #e8edf5;
+}
+.page-tabs { display: flex; align-items: center; gap: 8px; overflow: auto; }
+.page-tabs :deep(.el-button) { border-radius: 7px; }
+.zoom-bar { display: flex; align-items: center; gap: 6px; flex: none; }
+.zoom-bar :deep(.el-button), .zoom-bar :deep(.el-select__wrapper) { border-radius: 7px; }
+.zoom-select { width: 132px; }
 .fullscreen-pages { display: flex; gap: 6px; position: absolute; bottom: 12px; }
 .exit-projection, .fullscreen-pages button { color: white; background: #202d40; border: 1px solid #8497aa; padding: 5px 10px; cursor: pointer; }
 .fullscreen-pages button[aria-pressed=true] { background: #225d79; }
-@media (max-width: 1240px) {
-  .screen-body.editing { grid-template-columns: minmax(0, 1fr) 190px; grid-template-rows: auto minmax(0, 1fr); }
-  .screen-panel:first-child { grid-column: 1 / -1; max-height: 105px; border-bottom: 1px solid var(--el-border-color-lighter); }
+@media (max-width: 1120px) {
+  .screen-body.editing { grid-template-columns: 204px minmax(0, 1fr) 256px; }
 }
 @media (max-width: 760px) {
+  .screen-toolbar { height: auto; padding: 8px 10px; flex-wrap: wrap; }
   .screen-body.editing { display: flex; flex-direction: column; overflow: auto; }
-  .stage-column { min-height: 300px; }
-  .screen-panel { flex: none; }
-  .screen-panel.properties { max-height: 245px; }
+  .stage-column { min-height: 320px; }
+  .dock { flex: none; max-height: 260px; }
 }
 </style>
