@@ -16,13 +16,13 @@ import { biDashboardApi } from '../src/bi/bi-dashboard-api.js'
 import { menuIconPaths, menuIconOptions } from '../src/menu-icons.js'
 
 test('CHART_TYPES, COLOR_PALETTES, DEFAULT_CANVAS_STYLE and default config factories expose expected definitions', () => {
-  assert.equal(CHART_TYPES.length, 15)
+  assert.equal(CHART_TYPES.length, 18)
   const expectedTypes = [
     'BAR', 'STACKED_BAR', 'HORIZONTAL_BAR',
     'LINE', 'AREA',
     'PIE', 'DONUT',
-    'SCATTER', 'RADAR', 'FUNNEL', 'GAUGE', 'DUAL_AXIS',
-    'KPI', 'TABLE', 'PIVOT',
+    'SCATTER', 'RADAR', 'FUNNEL', 'GAUGE', 'LIQUID', 'MAP', 'DUAL_AXIS',
+    'KPI', 'TABLE', 'SCROLL_TABLE', 'PIVOT',
   ]
   assert.deepEqual(CHART_TYPES.map(c => c.type), expectedTypes)
   for (const item of CHART_TYPES) {

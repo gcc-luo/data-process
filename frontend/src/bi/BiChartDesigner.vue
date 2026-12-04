@@ -39,7 +39,7 @@ const dragField = ref(null)
 const meta = ref(null)
 
 const typeInfo = computed(() => CHART_TYPES.find(t => t.type === draft.chartType) || CHART_TYPES[0])
-const isTable = computed(() => draft.chartType === 'TABLE')
+const isTable = computed(() => draft.chartType === 'TABLE' || draft.chartType === 'SCROLL_TABLE')
 const dimFields = computed(() => filterFields('DIMENSION'))
 const measureFields = computed(() => filterFields('MEASURE'))
 const rendererChart = computed(() => ({
@@ -121,7 +121,7 @@ function onTypeChange() {
     palette: draft.styleConfig.palette, showTitle: draft.styleConfig.showTitle,
   })
   if (!typeInfo.value.supportsSeries) draft.queryConfig.seriesFields = []
-  draft.queryConfig.rawMode = draft.chartType === 'TABLE' ? draft.queryConfig.rawMode : false
+  draft.queryConfig.rawMode = isTable.value ? draft.queryConfig.rawMode : false
 }
 
 function onLoaded(result) {
@@ -316,8 +316,28 @@ watch(() => draft.datasetId, () => {}, { flush: 'post' })
                 <el-form-item v-if="draft.chartType === 'GAUGE'" label="仪表盘最大值">
                   <el-input-number v-model="draft.styleConfig.gaugeMax" :min="1" />
                 </el-form-item>
+                <template v-if="draft.chartType === 'LIQUID'">
+                  <el-form-item label="目标上限"><el-input-number v-model="draft.styleConfig.liquidMax" :min="1" /></el-form-item>
+                  <el-form-item label="水波形状">
+                    <el-select v-model="draft.styleConfig.liquidShape">
+                      <el-option label="圆形" value="circle" />
+                      <el-option label="圆角矩形" value="rect" />
+                      <el-option label="菱形" value="diamond" />
+                    </el-select>
+                  </el-form-item>
+                </template>
+                <template v-if="draft.chartType === 'MAP'">
+                  <el-form-item><el-checkbox v-model="draft.styleConfig.mapRoam">允许缩放与拖拽</el-checkbox></el-form-item>
+                  <el-form-item><el-checkbox v-model="draft.styleConfig.mapShowLabel">常驻显示省份名称</el-checkbox></el-form-item>
+                </template>
                 <template v-if="draft.chartType === 'TABLE'">
                   <el-form-item><el-checkbox v-model="draft.styleConfig.showRowNumber">显示序号</el-checkbox></el-form-item>
+                </template>
+                <template v-if="draft.chartType === 'SCROLL_TABLE'">
+                  <el-form-item><el-checkbox v-model="draft.styleConfig.showRowNumber">显示序号</el-checkbox></el-form-item>
+                  <el-form-item label="滚动速度(像素/秒)"><el-input-number v-model="draft.styleConfig.scrollSpeed" :min="8" :max="120" /></el-form-item>
+                  <el-form-item label="行高(像素)"><el-input-number v-model="draft.styleConfig.scrollRowHeight" :min="24" :max="72" /></el-form-item>
+                  <el-form-item label="触发滚动行数"><el-input-number v-model="draft.styleConfig.scrollVisibleRows" :min="2" :max="30" /></el-form-item>
                 </template>
                 <template v-if="draft.chartType === 'PIVOT'">
                   <el-form-item><el-checkbox v-model="draft.styleConfig.showRowTotals">行总计</el-checkbox></el-form-item>

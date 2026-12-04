@@ -31,12 +31,18 @@ import {
 } from './bi-screen-model.js'
 
 const props = defineProps({
-  screenId: { type: Number, required: true },
+  screenId: { type: Number, default: 0 },
   mode: { type: String, required: true },
   canEdit: Boolean,
   published: Boolean,
+  publicScreen: { type: Object, default: null },
+  queryData: { type: Function, default: null },
+  queryFieldValues: { type: Function, default: null },
+  hideToolbar: Boolean,
 })
 const emit = defineEmits(['close', 'edit', 'saved'])
+const effectiveQueryData = computed(() => props.queryData || biScreenApi.queryChartData)
+const effectiveQueryFieldValues = computed(() => props.queryFieldValues || biScreenApi.queryFieldValues)
 const screen = ref(null)
 const error = ref('')
 const loading = ref(true)
@@ -48,6 +54,7 @@ const selection = ref([])
 const marquee = ref(null)
 const projecting = ref(false)
 const stage = ref(null)
+const screenCanvas = ref(null)
 const stageSize = ref({ width: 0, height: 0 })
 const pageId = ref(null)
 const chartDialog = ref(false)
@@ -146,6 +153,8 @@ function frameOf(layer) {
 }
 
 const pageChartItems = computed(() => (page.value?.items || []).filter(entry => entry.type === 'chart'))
+const pageBindableTargets = computed(() => (page.value?.items || [])
+  .filter(entry => entry.type === 'chart' || (['kpi-badge', 'ring'].includes(entry.type) && entry.dataMode === 'dataset')))
 const pageFilterWidgets = computed(() => (page.value?.items || [])
   .filter(entry => entry.type === 'filter' && entry.widget)
   .map(entry => ({
@@ -214,13 +223,21 @@ async function loadFilterFields(datasetId) {
   }
 }
 
-watch(() => [item.value?.id, item.value?.type, item.value?.widget?.datasetId], ([id, type, dsId]) => {
-  if (editing.value && type === 'filter') {
-    ensureDatasetsLoaded()
-    if (dsId) loadFilterFields(dsId)
-    else filterFields.value = []
-  }
-})
+watch(
+  () => [item.value?.id, item.value?.type, item.value?.widget?.datasetId, item.value?.dataMode, item.value?.datasetId],
+  ([, type, filterDsId, dataMode, decoDsId]) => {
+    if (!editing.value) return
+    if (type === 'filter') {
+      ensureDatasetsLoaded()
+      if (filterDsId) loadFilterFields(filterDsId)
+      else filterFields.value = []
+    } else if (['kpi-badge', 'ring'].includes(type) && dataMode === 'dataset') {
+      ensureDatasetsLoaded()
+      if (decoDsId) loadFilterFields(decoDsId)
+      else filterFields.value = []
+    }
+  },
+)
 
 function resetPlayTimers() {
   if (carouselTimer) { clearInterval(carouselTimer); carouselTimer = null }
@@ -266,7 +283,12 @@ function uploadBackground(file) {
 onMounted(async () => {
   clockTimer = setInterval(() => { now.value = new Date() }, 1000)
   try {
-    if (editing.value || props.published) {
+    if (props.publicScreen) {
+      screen.value = JSON.parse(JSON.stringify(props.publicScreen))
+      pageId.value = screen.value.pages?.[0]?.id ?? null
+      resetHistory()
+      resetPlayTimers()
+    } else if (editing.value || props.published) {
       screen.value = await (editing.value ? biScreenApi.get(props.screenId) : biScreenApi.getPublished(props.screenId))
       pageId.value = screen.value.pages[0].id
       resetHistory()
@@ -284,6 +306,15 @@ onMounted(async () => {
     })
     observer.observe(stage.value)
   }
+})
+
+watch(() => props.publicScreen, next => {
+  if (!next) return
+  screen.value = JSON.parse(JSON.stringify(next))
+  pageId.value = screen.value.pages?.[0]?.id ?? null
+  loading.value = false
+  resetHistory()
+  resetPlayTimers()
 })
 
 onBeforeUnmount(() => {
@@ -623,7 +654,29 @@ async function confirmLeave() {
   } catch { return false }
 }
 
-defineExpose({ confirmLeave })
+function getExportElement() {
+  return screenCanvas.value
+}
+
+function getExportSnapshot() {
+  if (!screen.value) return null
+  return {
+    name: screen.value.name,
+    config: screen.value.config,
+    pages: screen.value.pages,
+    activePageId: pageId.value,
+    filterWidgets: pageFilterWidgets.value,
+    linkageState: linkageState.value,
+  }
+}
+
+defineExpose({
+  confirmLeave,
+  getExportElement,
+  getExportSnapshot,
+  refresh: () => { refreshKey.value++ },
+  fullscreen,
+})
 
 async function close() {
   if (await confirmLeave()) emit('close')
@@ -663,7 +716,7 @@ async function fullscreen() {
       </el-empty>
     </div>
     <template v-if="screen">
-      <header class="screen-toolbar">
+      <header v-if="!hideToolbar" class="screen-toolbar">
         <div class="tb-group">
           <template v-if="editing">
             <div class="studio-brand">
@@ -834,7 +887,7 @@ async function fullscreen() {
                     :style="{ top: `${(index - 1) * 100 * scale}px` }">{{ (index - 1) * 100 }}</span>
                 </div>
               </template>
-              <div class="screen-canvas" :tabindex="editing ? 0 : undefined" :aria-label="editing ? '大屏画布' : undefined" :style="canvasStyle" @pointerdown.self="startMarquee" @pointermove="pointerMove" @pointerup="pointerEnd"
+              <div ref="screenCanvas" class="screen-canvas" :tabindex="editing ? 0 : undefined" :aria-label="editing ? '大屏画布' : undefined" :style="canvasStyle" @pointerdown.self="startMarquee" @pointermove="pointerMove" @pointerup="pointerEnd"
                 @pointercancel="pointerEnd" @lostpointercapture="pointerEnd">
                 <div v-for="layer in page.items.filter(entry => !entry.hidden)" :key="layer.id" class="screen-item"
                   :class="[{ selected: editing && selection.includes(layer.id), draggable: editing && !layer.locked, 'editing-item': editing }, layer.type]"
@@ -851,17 +904,18 @@ async function fullscreen() {
                     <div class="screen-filter">
                       <BiFilterWidget v-if="layer.widget?.datasetId && layer.widget?.field"
                         :config="{ ...layer.widget, id: layer.id }"
-                        :query-values="biScreenApi.queryFieldValues"
+                        :query-values="effectiveQueryFieldValues"
                         :model-value="filterValues[layer.id] || { operator: 'EQ', values: [] }"
                         @update:model-value="filterValues[layer.id] = $event" />
                       <div v-else class="image-placeholder">请在右侧配置过滤数据集与字段</div>
                     </div>
                   </BiFrame>
                   <BiFrame v-else-if="layer.type === 'frame'" :frame-id="layer.frameId || config.frameId || 'corner'" :opacity="layer.opacity ?? 1" />
-                  <BiDecoration v-else-if="isDecorationType(layer.type)" :item="layer" :theme="theme" />
+                  <BiDecoration v-else-if="isDecorationType(layer.type)" :item="layer" :theme="theme"
+                    :query-data="effectiveQueryData" :extra-filters="extraFiltersFor(layer)" :refresh-key="refreshKey" />
                   <BiFrame v-else-if="layer.type === 'chart'" :frame-id="frameOf(layer)" :title="layer.chart?.name" :show-title="true"><BiChartRenderer :chart="frameOf(layer) === 'titlebar' ? { ...layer.chart, styleConfig: { ...layer.chart.styleConfig, showTitle: false } } : layer.chart"
                     :extra-filters="extraFiltersFor(layer)" :theme="theme"
-                    :interactive="!editing" :refresh-key="refreshKey" :query-data="biScreenApi.queryChartData"
+                    :interactive="!editing" :refresh-key="refreshKey" :query-data="effectiveQueryData"
                     @select="onChartSelect({ chartId: layer.id, field: $event.field, value: $event.value })" /></BiFrame>
                   <button v-if="editing && item?.id === layer.id && !layer.locked" type="button" class="resize-grip"
                     aria-label="拖动调整大小" @pointerdown.stop="pointerStart($event, layer, true)" />
@@ -983,9 +1037,9 @@ async function fullscreen() {
                             <el-option label="日期区间" value="date" />
                           </el-select>
                         </el-form-item>
-                        <el-form-item label="作用本页图表（空=全部）">
+                        <el-form-item label="作用本页组件（空=全部）">
                           <el-select v-model="item.widget.targetChartIds" multiple :disabled="item.locked">
-                            <el-option v-for="c in pageChartItems" :key="c.id" :label="c.name" :value="c.id" />
+                            <el-option v-for="c in pageBindableTargets" :key="c.id" :label="c.name" :value="c.id" />
                           </el-select>
                         </el-form-item>
                       </template>
@@ -1011,10 +1065,51 @@ async function fullscreen() {
                         <el-form-item v-if="item.type === 'header'" label="副标题">
                           <el-input v-model="item.subtitle" maxlength="120" placeholder="可选英文或说明" :disabled="item.locked" />
                         </el-form-item>
-                        <div v-if="['kpi-badge', 'ring'].includes(item.type)" class="geometry">
-                          <el-form-item label="指标数值"><el-input v-model="item.value" maxlength="40" :disabled="item.locked" /></el-form-item>
-                          <el-form-item label="单位"><el-input v-model="item.unit" maxlength="16" :disabled="item.locked" /></el-form-item>
-                        </div>
+                        <template v-if="['kpi-badge', 'ring'].includes(item.type)">
+                          <el-form-item label="数值来源">
+                            <el-radio-group v-model="item.dataMode" :disabled="item.locked" size="small"
+                              @change="item.dataMode === 'dataset' && ensureDatasetsLoaded()">
+                              <el-radio-button value="static">静态文本</el-radio-button>
+                              <el-radio-button value="dataset">数据集动态取数</el-radio-button>
+                            </el-radio-group>
+                          </el-form-item>
+                          <template v-if="item.dataMode === 'dataset'">
+                            <el-form-item label="数据集">
+                              <el-select v-model="item.datasetId" filterable :disabled="item.locked"
+                                @change="item.metricField = ''; loadFilterFields(item.datasetId)">
+                                <el-option v-for="d in datasets" :key="d.datasetId" :label="d.name" :value="d.datasetId" />
+                              </el-select>
+                            </el-form-item>
+                            <el-form-item label="度量字段">
+                              <el-select v-model="item.metricField" filterable :disabled="item.locked">
+                                <el-option v-for="f in filterFields" :key="f" :label="f" :value="f" />
+                              </el-select>
+                            </el-form-item>
+                            <div class="geometry">
+                              <el-form-item label="聚合方式">
+                                <el-select v-model="item.aggregation" :disabled="item.locked">
+                                  <el-option label="求和(SUM)" value="SUM" />
+                                  <el-option label="平均(AVG)" value="AVG" />
+                                  <el-option label="计数(COUNT)" value="COUNT" />
+                                  <el-option label="去重(COUNT_DISTINCT)" value="COUNT_DISTINCT" />
+                                  <el-option label="最大(MAX)" value="MAX" />
+                                  <el-option label="最小(MIN)" value="MIN" />
+                                </el-select>
+                              </el-form-item>
+                              <el-form-item label="小数位">
+                                <el-input-number v-model="item.decimals" :min="0" :max="6" :precision="0" :controls="false" :disabled="item.locked" />
+                              </el-form-item>
+                            </div>
+                            <div class="geometry">
+                              <el-form-item label="千分位"><el-switch v-model="item.thousandsSep" :disabled="item.locked" /></el-form-item>
+                              <el-form-item label="单位"><el-input v-model="item.unit" maxlength="16" :disabled="item.locked" /></el-form-item>
+                            </div>
+                          </template>
+                          <div v-else class="geometry">
+                            <el-form-item label="指标数值"><el-input v-model="item.value" maxlength="40" :disabled="item.locked" /></el-form-item>
+                            <el-form-item label="单位"><el-input v-model="item.unit" maxlength="16" :disabled="item.locked" /></el-form-item>
+                          </div>
+                        </template>
                       </template>
                       <template v-else-if="item.type === 'chart'">
                         <el-form-item label="组件外框">
@@ -1195,7 +1290,7 @@ async function fullscreen() {
       </div>
       <el-dialog v-model="chartDialog" title="图表配置" width="min(1040px, 95vw)" destroy-on-close append-to-body>
         <BiChartDesigner v-if="chartDialog" :model-value="page.items.find(entry => entry.id === chartItemId)?.chart"
-          :query-data="biScreenApi.queryChartData" @confirm="saveChart" @cancel="chartDialog = false" />
+          :query-data="effectiveQueryData" @confirm="saveChart" @cancel="chartDialog = false" />
       </el-dialog>
     </template>
   </div>

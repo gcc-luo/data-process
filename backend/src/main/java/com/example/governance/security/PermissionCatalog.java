@@ -418,6 +418,9 @@ public final class PermissionCatalog {
         route(routes, "DELETE", "/api/bi/dashboards/folders/*", "bi.dashboard.delete");
         route(routes, "POST", "/api/bi/dashboards/*/publish", "bi.dashboard.publish");
         route(routes, "POST", "/api/bi/dashboards/*/unpublish", "bi.dashboard.publish");
+        route(routes, "GET", "/api/bi/dashboards/*/share", "bi.dashboard.read");
+        route(routes, "PUT", "/api/bi/dashboards/*/share", "bi.dashboard.publish");
+        route(routes, "DELETE", "/api/bi/dashboards/*/share", "bi.dashboard.publish");
         route(routes, "GET", "/api/bi/dashboards/*", "bi.dashboard.read");
         route(routes, "POST", "/api/bi/dashboards", "bi.dashboard.create");
         route(routes, "PUT", "/api/bi/dashboards/*", "bi.dashboard.update");
@@ -429,6 +432,9 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/bi/screens/*/publish", "bi.screen.publish");
         route(routes, "POST", "/api/bi/screens/*/unpublish", "bi.screen.publish");
         route(routes, "GET", "/api/bi/screens/*/published", "bi.screen.read");
+        route(routes, "GET", "/api/bi/screens/*/share", "bi.screen.read");
+        route(routes, "PUT", "/api/bi/screens/*/share", "bi.screen.publish");
+        route(routes, "DELETE", "/api/bi/screens/*/share", "bi.screen.publish");
         route(routes, "GET", "/api/bi/screens/*", "bi.screen.update");
         route(routes, "POST", "/api/bi/screens/*/restore", "bi.screen.update");
         route(routes, "POST", "/api/bi/screens", "bi.screen.create");
@@ -436,9 +442,11 @@ public final class PermissionCatalog {
         route(routes, "DELETE", "/api/bi/screens/*", "bi.screen.delete");
         route(routes, "POST", "/api/bi/screens/chart-data", "bi.screen.read");
         route(routes, "POST", "/api/bi/screens/field-values", "bi.screen.read");
+        route(routes, "POST", "/api/bi/screens/export/excel", "bi.screen.read");
         route(routes, "GET", "/api/bi/charts/dashboard/*", "bi.dashboard.read");
         route(routes, "POST", "/api/bi/charts/data", "bi.dashboard.read");
         route(routes, "POST", "/api/bi/charts/field-values", "bi.dashboard.read");
+        route(routes, "POST", "/api/bi/charts/export/excel", "bi.dashboard.read");
         route(routes, "POST", "/api/bi/charts", "bi.dashboard.update");
         route(routes, "PUT", "/api/bi/charts/*", "bi.dashboard.update");
         route(routes, "DELETE", "/api/bi/charts/*", "bi.dashboard.update");

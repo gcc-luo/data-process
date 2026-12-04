@@ -3,8 +3,11 @@ import { computed, inject, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BiCatalogTree from './BiCatalogTree.vue'
 import { biDashboardApi } from './bi-dashboard-api.js'
+import { biShareApi } from './bi-share-api.js'
+import { collectDashboardExportSheets, exportElementToPdf, exportElementToPng } from './bi-export.js'
 import { exportTemplate } from './bi-template.js'
 import BiDashboardEditor from './BiDashboardEditor.vue'
+import BiShareDialog from './BiShareDialog.vue'
 import BiTemplateDialog from './BiTemplateDialog.vue'
 
 const can = inject('canPermission', () => false)
@@ -33,6 +36,47 @@ const selectedFolder = ref({ id: 0, parentId: null })
 const editMode = ref(false)
 const viewerKey = ref(0)
 const templateDialog = ref(false)
+const dashEditor = ref(null)
+const shareDialog = ref(false)
+const exporting = ref(false)
+
+async function handleExport(kind) {
+  const target = current.value
+  const el = dashEditor.value?.getExportElement?.()
+  const snap = dashEditor.value?.getExportSnapshot?.()
+  if (!target || !el || !snap) {
+    ElMessage.warning('请先加载仪表板后再导出')
+    return
+  }
+  exporting.value = true
+  try {
+    if (kind === 'excel') {
+      const sheets = collectDashboardExportSheets(snap)
+      if (!sheets.length) {
+        ElMessage.warning('当前仪表板没有可导出的图表')
+        return
+      }
+      await biShareApi.downloadExcelExport({
+        url: '/api/bi/charts/export/excel',
+        payload: { title: target.name, sheets },
+        filename: target.name,
+      })
+      ElMessage.success('已导出 Excel')
+      return
+    }
+    if (kind === 'png') {
+      await exportElementToPng(el, target.name)
+      ElMessage.success('已导出 PNG 图片')
+    } else if (kind === 'pdf') {
+      await exportElementToPdf(el, target.name)
+      ElMessage.success('已导出 PDF 文档')
+    }
+  } catch (error) {
+    ElMessage.error(error?.message || '导出失败')
+  } finally {
+    exporting.value = false
+  }
+}
 
 function buildTree(parentId = null) {
   return rows.value
@@ -264,6 +308,17 @@ onMounted(loadTree)
             <el-button v-if="can('bi.dashboard.create')" @click="templateDialog = true">从模板新增</el-button>
             <template v-if="current">
               <el-button @click="exportDashboardTemplate">导出模板</el-button>
+              <el-dropdown trigger="click" :disabled="exporting" @command="handleExport">
+                <el-button :loading="exporting">导出</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="png">导出 PNG</el-dropdown-item>
+                    <el-dropdown-item command="pdf">导出 PDF</el-dropdown-item>
+                    <el-dropdown-item command="excel">导出 Excel</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+              <el-button v-if="can('bi.dashboard.publish')" @click="shareDialog = true">分享</el-button>
               <el-button v-if="can('bi.dashboard.publish')" @click="togglePublish">{{ current.status === 'PUBLISHED' ? '取消发布' : '发布' }}</el-button>
               <el-button v-if="can('bi.dashboard.delete')" type="danger" plain @click="deleteDashboard">删除</el-button>
             </template>
@@ -271,7 +326,7 @@ onMounted(loadTree)
         </div>
         <template v-if="current">
           <div class="dash-stage">
-            <BiDashboardEditor :key="`${current.dashboardId}-${editMode}-${viewerKey}`" :dashboard-id="current.dashboardId"
+            <BiDashboardEditor ref="dashEditor" :key="`${current.dashboardId}-${editMode}-${viewerKey}`" :dashboard-id="current.dashboardId"
               :mode="editMode && can('bi.dashboard.update') ? 'edit' : 'view'" @close="onEditorClose" @edit="editMode = true" @saved="onSaved" />
           </div>
         </template>
@@ -284,6 +339,8 @@ onMounted(loadTree)
       </div>
     </div>
     <BiTemplateDialog v-model="templateDialog" kind="dashboard" @apply="createDashboardFromTemplate" />
+    <BiShareDialog v-if="current" v-model="shareDialog" resource-type="DASHBOARD"
+      :resource-id="current.dashboardId" :resource-name="current.name" :published="current.status === 'PUBLISHED'" />
   </section>
 </template>
 

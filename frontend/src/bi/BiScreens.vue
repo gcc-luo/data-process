@@ -3,9 +3,12 @@ import { computed, inject, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BiCatalogTree from './BiCatalogTree.vue'
 import { biScreenApi } from './bi-screen-api.js'
+import { biShareApi } from './bi-share-api.js'
+import { collectScreenExportSheets, exportElementToPdf, exportElementToPng } from './bi-export.js'
 import { createPage, defaultScreenConfig } from './bi-screen-model.js'
 import { exportTemplate, instantiateScreenFromTemplate } from './bi-template.js'
 import BiScreenEditor from './BiScreenEditor.vue'
+import BiShareDialog from './BiShareDialog.vue'
 import BiTemplateDialog from './BiTemplateDialog.vue'
 
 const can = inject('canPermission', () => false)
@@ -44,6 +47,47 @@ const isEditing = computed(() => Boolean(editMode.value && current.value && can(
 const viewerKey = ref(0)
 const editor = ref(null)
 const templateDialog = ref(false)
+const shareDialog = ref(false)
+const exporting = ref(false)
+
+async function handleExport(kind) {
+  const target = current.value
+  const el = editor.value?.getExportElement?.()
+  const snap = editor.value?.getExportSnapshot?.()
+  if (!target || !el || !snap) {
+    ElMessage.warning('请先发布或打开大屏预览后再导出')
+    return
+  }
+  exporting.value = true
+  try {
+    if (kind === 'excel') {
+      const sheets = collectScreenExportSheets(snap)
+      if (!sheets.length) {
+        ElMessage.warning('当前大屏页面没有可导出的图表或动态指标数据集')
+        return
+      }
+      await biShareApi.downloadExcelExport({
+        url: '/api/bi/screens/export/excel',
+        payload: { title: target.name, sheets },
+        filename: target.name,
+      })
+      ElMessage.success('已导出 Excel')
+      return
+    }
+    const opts = snap?.config ? { width: snap.config.width, height: snap.config.height, resetTransform: true } : {}
+    if (kind === 'png') {
+      await exportElementToPng(el, target.name, opts)
+      ElMessage.success('已导出 PNG 图片')
+    } else if (kind === 'pdf') {
+      await exportElementToPdf(el, target.name, opts)
+      ElMessage.success('已导出 PDF 文档')
+    }
+  } catch (error) {
+    ElMessage.error(error?.message || '导出失败')
+  } finally {
+    exporting.value = false
+  }
+}
 
 function buildTree(parentId = null) {
   return rows.value
@@ -311,6 +355,17 @@ onMounted(loadTree)
             <template v-if="current && !editMode">
               <el-button v-if="can('bi.screen.update')" @click="renameScreen(current)">重命名</el-button>
               <el-button @click="exportScreenTemplate(current)">导出模板</el-button>
+              <el-dropdown trigger="click" :disabled="exporting" @command="handleExport">
+                <el-button :loading="exporting">导出</el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="png">导出 PNG</el-dropdown-item>
+                    <el-dropdown-item command="pdf">导出 PDF</el-dropdown-item>
+                    <el-dropdown-item command="excel">导出 Excel</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+              <el-button v-if="can('bi.screen.publish')" @click="shareDialog = true">分享</el-button>
               <el-button v-if="can('bi.screen.publish')" @click="setPublished(true)">{{ current.status === 'PUBLISHED' ? '发布更新' : '发布' }}</el-button>
               <el-button v-if="can('bi.screen.publish') && current.status === 'PUBLISHED'" @click="setPublished(false)">撤回发布</el-button>
               <el-button v-if="can('bi.screen.delete')" type="danger" plain @click="deleteScreen(current)">删除</el-button>
@@ -332,6 +387,8 @@ onMounted(loadTree)
       </div>
     </div>
     <BiTemplateDialog v-model="templateDialog" kind="screen" @apply="createScreenFromTemplate" />
+    <BiShareDialog v-if="current" v-model="shareDialog" resource-type="SCREEN"
+      :resource-id="current.screenId" :resource-name="current.name" :published="current.status === 'PUBLISHED'" />
   </section>
 </template>
 

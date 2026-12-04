@@ -1,10 +1,13 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
-import { buildTextStyle } from './bi-decoration-model.js'
+import { buildDecorationQueryConfig, buildTextStyle, formatDecorationNumericValue } from './bi-decoration-model.js'
 
 const props = defineProps({
   item: { type: Object, required: true },
   theme: { type: Object, default: null },
+  queryData: { type: Function, default: null },
+  extraFilters: { type: Array, default: () => [] },
+  refreshKey: { type: Number, default: 0 },
 })
 
 const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
@@ -43,9 +46,66 @@ const valueStyle = computed(() => ({
     : 'none',
 }))
 
-// Count-up animation for kpi-badge & ring numeric values
+// Dynamic dataset value + Count-up animation for kpi-badge & ring numeric values
 const animatedValue = ref('')
+const boundValue = ref(null)
 let rafId = null
+let querySeq = 0
+
+async function loadDynamicValue() {
+  const it = props.item
+  if (!it || !['kpi-badge', 'ring'].includes(type.value) || it.dataMode !== 'dataset' || !props.queryData) {
+    boundValue.value = null
+    return
+  }
+  const queryConfig = buildDecorationQueryConfig(it)
+  if (!queryConfig) {
+    boundValue.value = null
+    return
+  }
+  const seq = ++querySeq
+  try {
+    const res = await props.queryData({
+      datasetId: it.datasetId,
+      queryConfig,
+      extraFilters: Array.isArray(props.extraFilters) ? props.extraFilters : [],
+      drillPath: [],
+    })
+    if (seq !== querySeq) return
+    const firstRow = Array.isArray(res?.rows) ? res.rows[0] : null
+    const firstKey = res?.columns?.[0]?.key
+    const rawVal = firstRow ? (firstKey ? firstRow[firstKey] : Object.values(firstRow)[0]) : null
+    boundValue.value = formatDecorationNumericValue(rawVal, it)
+  } catch {
+    if (seq === querySeq) boundValue.value = '--'
+  }
+}
+
+watch(
+  () => [
+    props.item?.type,
+    props.item?.dataMode,
+    props.item?.datasetId,
+    props.item?.metricField,
+    props.item?.aggregation,
+    props.item?.decimals,
+    props.item?.thousandsSep,
+    props.extraFilters,
+    props.refreshKey,
+    props.queryData,
+  ],
+  () => {
+    loadDynamicValue()
+  },
+  { immediate: true, deep: true },
+)
+
+const displayRawValue = computed(() => {
+  if (props.item?.dataMode === 'dataset' && ['kpi-badge', 'ring'].includes(type.value)) {
+    return boundValue.value ?? props.item?.value ?? '0'
+  }
+  return props.item?.value
+})
 
 function formatLikeTemplate(template, currentNum, decimals) {
   const hasComma = template.includes(',')
@@ -89,11 +149,12 @@ function startCountUp(raw) {
   rafId = requestAnimationFrame(tick)
 }
 
-watch(() => [props.item?.value, props.item?.animate, props.item?.type], ([val]) => {
+watch(() => [displayRawValue.value, props.item?.animate, props.item?.type], ([val]) => {
   startCountUp(val)
 }, { immediate: true })
 
 onBeforeUnmount(() => {
+  querySeq++
   if (rafId != null) cancelAnimationFrame(rafId)
 })
 
