@@ -8,6 +8,10 @@ import BiFilterWidget from './BiFilterWidget.vue'
 import { biDashboardApi } from './bi-dashboard-api.js'
 import { biDatasetApi } from './bi-dataset-api.js'
 import { DEFAULT_CANVAS_STYLE, mergeChartFilters } from './bi-chart-model.js'
+import BiFrame, { FRAMES } from './BiFrame.vue'
+import BiThemePicker from './BiThemePicker.vue'
+import { normalizeThemeId, resolveTheme, themeToCssVars } from './bi-theme.js'
+import { BACKGROUND_PRESETS, PATTERNS, buildBackgroundStyle, validateImageSource } from './bi-background.js'
 
 const props = defineProps({
   dashboardId: { type: Number, required: true },
@@ -23,7 +27,10 @@ const detail = ref(null)
 const layout = ref([])
 const charts = reactive({})
 const removedChartIds = ref([])
-const canvasStyle = reactive({ ...DEFAULT_CANVAS_STYLE, linkages: [] })
+const canvasStyle = reactive({ ...DEFAULT_CANVAS_STYLE, themeId: 'business-white', frameId: 'plain', background: { mode: 'theme' }, linkages: [] })
+const activeTheme = computed(() => resolveTheme(canvasStyle.themeId))
+const themeVars = computed(() => themeToCssVars(activeTheme.value))
+const canvasBackground = computed(() => buildBackgroundStyle(canvasStyle.background, activeTheme.value))
 const filterValues = reactive({})
 const linkageState = ref([])
 const refreshKey = ref(0)
@@ -38,6 +45,35 @@ const linkageDialog = ref(false)
 const styleDrawer = ref(false)
 const dirty = ref(false)
 
+function onBackgroundImage() {
+  const src = canvasStyle.background.image
+  if (src && !validateImageSource(src).ok) {
+    ElMessage.warning(validateImageSource(src).error)
+    canvasStyle.background.image = ''
+  }
+  dirty.value = true
+}
+
+function uploadBackground(file) {
+  const raw = file?.raw
+  if (!raw) return
+  if (raw.size > 2 * 1024 * 1024) return ElMessage.warning('图片不能超过 2 MB')
+  const reader = new FileReader()
+  reader.onload = () => {
+    const result = String(reader.result || '')
+    const check = validateImageSource(result)
+    if (!check.ok) return ElMessage.warning(check.error)
+    canvasStyle.background.image = result
+    dirty.value = true
+  }
+  reader.readAsDataURL(raw)
+}
+
+function frameOf(item) {
+  if (item.type === 'chart') return charts[item.chartKey]?.styleConfig?.frameId || canvasStyle.frameId
+  return canvasStyle.frameId
+}
+
 const chartList = computed(() => Object.values(charts))
 const filterWidgets = computed(() => layout.value.filter(i => i.type === 'filter').map(i => ({
   ...i.widget,
@@ -49,7 +85,9 @@ const datasetOptions = ref([])
 
 function chartFor(item) {
   const c = charts[item.chartKey]
-  return c ? { ...c, id: c.key } : null
+  if (!c) return null
+  const hideTitle = frameOf(item) === 'titlebar'
+  return { ...c, id: c.key, styleConfig: hideTitle ? { ...c.styleConfig, showTitle: false } : c.styleConfig }
 }
 
 function extraFiltersFor(item) {
@@ -66,7 +104,12 @@ async function load() {
       charts[String(c.id)] = { key: String(c.id), id: c.id, name: c.name, datasetId: c.datasetId, chartType: c.chartType, queryConfig: c.queryConfig, styleConfig: c.styleConfig }
     })
     const style = d.canvasStyle || {}
-    Object.assign(canvasStyle, DEFAULT_CANVAS_STYLE, style, { linkages: Array.isArray(style.linkages) ? style.linkages : [] })
+    Object.assign(canvasStyle, DEFAULT_CANVAS_STYLE, style, {
+      themeId: normalizeThemeId(style.themeId ?? style.theme),
+      frameId: style.frameId || 'plain',
+      background: style.background && typeof style.background === 'object' ? style.background : { mode: 'theme' },
+      linkages: Array.isArray(style.linkages) ? style.linkages : [],
+    })
     const raw = Array.isArray(d.layout) ? d.layout : []
     layout.value = raw.map((it, idx) => ({
       x: it.x ?? 0, y: it.y ?? 0, w: it.w ?? 6, h: it.h ?? 6,
@@ -232,7 +275,7 @@ async function save() {
       name: detail.value.name,
       description: detail.value.description,
       canvasStyle: {
-        theme: canvasStyle.theme, backgroundColor: canvasStyle.backgroundColor,
+        themeId: canvasStyle.themeId, theme: resolveTheme(canvasStyle.themeId).chartDark ? 'dark' : 'light', frameId: canvasStyle.frameId, background: canvasStyle.background,
         linkages: canvasStyle.linkages.map(l => ({ sourceChartId: keyMap[l.sourceChartId] ?? l.sourceChartId, targetChartIds: mapIds(l.targetChartIds) })),
       },
       layout: layout.value.map(it => ({
@@ -282,7 +325,7 @@ defineExpose({ load })
 </script>
 
 <template>
-  <div ref="root" class="dash-root" :class="`theme-${canvasStyle.theme}`" v-loading="loading">
+  <div ref="root" class="dash-root" :class="`theme-${activeTheme.chartDark ? 'dark' : 'light'}`" :style="themeVars" v-loading="loading">
     <div class="dash-toolbar">
       <div class="tb-left">
         <el-button @click="close">{{ editing ? '退出编辑' : '返回' }}</el-button>
@@ -307,26 +350,26 @@ defineExpose({ load })
       </div>
     </div>
 
-    <div class="dash-canvas" :style="{ backgroundColor: canvasStyle.backgroundColor }">
+    <div class="dash-canvas" :style="canvasBackground">
       <el-empty v-if="!layout.length && !loading" description="仪表板为空，点击“添加图表”开始设计" />
       <GridLayout v-model:layout="layout" :col-num="12" :row-height="canvasStyle.rowHeight || 36"
         :margin="[12, 12]" :is-draggable="editing" :is-resizable="editing" vertical-compact use-css-transforms
         @layout-updated="onLayoutUpdated">
         <template #item="{ item }">
-          <div class="widget" :class="{ editing }">
+          <BiFrame class="widget" :class="{ editing }" :frame-id="frameOf(item)" :title="item.type === 'chart' ? charts[item.chartKey]?.name : ''" :show-title="true">
             <div v-if="editing" class="widget-ops">
               <el-button v-if="item.type === 'chart'" link type="primary" size="small" @click="editChart(item)">编辑</el-button>
               <el-button v-if="item.type === 'text'" link type="primary" size="small" @click="openText(item)">编辑</el-button>
               <el-button link type="danger" size="small" @click="confirmRemove(item)">删除</el-button>
             </div>
             <BiChartRenderer v-if="item.type === 'chart' && chartFor(item)" :chart="chartFor(item)"
-              :extra-filters="extraFiltersFor(item)" :theme="canvasStyle.theme" :refresh-key="refreshKey"
+              :extra-filters="extraFiltersFor(item)" :theme="activeTheme" :refresh-key="refreshKey"
               @select="onChartSelect" @jump="onJump" />
             <BiFilterWidget v-else-if="item.type === 'filter'" :config="{ ...item.widget, id: item.i }"
               :model-value="filterValues[item.i] || { operator: 'EQ', values: [] }"
               @update:model-value="filterValues[item.i] = $event" />
             <div v-else-if="item.type === 'text'" class="text-widget">{{ item.text }}</div>
-          </div>
+          </BiFrame>
         </template>
       </GridLayout>
     </div>
@@ -377,13 +420,37 @@ defineExpose({ load })
       <template #footer><el-button type="primary" @click="linkageDialog = false">完成</el-button></template>
     </el-dialog>
 
-    <el-drawer v-model="styleDrawer" title="主题与背景" size="320px">
-      <el-form label-position="top">
-        <el-form-item label="主题"><el-radio-group v-model="canvasStyle.theme" @change="dirty = true"><el-radio value="light">浅色</el-radio><el-radio value="dark">深色</el-radio></el-radio-group></el-form-item>
-        <el-form-item label="背景色"><el-color-picker v-model="canvasStyle.backgroundColor" @change="dirty = true" /></el-form-item>
+    <el-drawer v-model="styleDrawer" title="主题与背景" size="360px">
+      <BiThemePicker v-model="canvasStyle.themeId" @change="dirty = true" />
+      <el-form label-position="top" size="small" class="theme-form">
+        <el-form-item label="默认组件外框">
+          <el-select v-model="canvasStyle.frameId" @change="dirty = true">
+            <el-option v-for="f in FRAMES" :key="f.id" :label="f.label" :value="f.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="画布背景">
+          <el-select v-model="canvasStyle.background.mode" @change="dirty = true">
+            <el-option v-for="m in BACKGROUND_PRESETS" :key="m.id" :label="m.label" :value="m.id" />
+          </el-select>
+        </el-form-item>
+        <template v-if="['solid', 'linear', 'radial'].includes(canvasStyle.background.mode)">
+          <el-form-item label="颜色"><el-color-picker v-model="canvasStyle.background.color" @change="dirty = true" />
+            <el-color-picker v-if="canvasStyle.background.mode !== 'solid'" v-model="canvasStyle.background.color2" style="margin-left: 8px" @change="dirty = true" />
+          </el-form-item>
+        </template>
+        <el-form-item v-if="canvasStyle.background.mode === 'image'" label="背景图地址（http/https，≤ 2 MB 本地图见下）">
+          <el-input v-model="canvasStyle.background.image" placeholder="https://" @change="onBackgroundImage" />
+          <el-upload :show-file-list="false" accept="image/png,image/jpeg,image/webp" :auto-upload="false" :on-change="uploadBackground">
+            <el-button size="small" style="margin-top: 6px">上传图片</el-button>
+          </el-upload>
+        </el-form-item>
+        <el-form-item label="纹理">
+          <el-select v-model="canvasStyle.background.pattern" clearable placeholder="跟随主题" @change="dirty = true">
+            <el-option v-for="p in PATTERNS" :key="p.id" :label="p.label" :value="p.id" />
+          </el-select>
+        </el-form-item>
       </el-form>
-    </el-drawer>
-  </div>
+    </el-drawer>  </div>
 </template>
 
 <style scoped>
@@ -392,8 +459,8 @@ defineExpose({ load })
 .tb-left, .tb-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tb-right { margin-left: auto; }
 .dash-canvas { flex: 1; min-height: 0; overflow: auto; padding: 4px; }
-.widget { position: relative; width: 100%; height: 100%; background: #fff; border-radius: 6px; border: 1px solid #e5e7eb; overflow: hidden; }
-.theme-dark .widget { background: #1a2030; border-color: #2c3548; color: #e5eaf3; }
+.widget { position: relative; width: 100%; height: 100%; }
+.theme-form { margin-top: 16px; }
 .widget.editing { cursor: move; outline: 1px dashed #93c5fd; }
 .widget-ops { position: absolute; top: 2px; right: 6px; z-index: 5; background: rgba(255, 255, 255, .85); border-radius: 4px; }
 .text-widget { padding: 10px 14px; white-space: pre-wrap; font-size: 14px; }

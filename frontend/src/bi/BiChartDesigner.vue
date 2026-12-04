@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import BiChartRenderer from './BiChartRenderer.vue'
 import { biDatasetApi } from './bi-dataset-api.js'
+import { FRAMES } from './BiFrame.vue'
 import { CHART_TYPES, COLOR_PALETTES, createDefaultQueryConfig, createDefaultStyleConfig } from './bi-chart-model.js'
 
 const props = defineProps({
@@ -286,6 +287,15 @@ watch(() => draft.datasetId, () => {}, { flush: 'post' })
                     <el-option v-for="p in COLOR_PALETTES" :key="p.key" :label="p.label" :value="p.key" />
                   </el-select>
                 </el-form-item>
+                <el-form-item label="组件外框">
+                  <el-select v-model="draft.styleConfig.frameId" clearable placeholder="跟随画布">
+                    <el-option v-for="f in FRAMES" :key="f.id" :label="f.label" :value="f.id" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="渐变与圆角">
+                  <el-checkbox v-model="draft.styleConfig.gradient" :indeterminate="draft.styleConfig.gradient === undefined">渐变填充</el-checkbox>
+                </el-form-item>
+                <el-form-item label="柱状圆角"><el-input-number v-model="draft.styleConfig.barRadius" :min="0" :max="16" /></el-form-item>
                 <el-form-item><el-checkbox v-model="draft.styleConfig.showTitle">显示标题</el-checkbox></el-form-item>
                 <el-form-item><el-checkbox v-model="draft.styleConfig.showLegend">显示图例</el-checkbox></el-form-item>
                 <el-form-item><el-checkbox v-model="draft.styleConfig.showLabel">显示数据标签</el-checkbox></el-form-item>

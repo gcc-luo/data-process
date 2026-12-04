@@ -1,3 +1,5 @@
+import { normalizeThemeId } from './bi-theme.js'
+
 export const screenThemes = {
   ocean: { label: '深海', background: '#101e32', foreground: '#e3eef9', accent: '#56c6d5', chart: 'dark' },
   graphite: { label: '石墨', background: '#20252d', foreground: '#f1f2f4', accent: '#f3c369', chart: 'dark' },
@@ -7,7 +9,17 @@ export const screenThemes = {
 export const screenComponents = { text: '文本', frame: '装饰边框', line: '装饰线', chart: '图表' }
 
 export function defaultScreenConfig() {
-  return { width: 1920, height: 1080, theme: 'ocean' }
+  return { width: 1920, height: 1080, themeId: 'deep-space', frameId: 'corner', background: { mode: 'theme' } }
+}
+
+/** Upgrades legacy screen configs (theme: ocean/graphite/paper) in place; legacy screens keep a frameless look. */
+export function normalizeScreenConfig(config) {
+  if (!config || typeof config !== 'object') return config
+  const legacy = config.themeId === undefined
+  config.themeId = normalizeThemeId(config.themeId ?? config.theme)
+  if (!config.frameId) config.frameId = legacy ? 'none' : 'plain'
+  if (!config.background || typeof config.background !== 'object') config.background = { mode: 'theme' }
+  return config
 }
 
 export function newId() {

@@ -3,8 +3,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BiChartDesigner from './BiChartDesigner.vue'
 import BiChartRenderer from './BiChartRenderer.vue'
+import BiFrame, { FRAMES } from './BiFrame.vue'
+import BiThemePicker from './BiThemePicker.vue'
+import { resolveTheme, themeToCssVars } from './bi-theme.js'
+import { BACKGROUND_PRESETS, PATTERNS, buildBackgroundStyle, validateImageSource } from './bi-background.js'
 import { biScreenApi } from './bi-screen-api.js'
-import { arrangeUnits, createPage, createScreenItem, itemBounds, newId, screenComponents, screenThemes, selectionUnits, snapPosition } from './bi-screen-model.js'
+import { normalizeScreenConfig, arrangeUnits, createPage, createScreenItem, itemBounds, newId, screenComponents, screenThemes, selectionUnits, snapPosition } from './bi-screen-model.js'
 
 const props = defineProps({
   screenId: { type: Number, required: true },
@@ -37,6 +41,7 @@ let gesture
 
 const editing = computed(() => props.mode === 'edit')
 const config = computed(() => screen.value?.config)
+watch(() => screen.value?.config, value => normalizeScreenConfig(value), { immediate: true, flush: 'sync' })
 const page = computed(() => screen.value?.pages.find(entry => entry.id === pageId.value))
 const selectedItems = computed(() => page.value?.items.filter(entry => selection.value.includes(entry.id)) || [])
 const item = computed(() => selectedItems.value.length === 1 ? selectedItems.value[0] : null)
@@ -50,7 +55,7 @@ const layerGroups = computed(() => {
   return new Map(ids.map((id, index) => [id, index + 1]))
 })
 const guideLines = computed(() => page.value?.guides || { x: [], y: [] })
-const theme = computed(() => screenThemes[config.value?.theme] || screenThemes.ocean)
+const theme = computed(() => resolveTheme(config.value?.themeId ?? config.value?.theme, config.value?.themeOverrides))
 const fit = computed(() => {
   if (!config.value) return 1
   const gutter = editing.value ? 30 : 0
@@ -63,8 +68,36 @@ const scale = computed(() => editing.value ? zoom.value ?? Math.min(1, fit.value
 const canvasStyle = computed(() => ({
   width: `${config.value.width}px`, height: `${config.value.height}px`,
   transform: `scale(${scale.value})`,
-  '--screen-bg': theme.value.background, '--screen-text': theme.value.foreground, '--screen-accent': theme.value.accent,
+  ...themeToCssVars(theme.value),
+  ...buildBackgroundStyle(config.value.background, theme.value),
+  '--screen-text': theme.value.textColor, '--screen-accent': theme.value.accent,
 }))
+
+function frameOf(layer) {
+  return layer.frameId || config.value.frameId || 'none'
+}
+
+function onBackgroundImage() {
+  const src = config.value.background?.image
+  if (src && !validateImageSource(src).ok) {
+    ElMessage.warning(validateImageSource(src).error)
+    config.value.background.image = ''
+  }
+}
+
+function uploadBackground(file) {
+  const raw = file?.raw
+  if (!raw) return
+  if (raw.size > 2 * 1024 * 1024) return ElMessage.warning('图片不能超过 2 MB')
+  const reader = new FileReader()
+  reader.onload = () => {
+    const result = String(reader.result || '')
+    const check = validateImageSource(result)
+    if (!check.ok) return ElMessage.warning(check.error)
+    config.value.background = { ...(config.value.background || { mode: 'image' }), mode: 'image', image: result }
+  }
+  reader.readAsDataURL(raw)
+}
 
 onMounted(async () => {
   try {
@@ -522,8 +555,8 @@ async function fullscreen() {
                   :class="[{ selected: editing && selection.includes(layer.id), draggable: editing && !layer.locked }, layer.type]"
                   :style="rectStyle(layer)" @pointerdown="pointerStart($event, layer)">
                   <div v-if="layer.type === 'text'" class="screen-text" :style="{ fontSize: `${layer.fontSize}px` }">{{ layer.text }}</div>
-                  <BiChartRenderer v-else-if="layer.type === 'chart'" :chart="layer.chart" :theme="theme.chart"
-                    :interactive="!editing" :refresh-key="refreshKey" :query-data="biScreenApi.queryChartData" />
+                  <BiFrame v-else-if="layer.type === 'chart'" :frame-id="frameOf(layer)" :title="layer.chart?.name" :show-title="true"><BiChartRenderer :chart="frameOf(layer) === 'titlebar' ? { ...layer.chart, styleConfig: { ...layer.chart.styleConfig, showTitle: false } } : layer.chart" :theme="theme"
+                    :interactive="!editing" :refresh-key="refreshKey" :query-data="biScreenApi.queryChartData" /></BiFrame>
                   <button v-if="editing && item?.id === layer.id && !layer.locked" type="button" class="resize-grip"
                     aria-label="拖动调整大小" @pointerdown.stop="pointerStart($event, layer, true)" />
                 </div>
@@ -562,10 +595,25 @@ async function fullscreen() {
               <el-form-item label="画布宽度"><el-input-number v-model="config.width" :min="320" :max="7680" :precision="0" :controls="false" /></el-form-item>
               <el-form-item label="画布高度"><el-input-number v-model="config.height" :min="320" :max="7680" :precision="0" :controls="false" /></el-form-item>
             </div>
-            <el-form-item label="主题">
-              <el-select v-model="config.theme">
-                <el-option v-for="(value, key) in screenThemes" :key="key" :label="value.label" :value="key" />
-              </el-select>
+            <el-form-item label="主题"><BiThemePicker v-model="config.themeId" /></el-form-item>
+            <el-form-item label="默认组件外框">
+              <el-select v-model="config.frameId"><el-option v-for="f in FRAMES" :key="f.id" :label="f.label" :value="f.id" /></el-select>
+            </el-form-item>
+            <el-form-item label="画布背景">
+              <el-select v-model="config.background.mode"><el-option v-for="m in BACKGROUND_PRESETS" :key="m.id" :label="m.label" :value="m.id" /></el-select>
+            </el-form-item>
+            <el-form-item v-if="['solid', 'linear', 'radial'].includes(config.background.mode)" label="颜色">
+              <el-color-picker v-model="config.background.color" />
+              <el-color-picker v-if="config.background.mode !== 'solid'" v-model="config.background.color2" style="margin-left: 8px" />
+            </el-form-item>
+            <el-form-item v-if="config.background.mode === 'image'" label="背景图（http/https 或上传 ≤ 2 MB）">
+              <el-input v-model="config.background.image" placeholder="https://" @change="onBackgroundImage" />
+              <el-upload :show-file-list="false" accept="image/png,image/jpeg,image/webp" :auto-upload="false" :on-change="uploadBackground">
+                <el-button size="small" style="margin-top: 6px">上传图片</el-button>
+              </el-upload>
+            </el-form-item>
+            <el-form-item label="纹理">
+              <el-select v-model="config.background.pattern" clearable placeholder="跟随主题"><el-option v-for="p in PATTERNS" :key="p.id" :label="p.label" :value="p.id" /></el-select>
             </el-form-item>
             <el-form-item label="页面名称"><el-input v-model="page.name" maxlength="128" /></el-form-item>
             <el-button v-if="screen.pages.length > 1" size="small" @click="removePage">删除页面</el-button>
@@ -592,6 +640,11 @@ async function fullscreen() {
                 <el-form-item label="显示文本"><el-input v-model="item.text" type="textarea" :disabled="item.locked" /></el-form-item>
                 <el-form-item label="字号"><el-input-number v-model="item.fontSize" :min="8" :max="240" :disabled="item.locked" /></el-form-item>
               </template>
+              <el-form-item v-if="item.type === 'chart'" label="组件外框">
+                <el-select v-model="item.frameId" clearable placeholder="跟随画布" :disabled="item.locked">
+                  <el-option v-for="f in FRAMES" :key="f.id" :label="f.label" :value="f.id" />
+                </el-select>
+              </el-form-item>
               <el-button v-if="item.type === 'chart'" size="small" :disabled="item.locked" @click="openChart(item)">配置图表</el-button>
               <el-button size="small" type="danger" plain :disabled="item.locked" @click="removeItem">删除组件</el-button>
             </template>
@@ -635,7 +688,7 @@ async function fullscreen() {
 .exit-projection { position: absolute; top: 12px; right: 12px; }
 .stage-surface { position: relative; flex: none; }
 .stage-surface.rulers { margin: 24px 6px 6px 24px; }
-.screen-canvas { position: absolute; inset: 0 auto auto 0; transform-origin: top left; background: var(--screen-bg); color: var(--screen-text); overflow: hidden; }
+.screen-canvas { position: absolute; inset: 0 auto auto 0; transform-origin: top left; color: var(--screen-text); overflow: hidden; }
 .screen-item { position: absolute; box-sizing: border-box; }
 .screen-item.draggable { touch-action: none; cursor: move; }
 .screen-item.draggable > :deep(*) { pointer-events: none; }

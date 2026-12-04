@@ -9,7 +9,7 @@ const props = defineProps({
   queryData: { type: Function, default: biDashboardApi.queryChartData },
   chart: { type: Object, required: true },
   extraFilters: { type: Array, default: () => [] },
-  theme: { type: String, default: 'light' },
+  theme: { type: [String, Object], default: 'light' },
   refreshKey: { type: Number, default: 0 },
   interactive: { type: Boolean, default: true },
 })
@@ -25,6 +25,7 @@ const sheetInstance = shallowRef(null)
 let observer = null
 let requestSeq = 0
 
+const themeClass = computed(() => (typeof props.theme === 'object' && props.theme ? (props.theme.chartDark ? 'theme-dark' : 'theme-light') : `theme-${props.theme}`))
 const chartType = computed(() => props.chart?.chartType || 'BAR')
 const isEcharts = computed(() => !['KPI', 'TABLE', 'PIVOT'].includes(chartType.value))
 const isSheet = computed(() => chartType.value === 'TABLE' || chartType.value === 'PIVOT')
@@ -162,7 +163,7 @@ defineExpose({ reload: load, drillDown, drillTo })
 </script>
 
 <template>
-  <div class="bi-renderer" :class="`theme-${theme}`">
+  <div class="bi-renderer" :class="themeClass">
     <div v-if="showTitle || drillPath.length || jump" class="renderer-head">
       <span v-if="showTitle" class="renderer-title">{{ chart.name }}</span>
       <div v-if="drillPath.length" class="drill-crumbs">
@@ -201,18 +202,18 @@ defineExpose({ reload: load, drillDown, drillTo })
 
 <style scoped>
 .bi-renderer { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; background: transparent; }
-.theme-dark { color: #e5eaf3; }
+.bi-renderer { color: var(--bi-text, inherit); }
 .renderer-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px 0; flex: none; }
-.renderer-title { font-weight: 600; font-size: 14px; }
+.renderer-title { font-weight: 600; font-size: var(--bi-title-size, 14px); color: var(--bi-title, inherit); }
 .drill-crumbs { display: flex; gap: 4px; font-size: 12px; margin-left: auto; }
-.drill-crumbs a { color: #3b82f6; cursor: pointer; }
+.drill-crumbs a { color: var(--bi-accent, #3b82f6); cursor: pointer; }
 .renderer-body { position: relative; flex: 1; min-height: 0; }
 .renderer-canvas { width: 100%; height: 100%; }
 .renderer-canvas.hidden { display: none; }
 .renderer-error { padding: 12px; color: #dc2626; font-size: 12px; word-break: break-all; }
 .kpi-view { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 6px; }
 .kpi-label { font-size: 13px; opacity: .7; }
-.kpi-value { font-size: 34px; font-weight: 700; color: #3b82f6; }
+.kpi-value { font-size: 34px; font-weight: 700; color: var(--bi-accent, #3b82f6); }
 .kpi-subs { display: flex; gap: 12px; font-size: 12px; opacity: .75; }
 .drill-hint { position: absolute; top: 0; right: 8px; }
 </style>
