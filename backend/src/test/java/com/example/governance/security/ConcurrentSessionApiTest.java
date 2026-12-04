@@ -13,8 +13,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -41,17 +39,15 @@ class ConcurrentSessionApiTest {
                 .andReturn().getRequest().getSession(false);
     }
 
-    @Test void secondLoginExpiresFirstSessionWithExplicitReason() throws Exception {
+    @Test void concurrentLoginsKeepBothSessionsActive() throws Exception {
         var first = login();
         var second = login();
 
         mvc.perform(get("/api/session").session(first))
-                .andExpect(status().isUnauthorized())
-                .andExpect(header().string("X-Session-Expired", "superseded"))
-                .andExpect(content().contentTypeCompatibleWith("application/json"))
-                .andExpect(jsonPath("$.code").value("SESSION_EXPIRED_ELSEWHERE"))
-                .andExpect(jsonPath("$.error").value("账号已在其他设备登录"));
-
-        mvc.perform(get("/api/session").session(second)).andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("session_tester"));
+        mvc.perform(get("/api/session").session(second))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("session_tester"));
     }
 }

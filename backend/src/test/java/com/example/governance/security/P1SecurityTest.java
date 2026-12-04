@@ -67,7 +67,9 @@ class P1SecurityTest {
         assertTrue(body.contains("alice"));
         String sessionId = alice.getId();
         mvc.perform(post("/api/organization/online/" + sessionId + "/kick").session(admin).with(csrf())).andExpect(status().isNoContent());
-        mvc.perform(get("/api/session").session(alice)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/session").session(alice)).andExpect(status().isUnauthorized())
+                .andExpect(header().string("X-Session-Expired", "terminated"))
+                .andExpect(jsonPath("$.code").value("SESSION_TERMINATED"));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='user.kick'", Integer.class));
     }
 

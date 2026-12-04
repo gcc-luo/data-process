@@ -106,14 +106,14 @@ public class SecurityConfiguration {
                         } catch (RuntimeException failure) { response.sendError(503); }
                     }).permitAll())
                 .logout(logout -> logout.logoutUrl("/api/logout").logoutSuccessHandler((request, response, auth) -> response.setStatus(204)))
-                .sessionManagement(session -> session.maximumSessions(1).sessionRegistry(sessionRegistry)
+                .sessionManagement(session -> session.maximumSessions(-1).sessionRegistry(sessionRegistry)
                         .expiredSessionStrategy(event -> {
                             onlineSessions.remove(event.getSessionInformation().getSessionId());
                             var response = event.getResponse();
                             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                            response.setHeader("X-Session-Expired", "superseded");
+                            response.setHeader("X-Session-Expired", "terminated");
                             response.setContentType("application/json;charset=UTF-8");
-                            response.getWriter().write("{\"code\":\"SESSION_EXPIRED_ELSEWHERE\",\"error\":\"账号已在其他设备登录\"}");
+                            response.getWriter().write("{\"code\":\"SESSION_TERMINATED\",\"error\":\"当前会话已被结束，请重新登录\"}");
                         }))
                 .addFilterBefore(new LoginGuardFilter(jdbc, audit), UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(new ActiveUserFilter(userDetailsService), UsernamePasswordAuthenticationFilter.class)
