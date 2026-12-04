@@ -475,6 +475,12 @@ function rectStyle(rect) {
 
 async function save() {
   if (saving.value) return
+  const cleanName = screen.value.name?.trim() || ''
+  if (!cleanName) {
+    ElMessage.warning('请输入大屏名称')
+    return
+  }
+  screen.value.name = cleanName
   saving.value = true
   try {
     const { name, description, parentId, config, pages } = screen.value
@@ -554,7 +560,7 @@ async function fullscreen() {
               <svg viewBox="0 0 24 24"><path d="M19 12H5m6-6l-6 6 6 6" /></svg>
               <span>退出编辑</span>
             </button>
-            <strong class="tb-title">{{ screen.name }}</strong>
+            <input v-model="screen.name" class="tb-name-input" maxlength="128" aria-label="大屏名称" placeholder="请输入大屏名称" :disabled="saving" />
             <button type="button" class="tb-btn tb-toggle" :class="{ active: !leftCollapsed }" @click="leftCollapsed = !leftCollapsed">
               <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><line x1="9" y1="4" x2="9" y2="20" /></svg>
               <span>左侧栏</span>
@@ -984,6 +990,14 @@ async function fullscreen() {
 .tb-group { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: nowrap; }
 .tb-center { overflow-x: auto; padding: 2px 0; }
 .tb-title { font-size: 14px; font-weight: 700; color: #1e293b; white-space: nowrap; padding: 0 2px; }
+.tb-name-input {
+  width: 180px; max-width: 240px; height: 30px; padding: 0 8px;
+  font-size: 14px; font-weight: 700; color: #1e293b;
+  border: 1px solid transparent; border-radius: 6px; background: transparent;
+  outline: none; transition: all .15s ease;
+}
+.tb-name-input:hover:not(:disabled) { border-color: #cbd5e1; background: #f8fafc; }
+.tb-name-input:focus { border-color: #3b82f6; background: #fff; box-shadow: 0 0 0 2px rgba(59, 130, 246, .14); }
 .tb-divider { width: 1px; height: 18px; background: #e2e8f0; margin: 0 2px; flex: none; }
 .tb-btn {
   height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #e6ecf4; background: #fff;

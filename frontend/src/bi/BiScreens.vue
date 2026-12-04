@@ -21,6 +21,14 @@ const folderActions = computed(() => [
     { key: 'delete', label: '删除', icon: 'delete', danger: true, separatorBefore: !can('bi.screen.update') && can('bi.screen.create') },
   ] : []),
 ])
+const screenActions = computed(() => [
+  ...(can('bi.screen.update') ? [
+    { key: 'rename-screen', label: '重命名', icon: 'rename' },
+  ] : []),
+  ...(can('bi.screen.delete') ? [
+    { key: 'delete-screen', label: '删除', icon: 'delete', danger: true, separatorBefore: can('bi.screen.update') },
+  ] : []),
+])
 
 const rows = ref([])
 const treeLoading = ref(false)
@@ -93,6 +101,10 @@ function runDirectoryAction(action, node) {
     void renameFolder(node)
   } else if (action === 'delete') {
     void deleteFolder(node)
+  } else if (action === 'rename-screen') {
+    void renameScreen(node)
+  } else if (action === 'delete-screen') {
+    void deleteScreen(node)
   }
 }
 
@@ -162,18 +174,36 @@ async function createScreen() {
   } catch (error) { ElMessage.error(error?.message || '创建大屏失败') }
 }
 
-async function deleteScreen() {
-  const d = current.value
-  if (!d) return
+async function renameScreen(target = current.value) {
+  if (!target?.screenId) return
+  const name = await promptName('重命名大屏', target.name)
+  if (!name || name === target.name) return
   try {
-    await ElMessageBox.confirm(`确定删除大屏“${d.name}”吗？其页面与组件配置将一并删除，且无法恢复。`, `删除大屏`, {
+    const detail = await biScreenApi.get(target.screenId)
+    await biScreenApi.update(target.screenId, {
+      parentId: detail.parentId,
+      name,
+      description: detail.description,
+      config: detail.config,
+      pages: detail.pages,
+    })
+    ElMessage.success('大屏已重命名')
+    await loadTree()
+    if (current.value?.screenId === target.screenId) viewerKey.value++
+  } catch (error) { ElMessage.error(error?.message || '重命名大屏失败') }
+}
+
+async function deleteScreen(target = current.value) {
+  if (!target?.screenId) return
+  try {
+    await ElMessageBox.confirm(`确定删除大屏“${target.name}”吗？其页面与组件配置将一并删除，且无法恢复。`, `删除大屏`, {
       type: 'warning', confirmButtonText: '确定', cancelButtonText: '取消',
     })
   } catch { return }
   try {
-    await biScreenApi.remove(d.screenId)
+    await biScreenApi.remove(target.screenId)
     ElMessage.success('大屏已删除')
-    current.value = null
+    if (current.value?.screenId === target.screenId) current.value = null
     await loadTree()
   } catch (error) { ElMessage.error(error?.message || '删除失败') }
 }
@@ -221,6 +251,7 @@ onMounted(loadTree)
         :selected-key="selectedNodeKey"
         :root-actions="rootActions"
         :folder-actions="folderActions"
+        :item-actions="screenActions"
         empty-text="暂无大屏"
         :loading="treeLoading"
         @select="onNodeClick"
@@ -238,9 +269,10 @@ onMounted(loadTree)
           <div class="list-query-actions">
             <el-button v-if="can('bi.screen.create')" type="primary" :disabled="editMode" @click="createScreen">新增</el-button>
             <template v-if="current && !editMode">
+              <el-button v-if="can('bi.screen.update')" @click="renameScreen(current)">重命名</el-button>
               <el-button v-if="can('bi.screen.publish')" @click="setPublished(true)">{{ current.status === 'PUBLISHED' ? '发布更新' : '发布' }}</el-button>
               <el-button v-if="can('bi.screen.publish') && current.status === 'PUBLISHED'" @click="setPublished(false)">撤回发布</el-button>
-              <el-button v-if="can('bi.screen.delete')" type="danger" plain @click="deleteScreen">删除</el-button>
+              <el-button v-if="can('bi.screen.delete')" type="danger" plain @click="deleteScreen(current)">删除</el-button>
             </template>
           </div>
         </div>

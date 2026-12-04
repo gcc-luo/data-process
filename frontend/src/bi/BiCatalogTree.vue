@@ -10,6 +10,7 @@ const props = defineProps({
   emptyText: { type: String, default: '暂无目录' },
   rootActions: { type: Array, default: () => [] },
   folderActions: { type: Array, default: () => [] },
+  itemActions: { type: Array, default: () => [] },
   loading: Boolean,
 })
 const emit = defineEmits(['update:search', 'select', 'action'])
@@ -32,7 +33,7 @@ function filterNode(value, data) {
 function actionsFor(node) {
   if (node.nodeType === 'ROOT') return props.rootActions
   if (node.nodeType === 'FOLDER') return props.folderActions
-  return []
+  return props.itemActions
 }
 
 function select(node) {
@@ -148,7 +149,7 @@ onBeforeUnmount(() => {
             v-if="actionsFor(data).length"
             type="button"
             class="shared-directory-trigger"
-            :aria-label="`${data.name}目录操作`"
+            :aria-label="data.nodeType === 'FOLDER' || data.nodeType === 'ROOT' ? `${data.name}目录操作` : `${data.name}操作`"
             aria-haspopup="menu"
             @pointerdown.stop
             @click.stop="openMenu($event, data)"
