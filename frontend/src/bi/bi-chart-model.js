@@ -1,3 +1,5 @@
+import { themeToChartTokens } from './bi-theme.js'
+
 /** Pure JS model definitions, ECharts option builders, S2 configs, KPI & filter helpers for BI dashboards. */
 
 export const CHART_TYPES = Object.freeze([
@@ -88,17 +90,37 @@ function resolvePalette(paletteKey) {
   return (COLOR_PALETTES[paletteKey] || COLOR_PALETTES.default).colors
 }
 
+function resolveChartColors(paletteKey, tokens) {
+  if (Array.isArray(paletteKey) && paletteKey.length > 0) return paletteKey
+  if (paletteKey && paletteKey !== 'default' && COLOR_PALETTES[paletteKey]) return COLOR_PALETTES[paletteKey].colors
+  return tokens.palette || resolvePalette(paletteKey)
+}
+
 function resolveThemeTokens(theme) {
-  const isDark = theme === 'dark'
+  return themeToChartTokens(theme)
+}
+
+function withAlpha(color, alpha) {
+  const m = /^#([0-9a-f]{6})$/i.exec(color || '')
+  if (!m) return color
+  const n = parseInt(m[1], 16)
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`
+}
+
+function verticalGradient(color, from = 1, to = 0.35) {
   return {
-    isDark,
-    textColor: isDark ? '#e5eaf3' : '#1f2937',
-    subTextColor: isDark ? '#9ca3af' : '#6b7280',
-    axisLineColor: isDark ? 'rgba(255, 255, 255, 0.22)' : '#d1d5db',
-    splitLineColor: isDark ? 'rgba(255, 255, 255, 0.1)' : '#e5e7eb',
-    tooltipBg: isDark ? '#1e2430' : '#ffffff',
-    tooltipBorder: isDark ? '#334155' : '#e5e7eb',
+    type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+    colorStops: [{ offset: 0, color: withAlpha(color, from) }, { offset: 1, color: withAlpha(color, to) }],
   }
+}
+
+function useGradient(style, tokens) {
+  return style.gradient === undefined || style.gradient === null ? Boolean(tokens.gradient) : Boolean(style.gradient)
+}
+
+function seriesColor(colors, style, index) {
+  const custom = Array.isArray(style.seriesColors) ? style.seriesColors[index] : null
+  return custom || colors[index % colors.length]
 }
 
 function partitionColumns(columns) {
@@ -275,7 +297,8 @@ function buildCartesianChart(chartType, rows, dims, seriesCols, measures, style,
     ...axisStyles,
   }
 
-  const series = items.map(item => {
+  const grad = useGradient(style, tokens)
+  const series = items.map((item, index) => {
     const base = {
       name: item.name,
       type: isLine ? 'line' : 'bar',
@@ -288,8 +311,15 @@ function buildCartesianChart(chartType, rows, dims, seriesCols, measures, style,
     }
     if (isStacked) base.stack = 'total'
     if (isLine) base.smooth = Boolean(style.smooth)
-    if (isArea) base.areaStyle = { opacity: 0.25 }
-    if (!isLine) base.barMaxWidth = 44
+    const color = seriesColor(colors, style, index)
+    base.itemStyle = { color: grad && !isLine ? verticalGradient(color) : color }
+    if (isLine) base.lineStyle = { color }
+    if (isArea) base.areaStyle = { color: grad ? verticalGradient(color, 0.45, 0.02) : color, opacity: grad ? 1 : 0.25 }
+    if (!isLine) {
+      base.barMaxWidth = 44
+      const radius = Number.isFinite(Number(style.barRadius)) ? Number(style.barRadius) : (grad ? 4 : 0)
+      if (radius > 0) base.itemStyle.borderRadius = isHorizontal ? [0, radius, radius, 0] : [radius, radius, 0, 0]
+    }
     return base
   })
 
@@ -396,6 +426,7 @@ function buildPieOrFunnelChart(chartType, rows, dims, measures, style, tokens, c
         type: 'pie',
         radius: isDonut ? ['42%', '68%'] : '65%',
         center,
+        itemStyle: useGradient(style, tokens) ? { borderRadius: 6, borderWidth: 2, borderColor: tokens.isDark ? 'rgba(7, 20, 43, 0.9)' : '#ffffff' } : undefined,
         label: {
           show: style.showLabel !== false,
           color: tokens.textColor,
@@ -572,7 +603,7 @@ function buildGaugeChart(rows, measures, style, tokens, colors) {
 export function buildEChartsOption(chartType, dataResult, styleConfig = {}, theme = 'light') {
   const style = createDefaultStyleConfig(chartType, styleConfig)
   const tokens = resolveThemeTokens(theme)
-  const colors = resolvePalette(style.palette)
+  const colors = resolveChartColors(style.palette, tokens)
   const { dims, series: seriesCols, measures } = partitionColumns(dataResult?.columns)
   const rows = Array.isArray(dataResult?.rows) ? dataResult.rows : []
 
