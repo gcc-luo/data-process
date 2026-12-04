@@ -1,19 +1,34 @@
 <script setup>
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import RefreshIcon from '../RefreshIcon.vue'
 import { biDatasetApi } from './bi-dataset-api.js'
+import BiCatalogTree from './BiCatalogTree.vue'
 import BiDatasetEditor from './BiDatasetEditor.vue'
 import BiFieldManager from './BiFieldManager.vue'
 import BiJoinCanvas from './BiJoinCanvas.vue'
 
 const can = inject('canPermission', () => false)
+const rootActions = computed(() => can('bi.dataset.create')
+  ? [{ key: 'create-folder', label: '新增目录', icon: 'folder-add' }]
+  : [])
+const folderActions = computed(() => [
+  ...(can('bi.dataset.create') ? [
+    { key: 'create-dataset', label: '新增数据集', icon: 'dataset-add' },
+    { key: 'create-child', label: '新增子目录', icon: 'folder-add' },
+  ] : []),
+  ...(can('bi.dataset.update') ? [
+    { key: 'rename', label: '重命名', icon: 'rename', separatorBefore: can('bi.dataset.create') },
+  ] : []),
+  ...(can('bi.dataset.delete') ? [
+    { key: 'delete', label: '删除', icon: 'delete', danger: true, separatorBefore: !can('bi.dataset.update') && can('bi.dataset.create') },
+  ] : []),
+])
 
-const treeRef = ref(null)
 const treeRows = ref([])
 const treeSearch = ref('')
 const treeLoading = ref(false)
-const currentNodeKey = ref(null)
+const currentNodeKey = ref(0)
 const selectedFolderId = ref(null)
 
 const sources = ref([])
@@ -37,7 +52,6 @@ const editing = ref(false)
 const editingDatasetId = ref(null)
 const editingParentId = ref(null)
 
-const folderMenu = ref(null)
 
 const treeData = computed(() => {
   const byParent = new Map()
@@ -114,16 +128,6 @@ watch([() => filteredPreviewRows.value.length, previewPageSize], () => {
   if (previewPage.value > maxPage) previewPage.value = maxPage
 })
 
-watch([treeSearch, treeRows, treeRef], async () => {
-  await nextTick()
-  treeRef.value?.filter(treeSearch.value.trim())
-})
-
-function filterTreeNode(value, data) {
-  if (!value) return true
-  return String(data?.name || '').toLowerCase().includes(value.toLowerCase())
-}
-
 function formatTime(value) {
   return value ? String(value).replace('T', ' ').slice(0, 19) : '—'
 }
@@ -167,14 +171,18 @@ async function loadTree() {
     const selectedNode = treeRows.value.find(row =>
       row.nodeType === 'DATASET' && row.datasetId === selectedDataset.value?.id
     )
-    if (!selectedNode) {
+    const selectedFolder = treeRows.value.some(row =>
+      row.nodeType === 'FOLDER' && row.id === currentNodeKey.value
+    )
+    if (!selectedNode && !selectedFolder) {
       const firstDataset = firstDatasetNode(treeData.value)
       if (firstDataset) {
         currentNodeKey.value = firstDataset.id
         selectedFolderId.value = firstDataset.parentId ?? null
         void selectDatasetById(firstDataset.datasetId)
       } else {
-        currentNodeKey.value = null
+        currentNodeKey.value = 0
+        selectedFolderId.value = null
         void selectDatasetById(null)
       }
     }
@@ -195,6 +203,8 @@ async function selectDatasetById(datasetId, { autoPreview = true } = {}) {
   if (!datasetId) {
     detailLoading.value = false
     selectedDataset.value = null
+    previewResult.value = null
+    previewError.value = ''
     return
   }
   detailLoading.value = true
@@ -211,11 +221,7 @@ async function selectDatasetById(datasetId, { autoPreview = true } = {}) {
     currentNodeKey.value = detail?.groupId ?? null
     selectedFolderId.value = detail?.parentId ?? null
     initParamDefaults(detail)
-    await nextTick()
     if (seq !== detailSeq) return
-    if (currentNodeKey.value != null) {
-      treeRef.value?.setCurrentKey(currentNodeKey.value)
-    }
     if (autoPreview && can('bi.dataset.preview')) {
       void runPreview()
     }
@@ -257,10 +263,15 @@ async function runPreview() {
 }
 
 function handleTreeNodeClick(node) {
-  closeFolderMenu()
   currentNodeKey.value = node.id
+  if (node.nodeType === 'ROOT') {
+    selectedFolderId.value = null
+    void selectDatasetById(null)
+    return
+  }
   if (node.nodeType === 'FOLDER') {
     selectedFolderId.value = node.id
+    void selectDatasetById(null)
     return
   }
   if (node.nodeType === 'DATASET' && node.datasetId) {
@@ -269,40 +280,12 @@ function handleTreeNodeClick(node) {
   }
 }
 
-function closeFolderMenu() {
-  folderMenu.value = null
-}
-
-function openFolderMenu(event, node) {
-  event.preventDefault()
-  event.stopPropagation()
-  if (node.nodeType !== 'FOLDER') return
-  const allowed = can('bi.dataset.create') || can('bi.dataset.update') || can('bi.dataset.delete')
-  if (!allowed) return
-  currentNodeKey.value = node.id
-  selectedFolderId.value = node.id
-
-  const menuWidth = 136
-  const menuHeight = 148
-  const fromPointer = event.type === 'contextmenu' && (event.clientX || event.clientY)
-  const rect = event.currentTarget?.getBoundingClientRect?.()
-  const requestedX = fromPointer ? event.clientX : Math.max(8, (rect?.right ?? 200) - menuWidth)
-  const requestedY = fromPointer ? event.clientY : (rect?.bottom ?? 40) + 4
-  folderMenu.value = {
-    x: Math.max(8, Math.min(requestedX, window.innerWidth - menuWidth - 8)),
-    y: Math.max(8, Math.min(requestedY, window.innerHeight - menuHeight - 8)),
-    node,
-  }
-}
-
-function runFolderMenuAction(action) {
-  const node = folderMenu.value?.node
-  closeFolderMenu()
-  if (!node) return
-  if (action === 'create-child') {
-    void createFolder(node.id)
+function runFolderMenuAction(action, node) {
+  const parentId = node.nodeType === 'ROOT' ? null : node.id
+  if (action === 'create-folder' || action === 'create-child') {
+    void createFolder(parentId)
   } else if (action === 'create-dataset') {
-    openCreateDataset(node.id)
+    openCreateDataset(parentId)
   } else if (action === 'rename') {
     void renameFolder(node)
   } else if (action === 'delete') {
@@ -453,30 +436,8 @@ async function onEditorSaved({ id }) {
   }
 }
 
-function handleOutsidePointerdown(event) {
-  if (event.target instanceof Element && event.target.closest('.bi-folder-menu, .folder-menu-trigger')) {
-    return
-  }
-  closeFolderMenu()
-}
-
-function handleEscapeKey(event) {
-  if (event.key === 'Escape') closeFolderMenu()
-}
-
 onMounted(async () => {
   await Promise.all([loadTree(), loadSources()])
-  window.addEventListener('pointerdown', handleOutsidePointerdown)
-  window.addEventListener('keydown', handleEscapeKey)
-  window.addEventListener('resize', closeFolderMenu)
-  window.addEventListener('scroll', closeFolderMenu, true)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('pointerdown', handleOutsidePointerdown)
-  window.removeEventListener('keydown', handleEscapeKey)
-  window.removeEventListener('resize', closeFolderMenu)
-  window.removeEventListener('scroll', closeFolderMenu, true)
 })
 </script>
 
@@ -503,100 +464,24 @@ onBeforeUnmount(() => {
       />
 
       <div class="bi-datasets-layout">
-        <aside class="bi-tree-panel catalog-panel" v-loading="treeLoading">
-          <div class="catalog-header">
-            <div>
-              <div class="catalog-title">数据集目录</div>
-              <div class="catalog-subtitle">按目录浏览数据集</div>
-            </div>
-            <div class="tree-header-actions">
-              <el-button
-                v-if="can('bi.dataset.create')"
-                size="small"
-                @click="createFolder(null)"
-              >
-                + 目录
-              </el-button>
-            </div>
-          </div>
-
-          <div class="catalog-search">
-            <el-input
-              v-model="treeSearch"
-              placeholder="搜索目录或数据集"
-              aria-label="搜索目录或数据集"
-              clearable
-            >
-              <template #prefix>
-                <svg class="catalog-search-icon" viewBox="0 0 16 16" aria-hidden="true">
-                  <circle cx="7" cy="7" r="4.5" />
-                  <path d="m10.5 10.5 3 3" />
-                </svg>
-              </template>
-            </el-input>
-          </div>
-
-          <div class="tree-scroll">
-            <el-tree
-              ref="treeRef"
-              :data="treeData"
-              node-key="id"
-              :current-node-key="currentNodeKey"
-              :props="{ label: 'name', children: 'children' }"
-              :filter-node-method="filterTreeNode"
-              highlight-current
-              default-expand-all
-              empty-text="暂无数据集目录"
-              @node-click="handleTreeNodeClick"
-              @node-contextmenu="openFolderMenu"
-            >
-              <template #default="{ data }">
-                <span class="tree-node-row">
-                  <svg
-                    v-if="data.nodeType === 'FOLDER'"
-                    class="node-icon is-folder"
-                    viewBox="0 0 16 14"
-                    aria-hidden="true"
-                  >
-                    <path d="M1 2.5c0-.8.7-1.5 1.5-1.5h3l1.6 1.7h6.4c.8 0 1.5.7 1.5 1.5v7.1c0 .9-.7 1.6-1.6 1.6H2.6c-.9 0-1.6-.7-1.6-1.6Z" />
-                  </svg>
-                  <svg
-                    v-else
-                    class="node-icon is-dataset"
-                    viewBox="0 0 16 16"
-                    aria-hidden="true"
-                  >
-                    <rect x="2" y="2" width="12" height="12" rx="2" />
-                    <path d="M2 6h12M6 6v8" />
-                  </svg>
-
-                  <span class="tree-node-label" :title="data.name">{{ data.name }}</span>
-
-                  <el-tag
-                    v-if="data.nodeType === 'DATASET'"
-                    size="small"
-                    :type="data.mode === 'FEDERATED' ? 'warning' : 'info'"
-                    effect="plain"
-                    class="tree-mode-tag"
-                  >
-                    {{ data.mode === 'FEDERATED' ? '联邦' : '单源' }}
-                  </el-tag>
-
-                  <button
-                    v-if="data.nodeType === 'FOLDER' && (can('bi.dataset.create') || can('bi.dataset.update') || can('bi.dataset.delete'))"
-                    type="button"
-                    class="folder-menu-trigger"
-                    :aria-label="`${data.name}目录操作`"
-                    @pointerdown.stop
-                    @click.stop="openFolderMenu($event, data)"
-                  >
-                    ⋯
-                  </button>
-                </span>
-              </template>
-            </el-tree>
-          </div>
-        </aside>
+        <BiCatalogTree
+          :items="treeData"
+          root-label="数据集目录"
+          v-model:search="treeSearch"
+          :selected-key="currentNodeKey"
+          :root-actions="rootActions"
+          :folder-actions="folderActions"
+          empty-text="暂无数据集"
+          :loading="treeLoading"
+          @select="handleTreeNodeClick"
+          @action="runFolderMenuAction"
+        >
+          <template #badge="{ data }">
+            <el-tag size="small" :type="data.mode === 'FEDERATED' ? 'warning' : 'info'" effect="plain">
+              {{ data.mode === 'FEDERATED' ? '联邦' : '单源' }}
+            </el-tag>
+          </template>
+        </BiCatalogTree>
 
         <main class="bi-main-panel" v-loading="detailLoading">
           <div v-if="!selectedDataset" class="empty-panel">
@@ -649,7 +534,7 @@ onBeforeUnmount(() => {
                 </p>
               </div>
 
-              <div class="summary-actions">
+              <div class="summary-actions toolbar">
                 <el-button
                   v-if="can('bi.dataset.create')"
                   type="primary"
@@ -804,53 +689,6 @@ onBeforeUnmount(() => {
         </main>
       </div>
 
-      <Teleport to="body">
-        <div
-          v-if="folderMenu"
-          class="bi-folder-menu"
-          role="menu"
-          aria-label="数据集目录操作"
-          :style="{ left: `${folderMenu.x}px`, top: `${folderMenu.y}px` }"
-          @pointerdown.stop
-        >
-          <button
-            v-if="can('bi.dataset.create')"
-            type="button"
-            role="menuitem"
-            class="bi-folder-menu-item"
-            @click="runFolderMenuAction('create-dataset')"
-          >
-            新增数据集
-          </button>
-          <button
-            v-if="can('bi.dataset.create')"
-            type="button"
-            role="menuitem"
-            class="bi-folder-menu-item"
-            @click="runFolderMenuAction('create-child')"
-          >
-            新增子目录
-          </button>
-          <button
-            v-if="can('bi.dataset.update')"
-            type="button"
-            role="menuitem"
-            class="bi-folder-menu-item"
-            @click="runFolderMenuAction('rename')"
-          >
-            重命名
-          </button>
-          <button
-            v-if="can('bi.dataset.delete')"
-            type="button"
-            role="menuitem"
-            class="bi-folder-menu-item is-danger"
-            @click="runFolderMenuAction('delete')"
-          >
-            删除
-          </button>
-        </div>
-      </Teleport>
     </template>
   </section>
 </template>
@@ -873,97 +711,6 @@ onBeforeUnmount(() => {
   gap: 14px;
   flex: 1;
   min-height: 0;
-}
-
-.bi-tree-panel {
-  flex: 0 0 260px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.tree-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.tree-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 10px 8px;
-}
-
-.tree-node-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  padding-right: 4px;
-}
-
-.node-icon {
-  width: 15px;
-  height: 15px;
-  flex: none;
-}
-
-.node-icon.is-folder {
-  color: #c3c9d1;
-  fill: currentColor;
-}
-
-.tree-scroll :deep(.el-tree-node.is-current > .el-tree-node__content) .node-icon.is-folder {
-  color: #4282c1;
-}
-
-.node-icon.is-dataset {
-  fill: none;
-  stroke: #4c86c6;
-  stroke-width: 1.4;
-}
-
-.tree-node-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tree-mode-tag {
-  flex-shrink: 0;
-}
-
-.folder-menu-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  flex: none;
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #61758e;
-  font-size: 18px;
-  line-height: 1;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.tree-scroll :deep(.el-tree-node__content:hover) .folder-menu-trigger,
-.tree-scroll :deep(.el-tree-node__content:focus-within) .folder-menu-trigger {
-  opacity: 1;
-}
-
-.folder-menu-trigger:hover {
-  background: #eaf1fa;
-  color: #2e6eae;
 }
 
 .bi-main-panel {
@@ -1192,52 +939,6 @@ onBeforeUnmount(() => {
   margin: 0;
 }
 
-.bi-folder-menu {
-  position: fixed;
-  z-index: 3000;
-  width: 136px;
-  padding: 5px;
-  background: #fff;
-  border: 1px solid #dce4ed;
-  border-radius: 6px;
-  box-shadow: 0 8px 22px rgba(29, 48, 76, 0.17);
-}
-
-.bi-folder-menu-item {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #43566e;
-  text-align: left;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.bi-folder-menu-item:hover {
-  background: #f0f5fb;
-  color: #2b69ae;
-}
-
-.bi-folder-menu-item.is-danger {
-  color: #c75454;
-}
-
-.bi-folder-menu-item.is-danger:hover {
-  background: #fff2f0;
-  color: #b64d4d;
-}
-
-@media (hover: none) {
-  .folder-menu-trigger {
-    opacity: 1;
-  }
-}
 
 @media (max-width: 700px) {
   .bi-datasets-page {
@@ -1246,11 +947,6 @@ onBeforeUnmount(() => {
 
   .bi-datasets-layout {
     flex-direction: column;
-  }
-
-  .bi-tree-panel {
-    flex: 0 0 auto;
-    max-height: 240px;
   }
 
   .table-fill {

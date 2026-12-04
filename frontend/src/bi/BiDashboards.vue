@@ -1,17 +1,33 @@
 <script setup>
 import { computed, inject, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import BiCatalogTree from './BiCatalogTree.vue'
 import { biDashboardApi } from './bi-dashboard-api.js'
 import BiDashboardEditor from './BiDashboardEditor.vue'
 
 const can = inject('canPermission', () => false)
+const rootActions = computed(() => can('bi.dashboard.create')
+  ? [{ key: 'create-folder', label: '新增目录', icon: 'folder-add' }]
+  : [])
+const folderActions = computed(() => [
+  ...(can('bi.dashboard.create') ? [
+    { key: 'create-child', label: '新增子目录', icon: 'folder-add' },
+  ] : []),
+  ...(can('bi.dashboard.update') ? [
+    { key: 'rename', label: '重命名', icon: 'rename', separatorBefore: can('bi.dashboard.create') },
+  ] : []),
+  ...(can('bi.dashboard.delete') ? [
+    { key: 'delete', label: '删除', icon: 'delete', danger: true, separatorBefore: !can('bi.dashboard.update') && can('bi.dashboard.create') },
+  ] : []),
+])
 
 const rows = ref([])
 const treeLoading = ref(false)
 const treeSearch = ref('')
-const treeRef = ref(null)
 const pageError = ref('')
 const current = ref(null)
+const selectedNodeKey = ref(0)
+const selectedFolder = ref({ id: 0, parentId: null })
 const editMode = ref(false)
 const viewerKey = ref(0)
 
@@ -30,8 +46,15 @@ async function loadTree() {
   treeLoading.value = true
   try {
     rows.value = (await biDashboardApi.tree()) || []
-    if (current.value && !rows.value.some(r => r.dashboardId === current.value.dashboardId)) current.value = null
-    else if (current.value) current.value = rows.value.find(r => r.dashboardId === current.value.dashboardId) || null
+    if (current.value) {
+      current.value = rows.value.find(r => r.dashboardId === current.value.dashboardId) || null
+      if (current.value) selectedNodeKey.value = current.value.id
+    }
+    if (!current.value) {
+      const folder = rows.value.find(r => r.id === selectedFolder.value?.id && r.nodeType === 'FOLDER')
+      selectedFolder.value = folder || { id: 0, parentId: null }
+      selectedNodeKey.value = folder?.id ?? 0
+    }
   } catch (error) {
     pageError.value = error?.message || '加载仪表板目录失败'
   } finally {
@@ -39,26 +62,32 @@ async function loadTree() {
   }
 }
 
-function filterTreeNode(value, data) {
-  return !value || data.name.toLowerCase().includes(value.trim().toLowerCase())
-}
-function onSearch() { treeRef.value?.filter(treeSearch.value) }
-
 function onNodeClick(data) {
+  selectedNodeKey.value = data.id
   if (isDashboardNode(data)) {
     editMode.value = false
     current.value = data
+    selectedFolder.value = data
     viewerKey.value++
   } else {
     current.value = null
     selectedFolder.value = data
   }
 }
-const selectedFolder = ref(null)
+
+function runDirectoryAction(action, node) {
+  if (action === 'create-folder' || action === 'create-child') {
+    void createFolder(node.nodeType === 'ROOT' ? null : node.id)
+  } else if (action === 'rename') {
+    void renameFolder(node)
+  } else if (action === 'delete') {
+    void deleteFolder(node)
+  }
+}
 
 function targetParentId() {
   if (current.value) return current.value.parentId ?? null
-  return selectedFolder.value?.id ?? null
+  return selectedFolder.value?.id || null
 }
 
 async function promptName(title, value = '') {
@@ -112,8 +141,10 @@ async function createDashboard() {
       parentId: targetParentId(), name, description: '', canvasStyle: { theme: 'light', backgroundColor: '#f5f7fb', linkages: [] }, layout: [],
     })
     ElMessage.success('仪表板已创建')
+    treeSearch.value = ''
     await loadTree()
     current.value = rows.value.find(r => r.dashboardId === created.id) || null
+    selectedNodeKey.value = current.value?.id ?? 0
     editMode.value = true
     viewerKey.value++
   } catch (error) { ElMessage.error(error?.message || '创建仪表板失败') }
@@ -165,53 +196,36 @@ onMounted(loadTree)
   <section class="bi-page bi-dashboards-page">
     <el-alert v-if="pageError" :title="pageError" type="error" show-icon closable class="page-alert" @close="pageError = ''" />
     <div class="bi-dash-layout">
-      <aside class="bi-tree-panel catalog-panel" v-loading="treeLoading">
-        <div class="catalog-header">
-          <div>
-            <div class="catalog-title">仪表板目录</div>
-            <div class="catalog-subtitle">按目录浏览仪表板</div>
-          </div>
-          <div class="tree-header-actions">
-            <el-button v-if="can('bi.dashboard.create')" size="small" @click="createFolder(selectedFolder?.id ?? null)">+ 目录</el-button>
-            <el-button v-if="can('bi.dashboard.create')" size="small" type="primary" @click="createDashboard">新增</el-button>
-          </div>
-        </div>
-        <div class="catalog-search">
-          <el-input v-model="treeSearch" placeholder="搜索目录或仪表板" clearable @input="onSearch" />
-        </div>
-        <div class="tree-scroll">
-          <el-tree ref="treeRef" :data="treeData" node-key="id" :props="{ label: 'name', children: 'children' }"
-            :filter-node-method="filterTreeNode" highlight-current default-expand-all empty-text="暂无仪表板"
-            @node-click="onNodeClick">
-            <template #default="{ data }">
-              <span class="tree-node-row">
-                <span class="tree-node-label" :title="data.name">{{ data.nodeType === 'FOLDER' ? '📁' : '📊' }} {{ data.name }}</span>
-                <el-tag v-if="data.nodeType !== 'FOLDER'" size="small" effect="plain" :type="data.status === 'PUBLISHED' ? 'success' : 'info'">
-                  {{ data.status === 'PUBLISHED' ? '已发布' : '草稿' }}
-                </el-tag>
-                <el-dropdown v-if="data.nodeType === 'FOLDER' && (can('bi.dashboard.update') || can('bi.dashboard.delete') || can('bi.dashboard.create'))"
-                  trigger="click" @click.stop>
-                  <button type="button" class="folder-menu-trigger" aria-label="目录操作" @click.stop>⋯</button>
-                  <template #dropdown>
-                    <el-dropdown-menu>
-                      <el-dropdown-item v-if="can('bi.dashboard.create')" @click="createFolder(data.id)">新增子目录</el-dropdown-item>
-                      <el-dropdown-item v-if="can('bi.dashboard.update')" @click="renameFolder(data)">重命名</el-dropdown-item>
-                      <el-dropdown-item v-if="can('bi.dashboard.delete')" @click="deleteFolder(data)">删除</el-dropdown-item>
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
-              </span>
-            </template>
-          </el-tree>
-        </div>
-      </aside>
+      <BiCatalogTree
+        :items="treeData"
+        root-label="仪表板目录"
+        v-model:search="treeSearch"
+        :selected-key="selectedNodeKey"
+        :root-actions="rootActions"
+        :folder-actions="folderActions"
+        empty-text="暂无仪表板"
+        :loading="treeLoading"
+        @select="onNodeClick"
+        @action="runDirectoryAction"
+      >
+        <template #badge="{ data }">
+            <el-tag size="small" effect="plain" :type="data.status === 'PUBLISHED' ? 'success' : 'info'">
+              {{ data.status === 'PUBLISHED' ? '已发布' : '草稿' }}
+            </el-tag>
+        </template>
+      </BiCatalogTree>
 
       <div class="bi-main-panel">
-        <template v-if="current">
-          <div class="dash-actions">
-            <el-button v-if="can('bi.dashboard.publish')" @click="togglePublish">{{ current.status === 'PUBLISHED' ? '取消发布' : '发布' }}</el-button>
-            <el-button v-if="can('bi.dashboard.delete')" type="danger" plain @click="deleteDashboard">删除</el-button>
+        <div class="toolbar list-query-toolbar">
+          <div class="list-query-actions">
+            <el-button v-if="can('bi.dashboard.create')" type="primary" @click="createDashboard">新增</el-button>
+            <template v-if="current">
+              <el-button v-if="can('bi.dashboard.publish')" @click="togglePublish">{{ current.status === 'PUBLISHED' ? '取消发布' : '发布' }}</el-button>
+              <el-button v-if="can('bi.dashboard.delete')" type="danger" plain @click="deleteDashboard">删除</el-button>
+            </template>
           </div>
+        </div>
+        <template v-if="current">
           <div class="dash-stage">
             <BiDashboardEditor :key="`${current.dashboardId}-${editMode}-${viewerKey}`" :dashboard-id="current.dashboardId"
               :mode="editMode && can('bi.dashboard.update') ? 'edit' : 'view'" @close="onEditorClose" @edit="editMode = true" @saved="onSaved" />
@@ -231,15 +245,7 @@ onMounted(loadTree)
 <style scoped>
 .bi-dashboards-page { height: 100%; display: flex; flex-direction: column; min-height: 0; gap: 10px; }
 .bi-dash-layout { display: flex; gap: 14px; flex: 1; min-height: 0; }
-.bi-tree-panel { flex: 0 0 260px; display: flex; flex-direction: column; min-height: 0; }
-.tree-header-actions { display: flex; align-items: center; gap: 6px; }
-.tree-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px 8px; }
-.tree-node-row { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding-right: 4px; }
-.tree-node-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.folder-menu-trigger { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #61758e; font-size: 18px; line-height: 1; cursor: pointer; margin-left: auto; }
-.folder-menu-trigger:hover { background: #eaf1fa; }
 .bi-main-panel { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-.dash-actions { display: flex; justify-content: flex-end; gap: 8px; flex: none; }
 .dash-stage { flex: 1; min-height: 0; border: 1px solid var(--el-border-color-lighter); border-radius: 5px; overflow: hidden; }
 .empty-panel { flex: 1; min-height: 0; display: flex; padding: 14px; background: #fff; border: 1px solid var(--el-border-color-lighter); border-radius: 5px; }
 .empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border: 1px dashed var(--el-border-color); border-radius: 5px; background: #fafcff; }
@@ -248,6 +254,6 @@ onMounted(loadTree)
 
 @media (max-width: 900px) {
   .bi-dash-layout { flex-direction: column; }
-  .bi-tree-panel { flex: 0 0 auto; max-height: 240px; }
+  .bi-directory-pane { flex: none; width: 100%; max-height: 240px; }
 }
 </style>
