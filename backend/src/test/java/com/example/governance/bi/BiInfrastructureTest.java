@@ -44,6 +44,8 @@ class BiInfrastructureTest {
         assertEquals("bi.dashboard.read", PermissionCatalog.permissionFor(HttpMethod.GET, "/api/bi/charts/dashboard/9"));
         assertEquals("bi.dashboard.read", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/charts/data"));
         assertEquals("bi.dashboard.read", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/charts/field-values"));
+        assertEquals("bi.screen.read", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/screens/chart-data"));
+        assertEquals("bi.screen.read", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/screens/field-values"));
         assertEquals("bi.dashboard.update", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/charts"));
         assertEquals("bi.dashboard.update", PermissionCatalog.permissionFor(HttpMethod.PUT, "/api/bi/charts/15"));
         assertEquals("bi.dashboard.update", PermissionCatalog.permissionFor(HttpMethod.DELETE, "/api/bi/charts/15"));

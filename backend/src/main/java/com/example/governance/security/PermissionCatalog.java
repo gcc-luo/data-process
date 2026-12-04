@@ -435,6 +435,7 @@ public final class PermissionCatalog {
         route(routes, "PUT", "/api/bi/screens/*", "bi.screen.update");
         route(routes, "DELETE", "/api/bi/screens/*", "bi.screen.delete");
         route(routes, "POST", "/api/bi/screens/chart-data", "bi.screen.read");
+        route(routes, "POST", "/api/bi/screens/field-values", "bi.screen.read");
         route(routes, "GET", "/api/bi/charts/dashboard/*", "bi.dashboard.read");
         route(routes, "POST", "/api/bi/charts/data", "bi.dashboard.read");
         route(routes, "POST", "/api/bi/charts/field-values", "bi.dashboard.read");

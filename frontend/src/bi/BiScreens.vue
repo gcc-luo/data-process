@@ -4,7 +4,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import BiCatalogTree from './BiCatalogTree.vue'
 import { biScreenApi } from './bi-screen-api.js'
 import { createPage, defaultScreenConfig } from './bi-screen-model.js'
+import { exportTemplate, instantiateScreenFromTemplate } from './bi-template.js'
 import BiScreenEditor from './BiScreenEditor.vue'
+import BiTemplateDialog from './BiTemplateDialog.vue'
 
 const can = inject('canPermission', () => false)
 const rootActions = computed(() => can('bi.screen.create')
@@ -41,6 +43,7 @@ const editMode = ref(false)
 const isEditing = computed(() => Boolean(editMode.value && current.value && can('bi.screen.update')))
 const viewerKey = ref(0)
 const editor = ref(null)
+const templateDialog = ref(false)
 
 function buildTree(parentId = null) {
   return rows.value
@@ -174,6 +177,42 @@ async function createScreen() {
   } catch (error) { ElMessage.error(error?.message || '创建大屏失败') }
 }
 
+async function createScreenFromTemplate(tpl) {
+  const name = await promptName('从模板创建大屏', tpl.name)
+  if (!name) return
+  try {
+    const payload = instantiateScreenFromTemplate(tpl, name)
+    // Filter out any unbound chart items whose datasetId is missing so backend save passes cleanly
+    for (const p of payload.pages) {
+      p.items = (p.items || []).filter(it => it.type !== 'chart' || (it.chart?.datasetId && it.chart.datasetId > 0))
+    }
+    const created = await biScreenApi.create({ parentId: targetParentId(), ...payload })
+    ElMessage.success('已按模板创建大屏')
+    treeSearch.value = ''
+    await loadTree()
+    current.value = rows.value.find(r => r.screenId === created.id) || null
+    selectedNodeKey.value = current.value?.id ?? 0
+    editMode.value = Boolean(current.value && can('bi.screen.update'))
+    viewerKey.value++
+  } catch (error) { ElMessage.error(error?.message || '从模板创建大屏失败') }
+}
+
+async function exportScreenTemplate(target = current.value) {
+  if (!target?.screenId) return
+  try {
+    const detail = await biScreenApi.get(target.screenId)
+    const tpl = exportTemplate('screen', detail)
+    const blob = new Blob([JSON.stringify(tpl, null, 2)], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${detail.name || 'screen'}.bi-template.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success('大屏模板已导出')
+  } catch (error) { ElMessage.error(error?.message || '导出模板失败') }
+}
+
 async function renameScreen(target = current.value) {
   if (!target?.screenId) return
   const name = await promptName('重命名大屏', target.name)
@@ -268,8 +307,10 @@ onMounted(loadTree)
         <div class="toolbar list-query-toolbar">
           <div class="list-query-actions">
             <el-button v-if="can('bi.screen.create')" type="primary" :disabled="editMode" @click="createScreen">新增</el-button>
+            <el-button v-if="can('bi.screen.create')" :disabled="editMode" @click="templateDialog = true">从模板新增</el-button>
             <template v-if="current && !editMode">
               <el-button v-if="can('bi.screen.update')" @click="renameScreen(current)">重命名</el-button>
+              <el-button @click="exportScreenTemplate(current)">导出模板</el-button>
               <el-button v-if="can('bi.screen.publish')" @click="setPublished(true)">{{ current.status === 'PUBLISHED' ? '发布更新' : '发布' }}</el-button>
               <el-button v-if="can('bi.screen.publish') && current.status === 'PUBLISHED'" @click="setPublished(false)">撤回发布</el-button>
               <el-button v-if="can('bi.screen.delete')" type="danger" plain @click="deleteScreen(current)">删除</el-button>
@@ -290,6 +331,7 @@ onMounted(loadTree)
         </div>
       </div>
     </div>
+    <BiTemplateDialog v-model="templateDialog" kind="screen" @apply="createScreenFromTemplate" />
   </section>
 </template>
 

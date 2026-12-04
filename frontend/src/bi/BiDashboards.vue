@@ -3,7 +3,9 @@ import { computed, inject, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BiCatalogTree from './BiCatalogTree.vue'
 import { biDashboardApi } from './bi-dashboard-api.js'
+import { exportTemplate } from './bi-template.js'
 import BiDashboardEditor from './BiDashboardEditor.vue'
+import BiTemplateDialog from './BiTemplateDialog.vue'
 
 const can = inject('canPermission', () => false)
 const rootActions = computed(() => can('bi.dashboard.create')
@@ -30,6 +32,7 @@ const selectedNodeKey = ref(0)
 const selectedFolder = ref({ id: 0, parentId: null })
 const editMode = ref(false)
 const viewerKey = ref(0)
+const templateDialog = ref(false)
 
 function buildTree(parentId = null) {
   return rows.value
@@ -150,6 +153,45 @@ async function createDashboard() {
   } catch (error) { ElMessage.error(error?.message || '创建仪表板失败') }
 }
 
+async function createDashboardFromTemplate(tpl) {
+  const name = await promptName('从模板创建仪表板', tpl.name)
+  if (!name) return
+  try {
+    const safeLayout = (tpl.layout || []).filter(it => it.type !== 'chart')
+    const created = await biDashboardApi.create({
+      parentId: targetParentId(),
+      name,
+      description: tpl.description || '',
+      canvasStyle: tpl.canvasStyle || { themeId: 'business-white', linkages: [] },
+      layout: safeLayout,
+    })
+    ElMessage.success('已按模板创建仪表板')
+    treeSearch.value = ''
+    await loadTree()
+    current.value = rows.value.find(r => r.dashboardId === created.id) || null
+    selectedNodeKey.value = current.value?.id ?? 0
+    editMode.value = true
+    viewerKey.value++
+  } catch (error) { ElMessage.error(error?.message || '从模板创建仪表板失败') }
+}
+
+async function exportDashboardTemplate() {
+  const d = current.value
+  if (!d?.dashboardId) return
+  try {
+    const detail = await biDashboardApi.get(d.dashboardId)
+    const tpl = exportTemplate('dashboard', detail)
+    const blob = new Blob([JSON.stringify(tpl, null, 2)], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${detail.name || 'dashboard'}.bi-template.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success('仪表板模板已导出')
+  } catch (error) { ElMessage.error(error?.message || '导出模板失败') }
+}
+
 async function deleteDashboard() {
   const d = current.value
   if (!d) return
@@ -219,7 +261,9 @@ onMounted(loadTree)
         <div class="toolbar list-query-toolbar">
           <div class="list-query-actions">
             <el-button v-if="can('bi.dashboard.create')" type="primary" @click="createDashboard">新增</el-button>
+            <el-button v-if="can('bi.dashboard.create')" @click="templateDialog = true">从模板新增</el-button>
             <template v-if="current">
+              <el-button @click="exportDashboardTemplate">导出模板</el-button>
               <el-button v-if="can('bi.dashboard.publish')" @click="togglePublish">{{ current.status === 'PUBLISHED' ? '取消发布' : '发布' }}</el-button>
               <el-button v-if="can('bi.dashboard.delete')" type="danger" plain @click="deleteDashboard">删除</el-button>
             </template>
@@ -239,6 +283,7 @@ onMounted(loadTree)
         </div>
       </div>
     </div>
+    <BiTemplateDialog v-model="templateDialog" kind="dashboard" @apply="createDashboardFromTemplate" />
   </section>
 </template>
 

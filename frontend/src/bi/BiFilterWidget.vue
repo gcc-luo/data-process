@@ -6,6 +6,7 @@ import { biDashboardApi } from './bi-dashboard-api.js'
 const props = defineProps({
   config: { type: Object, required: true },
   modelValue: { type: Object, default: () => ({ operator: 'EQ', values: [] }) },
+  queryValues: { type: Function, default: biDashboardApi.queryFieldValues },
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -24,7 +25,7 @@ async function loadOptions(keyword = '') {
   if (!props.config.datasetId || !props.config.field) return
   loadingOptions.value = true
   try {
-    const rows = await biDashboardApi.queryFieldValues({
+    const rows = await props.queryValues({
       datasetId: props.config.datasetId, field: props.config.field, keyword, limit: 200,
     })
     options.value = (Array.isArray(rows) ? rows : rows?.values || []).map(v => (v && typeof v === 'object' ? Object.values(v)[0] : v))

@@ -100,7 +100,7 @@ public class BiChartController {
         }
     }
 
-    @PostMapping("/charts/field-values")
+    @PostMapping({"/charts/field-values", "/screens/field-values"})
     public ResponseEntity<?> fieldValues(@RequestBody(required = false) FieldValuesRequest req) {
         if (req == null) {
             throw new IllegalArgumentException("字段候选值查询请求不能为空");
