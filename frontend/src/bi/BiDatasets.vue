@@ -59,6 +59,15 @@ const treeData = computed(() => {
   return build(null)
 })
 
+function firstDatasetNode(nodes) {
+  for (const node of nodes) {
+    if (node.nodeType === 'DATASET' && node.datasetId) return node
+    const child = firstDatasetNode(node.children || [])
+    if (child) return child
+  }
+  return null
+}
+
 const folderOptions = computed(() => {
   const byParent = new Map()
   for (const row of treeRows.value || []) {
@@ -155,6 +164,20 @@ async function loadTree() {
   try {
     const rows = await biDatasetApi.tree()
     treeRows.value = Array.isArray(rows) ? rows : []
+    const selectedNode = treeRows.value.find(row =>
+      row.nodeType === 'DATASET' && row.datasetId === selectedDataset.value?.id
+    )
+    if (!selectedNode) {
+      const firstDataset = firstDatasetNode(treeData.value)
+      if (firstDataset) {
+        currentNodeKey.value = firstDataset.id
+        selectedFolderId.value = firstDataset.parentId ?? null
+        void selectDatasetById(firstDataset.datasetId)
+      } else {
+        currentNodeKey.value = null
+        void selectDatasetById(null)
+      }
+    }
   } catch (err) {
     pageError.value = err?.message || '读取数据集目录树失败'
   } finally {
