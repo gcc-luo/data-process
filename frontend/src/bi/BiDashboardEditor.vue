@@ -455,7 +455,8 @@ defineExpose({ load })
 
 <style scoped>
 .dash-root { display: flex; flex-direction: column; height: 100%; min-height: 0; background: #fff; }
-.dash-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 12px; flex: none; border-bottom: 1px solid #eef0f4; }
+.dash-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 52px; padding: 8px 14px; flex: none; border-bottom: 1px solid #e8edf5; background: #fff; }
+.dash-toolbar :deep(.el-button) { height: 32px; min-height: 32px; border-radius: 8px; padding: 0 12px; font-size: 12px; }
 .tb-left, .tb-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tb-right { margin-left: auto; }
 .dash-canvas { flex: 1; min-height: 0; overflow: auto; padding: 4px; }

@@ -274,9 +274,9 @@ onMounted(() => { void loadTree() })
                   <el-option v-for="operator in operatorsFor(filter)" :key="operator.value" :label="operator.label" :value="operator.value" />
                 </el-select>
                 <el-input v-if="!['IS_NULL','NOT_NULL'].includes(filter.operator)" v-model="filter.value" clearable placeholder="筛选内容" aria-label="筛选内容" @keyup.enter="query" />
-                <el-button v-if="filters.length > 1" text type="danger" aria-label="删除筛选条件" @click="removeFilter(index)">移除</el-button>
+                <el-button v-if="filters.length > 1" link type="danger" aria-label="删除筛选条件" @click="removeFilter(index)">移除</el-button>
               </div>
-              <el-button class="add-filter" text @click="addFilter">＋ 条件</el-button>
+              <el-button class="add-filter" link @click="addFilter">＋ 条件</el-button>
               <el-button type="primary" @click="query">查询</el-button>
             </div>
             <div class="list-query-actions">

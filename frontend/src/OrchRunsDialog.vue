@@ -86,8 +86,8 @@ onBeforeUnmount(stopPoll)
       <el-table-column label="结束" min-width="160" class-name="run-time"><template #default="{ row }">{{ fmt(row.finishedAt) }}</template></el-table-column>
       <el-table-column label="尝试" min-width="150"><template #default="{ row }"><span v-for="a in row.attempts" :key="a.attempt" class="attempt">第 {{ a.attempt }} 次 · {{ STATE[a.state] || a.state }}</span></template></el-table-column>
       <el-table-column label="操作" width="130"><template #default="{ row }">
-        <el-button text type="primary" size="small" @click.stop="showDetail(row)">详情</el-button>
-        <el-button v-if="can('workflow.task.retry') && ['FAILED', 'INTERRUPTED'].includes(row.state)" text type="warning" size="small" @click.stop="retry(row)">重试</el-button>
+        <el-button link type="primary" size="small" @click.stop="showDetail(row)">详情</el-button>
+        <el-button v-if="can('workflow.task.retry') && ['FAILED', 'INTERRUPTED'].includes(row.state)" link type="warning" size="small" @click.stop="retry(row)">重试</el-button>
       </template></el-table-column>
     </el-table>
     <div class="runs-pagination"><el-pagination v-model:current-page="paging.page.value" v-model:page-size="paging.pageSize.value" :total="paging.total.value" :page-sizes="[10,20,50]" layout="total, sizes, prev, pager, next"/></div>

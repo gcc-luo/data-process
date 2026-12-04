@@ -618,9 +618,18 @@ async function fullscreen() {
             </button>
           </template>
           <template v-else>
-            <el-button @click="refreshKey++">刷新数据</el-button>
-            <el-button v-if="canEdit" @click="emit('edit')">编辑草稿</el-button>
-            <el-button v-if="screen.status === 'PUBLISHED'" type="primary" @click="fullscreen">全屏投屏</el-button>
+            <button type="button" class="tb-btn" @click="refreshKey++">
+              <svg viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
+              <span>刷新数据</span>
+            </button>
+            <button v-if="canEdit" type="button" class="tb-btn" @click="emit('edit')">
+              <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+              <span>编辑草稿</span>
+            </button>
+            <button v-if="screen.status === 'PUBLISHED'" type="button" class="tb-btn tb-primary" @click="fullscreen">
+              <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" /></svg>
+              <span>全屏投屏</span>
+            </button>
           </template>
         </div>
       </header>

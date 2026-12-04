@@ -61,9 +61,9 @@ const optionLabel = f => f.type ? `${f.name} · ${f.type}` : f.name
     <div class="fm-toolbar">
       <span class="fm-title">字段映射<span class="fm-count">{{ rows.length }}</span></span>
       <div class="fm-actions">
-        <el-button text type="primary" size="small" :disabled="readonly" @click="emit('load-fields')">加载字段</el-button>
-        <el-button text type="primary" size="small" :disabled="readonly" title="按上游字段同名生成映射" @click="autoMap">自动映射</el-button>
-        <el-button text type="primary" size="small" :disabled="readonly" @click="add">+ 添加</el-button>
+        <el-button link type="primary" size="small" :disabled="readonly" @click="emit('load-fields')">加载字段</el-button>
+        <el-button link type="primary" size="small" :disabled="readonly" title="按上游字段同名生成映射" @click="autoMap">自动映射</el-button>
+        <el-button link type="primary" size="small" :disabled="readonly" @click="add">+ 添加</el-button>
       </div>
     </div>
 
@@ -115,8 +115,8 @@ const optionLabel = f => f.type ? `${f.name} · ${f.type}` : f.name
             </el-select>
           </div>
           <div class="fm-order">
-            <el-button text size="small" :disabled="readonly || i === 0" @click="move(i, -1)">↑ 上移</el-button>
-            <el-button text size="small" :disabled="readonly || i === rows.length - 1" @click="move(i, 1)">↓ 下移</el-button>
+            <el-button link size="small" :disabled="readonly || i === 0" @click="move(i, -1)">↑ 上移</el-button>
+            <el-button link size="small" :disabled="readonly || i === rows.length - 1" @click="move(i, 1)">↓ 下移</el-button>
           </div>
         </div>
       </div>

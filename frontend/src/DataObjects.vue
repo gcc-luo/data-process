@@ -72,9 +72,9 @@ onMounted(load)
             <el-option v-for="operator in previewOperatorsFor(filter)" :key="operator.value" :label="operator.label" :value="operator.value"/>
           </el-select>
           <el-input v-if="!['IS_NULL','NOT_NULL'].includes(filter.operator)" v-model="filter.value" clearable placeholder="筛选内容" aria-label="筛选内容" @keyup.enter="previewQuery"/>
-          <el-button v-if="previewFilters.length>1" text type="danger" aria-label="删除筛选条件" @click="previewRemoveFilter(index)">移除</el-button>
+          <el-button v-if="previewFilters.length>1" link type="danger" aria-label="删除筛选条件" @click="previewRemoveFilter(index)">移除</el-button>
         </div>
-        <el-button class="add-filter" text @click="previewAddFilter">＋ 条件</el-button>
+        <el-button class="add-filter" link @click="previewAddFilter">＋ 条件</el-button>
         <el-button type="primary" @click="previewQuery">查询</el-button>
       </div>
       <div class="list-query-actions">
