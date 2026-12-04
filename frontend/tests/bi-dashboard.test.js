@@ -1,3 +1,4 @@
+import { BI_THEMES } from '../src/bi/bi-theme.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -85,7 +86,7 @@ test('buildEChartsOption builds BAR, STACKED_BAR (with SERIES grouping), HORIZON
   assert.equal(lineOpt.series[0].type, 'line')
   assert.equal(lineOpt.series[0].smooth, true)
   assert.equal(lineOpt.legend.bottom, 4)
-  assert.equal(lineOpt.xAxis.axisLabel.color, '#9ca3af')
+  assert.equal(lineOpt.xAxis.axisLabel.color, BI_THEMES['deep-space'].subTextColor)
 
   const areaOpt = buildEChartsOption('AREA', sample)
   assert.equal(areaOpt.series[0].type, 'line')
@@ -308,4 +309,31 @@ test('biDashboardApi exposes all 16 methods and menu icons include biDashboard',
   }
   assert.ok(menuIconPaths.biDashboard)
   assert.equal(menuIconOptions.find(o => o.key === 'biDashboard')?.label, '仪表板')
+})
+
+test('buildEChartsOption accepts theme objects, gradients, radius and series colors', () => {
+  const data = {
+    columns: [
+      { key: 'm', label: '月份', dataType: 'TEXT', role: 'DIMENSION' },
+      { key: 'v', label: '金额', dataType: 'NUMBER', role: 'MEASURE' },
+    ],
+    rows: [{ m: 'a', v: 1 }, { m: 'b', v: 2 }],
+  }
+  const dark = buildEChartsOption('BAR', data, {}, 'deep-space')
+  assert.deepEqual(dark.color, BI_THEMES['deep-space'].palette)
+  assert.equal(typeof dark.series[0].itemStyle.color, 'object')
+  assert.deepEqual(dark.series[0].itemStyle.borderRadius, [4, 4, 0, 0])
+
+  const light = buildEChartsOption('BAR', data, {}, BI_THEMES['business-white'])
+  assert.equal(typeof light.series[0].itemStyle.color, 'string')
+  assert.equal(light.series[0].itemStyle.borderRadius, undefined)
+
+  const custom = buildEChartsOption('BAR', data, { gradient: false, barRadius: 8, seriesColors: ['#ff0000'] }, 'deep-space')
+  assert.equal(custom.series[0].itemStyle.color, '#ff0000')
+  assert.deepEqual(custom.series[0].itemStyle.borderRadius, [8, 8, 0, 0])
+
+  const area = buildEChartsOption('AREA', data, {}, 'tech-cyan')
+  assert.equal(typeof area.series[0].areaStyle.color, 'object')
+  const donut = buildEChartsOption('DONUT', data, {}, 'night-violet')
+  assert.equal(donut.series[0].itemStyle.borderRadius, 6)
 })
