@@ -28,7 +28,7 @@ test('DECORATION_TYPES defines all 5 decoration types and 21 variants', () => {
   assert.equal(total, 21)
   assert.equal(isDecorationType('chart'), false)
   assert.ok(FONT_FAMILIES.length >= 4)
-  assert.equal(BASIC_COMPONENTS.length, 4)
+  assert.equal(BASIC_COMPONENTS.length, 7)
   assert.equal(DECORATION_COMPONENTS.length, 5)
 })
 

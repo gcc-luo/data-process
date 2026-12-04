@@ -16,4 +16,5 @@ export const biScreenApi = {
   publish: id => write(`${base}/${id}/publish`, 'POST'),
   unpublish: id => write(`${base}/${id}/unpublish`, 'POST'),
   queryChartData: body => write(`${base}/chart-data`, 'POST', body),
+  queryFieldValues: body => write(`${base}/field-values`, 'POST', body),
 }

@@ -17,6 +17,9 @@ export const screenComponents = {
   frame: '装饰边框',
   line: '装饰线',
   chart: '图表',
+  image: '图片',
+  clock: '实时时钟',
+  filter: '过滤组件',
   header: '顶部标题栏',
   'section-title': '分区标题',
   'screen-border': '整屏边框',
@@ -27,6 +30,9 @@ export const screenComponents = {
 export const BASIC_COMPONENTS = Object.freeze([
   ['chart', '图表'],
   ['text', '文本'],
+  ['image', '图片'],
+  ['clock', '实时时钟'],
+  ['filter', '过滤组件'],
   ['frame', '装饰边框'],
   ['line', '装饰线'],
 ])
@@ -40,7 +46,16 @@ export const DECORATION_COMPONENTS = Object.freeze([
 ])
 
 export function defaultScreenConfig() {
-  return { width: 1920, height: 1080, themeId: 'deep-space', frameId: 'corner', background: { mode: 'theme' } }
+  return {
+    width: 1920,
+    height: 1080,
+    themeId: 'deep-space',
+    frameId: 'corner',
+    background: { mode: 'theme' },
+    carouselSeconds: 0,
+    refreshSeconds: 0,
+    enableLinkage: true,
+  }
 }
 
 /** Upgrades legacy screen configs (theme: ocean/graphite/paper) in place; legacy screens keep a frameless look. */
@@ -50,6 +65,9 @@ export function normalizeScreenConfig(config) {
   config.themeId = normalizeThemeId(config.themeId ?? config.theme)
   if (!config.frameId) config.frameId = legacy ? 'none' : 'plain'
   if (!config.background || typeof config.background !== 'object') config.background = { mode: 'theme' }
+  if (!Number.isFinite(Number(config.carouselSeconds))) config.carouselSeconds = 0
+  if (!Number.isFinite(Number(config.refreshSeconds))) config.refreshSeconds = 0
+  if (config.enableLinkage === undefined) config.enableLinkage = true
   return config
 }
 
@@ -89,6 +107,47 @@ export function createScreenItem(type, config = { width: 1920, height: 1080 }, c
       ...defaultDecorationProps('ring'),
     }
   }
+  if (type === 'image') {
+    return {
+      ...base,
+      x: 40,
+      y: 40,
+      width: Math.min(w - 40, 400),
+      height: Math.min(h - 40, 260),
+      src: '',
+      fit: 'contain',
+      radius: 6,
+      opacity: 1,
+    }
+  }
+  if (type === 'clock') {
+    return {
+      ...base,
+      x: 40,
+      y: 28,
+      width: Math.min(w - 40, 320),
+      height: 56,
+      format: 'YYYY-MM-DD HH:mm:ss',
+      showWeekday: false,
+      fontSize: 24,
+      fontWeight: 600,
+      letterSpacing: 1,
+      textAlign: 'left',
+      color: '',
+      fontFamily: '"DIN Alternate", "Roboto Mono", ui-monospace, monospace',
+      textGlow: true,
+    }
+  }
+  if (type === 'filter') {
+    return {
+      ...base,
+      x: 40,
+      y: 110,
+      width: Math.min(w - 40, 360),
+      height: 84,
+      widget: { label: '筛选条件', datasetId: null, field: '', kind: 'select', targetChartIds: [] },
+    }
+  }
   if (type === 'frame') {
     return { ...base, x: 40, y: 40, width: Math.min(w - 40, 440), height: Math.min(h - 40, 280), frameId: 'corner', opacity: 1 }
   }
@@ -116,6 +175,34 @@ export function createScreenItem(type, config = { width: 1920, height: 1080 }, c
 
 export function buildShowcasePageItems(config) {
   return buildShowcaseItems(config, newId)
+}
+
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+
+/** Pure clock formatter for live screen clock widgets. */
+export function formatClockTime(dateInput, format = 'YYYY-MM-DD HH:mm:ss', showWeekday = false) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = n => String(n).padStart(2, '0')
+  const yyyy = d.getFullYear()
+  const mm = pad(d.getMonth() + 1)
+  const dd = pad(d.getDate())
+  const hh = pad(d.getHours())
+  const mi = pad(d.getMinutes())
+  const ss = pad(d.getSeconds())
+  let out = `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`
+  if (format === 'HH:mm:ss') out = `${hh}:${mi}:${ss}`
+  else if (format === 'YYYY-MM-DD') out = `${yyyy}-${mm}-${dd}`
+  else if (format === 'YYYY年MM月DD日 HH:mm:ss') out = `${yyyy}年${mm}月${dd}日 ${hh}:${mi}:${ss}`
+  return showWeekday ? `${out} ${WEEKDAYS[d.getDay()]}` : out
+}
+
+/** Returns the next page id in round-robin order for multi-page screen carousels. */
+export function nextCarouselPageId(pages, currentPageId) {
+  if (!Array.isArray(pages) || pages.length < 2) return currentPageId ?? pages?.[0]?.id ?? null
+  const idx = pages.findIndex(p => p.id === currentPageId)
+  const next = idx < 0 ? 0 : (idx + 1) % pages.length
+  return pages[next].id
 }
 
 export { isDecorationType }

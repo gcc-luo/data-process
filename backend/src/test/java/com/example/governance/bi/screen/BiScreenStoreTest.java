@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
+import java.util.Base64;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -17,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class BiScreenStoreTest {
 
     @Test
-    void acceptsDecorationItemTypesAndRejectsUnknownItemTypes() throws Exception {
+    void acceptsWidgetAndDecorationTypesAndValidatesImageUrls() throws Exception {
         var db = new DriverManagerDataSource(
                 "jdbc:h2:mem:bi_screen_store_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
         Flyway.configure().locations("classpath:db/migration").dataSource(db).load().migrate();
@@ -65,5 +66,38 @@ class BiScreenStoreTest {
                 """);
         assertThrows(IllegalArgumentException.class, () -> screenStore.update(
                 screenId, new SaveScreenRequest(null, "科技装饰大屏", "测试", config, invalidPages)));
+
+        String smallPng = "data:image/png;base64," + Base64.getEncoder().encodeToString(new byte[]{1, 2, 3, 4});
+        JsonNode validMediaPages = mapper.readTree("""
+                [{
+                  "id": "p1",
+                  "name": "多媒体屏",
+                  "items": [
+                    {"id":"m1","type":"image","name":"Logo","x":20,"y":20,"width":200,"height":100,"src":"%s"},
+                    {"id":"m2","type":"clock","name":"时钟","x":1400,"y":20,"width":300,"height":50,"format":"YYYY-MM-DD HH:mm:ss"},
+                    {"id":"m3","type":"filter","name":"筛选","x":40,"y":140,"width":320,"height":80,"widget":{"label":"地区","kind":"select"}}
+                  ]
+                }]
+                """.formatted(smallPng));
+        JsonNode validBgConfig = mapper.readTree("{\"width\":1920,\"height\":1080,\"background\":{\"mode\":\"image\",\"image\":\"https://example.com/bg.png\"}}");
+        assertTrue(screenStore.update(screenId,
+                new SaveScreenRequest(null, "科技装饰大屏", "测试", validBgConfig, validMediaPages)));
+
+        JsonNode badBgProtocol = mapper.readTree("{\"width\":1920,\"height\":1080,\"background\":{\"mode\":\"image\",\"image\":\"javascript:alert(1)\"}}");
+        assertThrows(IllegalArgumentException.class, () -> screenStore.update(
+                screenId, new SaveScreenRequest(null, "科技装饰大屏", "测试", badBgProtocol, validMediaPages)));
+
+        JsonNode badSvgData = mapper.readTree("""
+                [{"id":"p1","name":"Bad","items":[{"id":"m1","type":"image","name":"Img","x":0,"y":0,"width":100,"height":100,"src":"data:image/svg+xml;base64,AAAA"}]}]
+                """);
+        assertThrows(IllegalArgumentException.class, () -> screenStore.update(
+                screenId, new SaveScreenRequest(null, "科技装饰大屏", "测试", config, badSvgData)));
+
+        String hugeDataUrl = "data:image/png;base64," + Base64.getEncoder().encodeToString(new byte[2 * 1024 * 1024 + 64]);
+        JsonNode oversizedPages = mapper.readTree("""
+                [{"id":"p1","name":"Huge","items":[{"id":"m1","type":"image","name":"Img","x":0,"y":0,"width":100,"height":100,"src":"%s"}]}]
+                """.formatted(hugeDataUrl));
+        assertThrows(IllegalArgumentException.class, () -> screenStore.update(
+                screenId, new SaveScreenRequest(null, "科技装饰大屏", "测试", config, oversizedPages)));
     }
 }

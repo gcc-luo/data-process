@@ -10,11 +10,14 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class BiScreenStore {
     private final JdbcTemplate jdbc;
@@ -150,8 +153,13 @@ public class BiScreenStore {
     private static void collectDatasets(JsonNode pages, Set<Long> ids) {
         for (JsonNode page : pages) {
             for (JsonNode item : page.path("items")) {
-                if ("chart".equals(item.path("type").asText())) {
-                    ids.add(item.path("chart").path("datasetId").longValue());
+                String type = item.path("type").asText();
+                if ("chart".equals(type)) {
+                    long id = item.path("chart").path("datasetId").longValue();
+                    if (id > 0) ids.add(id);
+                } else if ("filter".equals(type)) {
+                    long id = item.path("widget").path("datasetId").longValue();
+                    if (id > 0) ids.add(id);
                 }
             }
         }
@@ -169,8 +177,14 @@ public class BiScreenStore {
         return Objects.requireNonNull(key.getKey()).longValue();
     }
 
+    private static final int MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+    private static final Pattern DATA_IMAGE_URL = Pattern.compile(
+            "^data:image/(png|jpe?g|webp);base64,([A-Za-z0-9+/=]+)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern HTTP_IMAGE_URL = Pattern.compile(
+            "^https?://[^\\s\"'()<>]+$", Pattern.CASE_INSENSITIVE);
+
     private static final Set<String> ALLOWED_ITEM_TYPES = Set.of(
-            "text", "frame", "line", "chart",
+            "text", "frame", "line", "chart", "image", "clock", "filter",
             "header", "section-title", "screen-border", "kpi-badge", "ring");
 
     private static String validate(SaveScreenRequest req) {
@@ -187,6 +201,10 @@ public class BiScreenStore {
                 throw new IllegalArgumentException("画布尺寸须为 320–7680 像素");
             }
         }
+        String bgImage = req.config().path("background").path("image").asText("");
+        if (!bgImage.isBlank()) {
+            validateImageSource(bgImage, "背景图");
+        }
         Set<String> pageIds = new HashSet<>();
         for (JsonNode page : req.pages()) {
             if (!validIdentity(page, pageIds) || !page.path("items").isArray()) {
@@ -194,24 +212,54 @@ public class BiScreenStore {
             }
             Set<String> itemIds = new HashSet<>();
             for (JsonNode item : page.path("items")) {
+                String itemType = item.path("type").asText();
                 if (!validIdentity(item, itemIds)
-                        || !ALLOWED_ITEM_TYPES.contains(item.path("type").asText())
+                        || !ALLOWED_ITEM_TYPES.contains(itemType)
                         || !integerBetween(item.path("x"), 0, 7680)
                         || !integerBetween(item.path("y"), 0, 7680)
                         || !integerBetween(item.path("width"), 1, 7680)
                         || !integerBetween(item.path("height"), 1, 7680)) {
                     throw new IllegalArgumentException("大屏组件配置无效");
                 }
-                if ("chart".equals(item.path("type").asText())) {
+                if ("chart".equals(itemType)) {
                     JsonNode datasetId = item.path("chart").path("datasetId");
                     if (!datasetId.isIntegralNumber() || !datasetId.canConvertToLong() || datasetId.longValue() < 1
                             || !item.path("chart").path("queryConfig").isObject()) {
                         throw new IllegalArgumentException("图表组件须配置数据集和查询条件");
                     }
+                } else if ("image".equals(itemType)) {
+                    String src = item.path("src").asText("");
+                    if (!src.isBlank()) {
+                        validateImageSource(src, "图片组件");
+                    }
                 }
             }
         }
         return name;
+    }
+
+    private static void validateImageSource(String raw, String label) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.isEmpty()) return;
+        if (value.regionMatches(true, 0, "data:", 0, 5)) {
+            Matcher matcher = DATA_IMAGE_URL.matcher(value);
+            if (!matcher.matches()) {
+                throw new IllegalArgumentException(label + "仅支持 png/jpg/webp 格式");
+            }
+            byte[] decoded;
+            try {
+                decoded = Base64.getDecoder().decode(matcher.group(2));
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalArgumentException(label + " Base64 数据无效", ex);
+            }
+            if (decoded.length > MAX_IMAGE_BYTES) {
+                throw new IllegalArgumentException(label + "大小不能超过 2 MB");
+            }
+            return;
+        }
+        if (!HTTP_IMAGE_URL.matcher(value).matches()) {
+            throw new IllegalArgumentException(label + "仅支持 http/https 地址或本地图片上传");
+        }
     }
 
     private static boolean integerBetween(JsonNode node, int min, int max) {

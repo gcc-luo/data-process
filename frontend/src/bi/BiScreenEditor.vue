@@ -1,11 +1,14 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BiChartDesigner from './BiChartDesigner.vue'
 import BiChartRenderer from './BiChartRenderer.vue'
 import BiDecoration from './BiDecoration.vue'
+import BiFilterWidget from './BiFilterWidget.vue'
 import BiFrame, { FRAMES } from './BiFrame.vue'
 import BiThemePicker from './BiThemePicker.vue'
+import { mergeChartFilters } from './bi-chart-model.js'
+import { biDatasetApi } from './bi-dataset-api.js'
 import { resolveTheme, themeToCssVars } from './bi-theme.js'
 import { BACKGROUND_PRESETS, PATTERNS, buildBackgroundStyle, validateImageSource } from './bi-background.js'
 import { DECORATION_TYPES, FONT_FAMILIES, buildTextStyle } from './bi-decoration-model.js'
@@ -17,9 +20,11 @@ import {
   buildShowcasePageItems,
   createPage,
   createScreenItem,
+  formatClockTime,
   isDecorationType,
   itemBounds,
   newId,
+  nextCarouselPageId,
   normalizeScreenConfig,
   selectionUnits,
   snapPosition,
@@ -55,9 +60,18 @@ const leftTab = ref('components')
 const rightTab = ref('canvas')
 const leftCollapsed = ref(false)
 const rightCollapsed = ref(false)
-const openSections = ref({ theme: true, size: true, bg: true, guides: true, appearance: true, typo: true, layout: true })
+const openSections = ref({ theme: true, size: true, play: true, bg: true, guides: true, appearance: true, typo: true, layout: true })
+const now = ref(new Date())
+const filterValues = reactive({})
+const linkageState = ref([])
+const carouselPaused = ref(false)
+const datasets = ref([])
+const filterFields = ref([])
 let observer
 let gesture
+let clockTimer = null
+let carouselTimer = null
+let refreshTimer = null
 
 function toggleSection(key) {
   openSections.value[key] = !openSections.value[key]
@@ -66,6 +80,9 @@ function toggleSection(key) {
 const COMPONENT_ICONS = Object.freeze({
   chart: 'M4 20h16M7 16V9M12 16V5M17 16v-4',
   text: 'M5 6h14M12 6v13',
+  image: 'M4 5h16v14H4zM8.5 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM20 15l-4.5-4.5L7 19',
+  clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 1 0 0-16M12 8v4l3 2',
+  filter: 'M4 5h16l-6 7v6l-4 2v-8z',
   frame: 'M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4',
   line: 'M3 12h18',
   header: 'M3 7h18l-3 8H6z',
@@ -128,6 +145,102 @@ function frameOf(layer) {
   return layer.frameId || config.value.frameId || 'none'
 }
 
+const pageChartItems = computed(() => (page.value?.items || []).filter(entry => entry.type === 'chart'))
+const pageFilterWidgets = computed(() => (page.value?.items || [])
+  .filter(entry => entry.type === 'filter' && entry.widget)
+  .map(entry => ({
+    ...entry.widget,
+    ...(filterValues[entry.id] || {}),
+    field: entry.widget.field,
+    targetChartIds: entry.widget.targetChartIds,
+  })))
+
+function extraFiltersFor(layer) {
+  return mergeChartFilters(pageFilterWidgets.value, layer.id, linkageState.value)
+}
+
+function onChartSelect({ chartId, field, value }) {
+  if (editing.value || config.value?.enableLinkage === false || !field) return
+  const targets = pageChartItems.value.map(c => c.id).filter(id => id !== chartId)
+  if (!targets.length) return
+  const same = linkageState.value.find(e => e.sourceChartId === chartId && e.field === field && e.values[0] === value)
+  linkageState.value = linkageState.value.filter(e => e.sourceChartId !== chartId)
+  if (!same) {
+    linkageState.value.push({ sourceChartId: chartId, targetChartIds: targets, field, operator: 'EQ', values: [value] })
+  }
+}
+
+function clearLinkage() {
+  linkageState.value = []
+}
+
+function onItemImageChange(target) {
+  if (!target?.src) return
+  const check = validateImageSource(target.src)
+  if (!check.ok) {
+    ElMessage.warning(check.error)
+    target.src = ''
+  }
+}
+
+function uploadItemImage(file, target) {
+  const raw = file?.raw
+  if (!raw || !target) return
+  if (raw.size > 2 * 1024 * 1024) return ElMessage.warning('图片不能超过 2 MB')
+  const reader = new FileReader()
+  reader.onload = () => {
+    const result = String(reader.result || '')
+    const check = validateImageSource(result)
+    if (!check.ok) return ElMessage.warning(check.error)
+    target.src = result
+  }
+  reader.readAsDataURL(raw)
+}
+
+async function ensureDatasetsLoaded() {
+  if (datasets.value.length) return
+  const rows = await biDatasetApi.tree().catch(() => [])
+  datasets.value = (rows || []).filter(n => n.nodeType === 'DATASET' && n.datasetId)
+}
+
+async function loadFilterFields(datasetId) {
+  filterFields.value = []
+  if (!datasetId) return
+  try {
+    const d = await biDatasetApi.get(datasetId)
+    filterFields.value = (d?.fields || []).filter(f => f.checked).map(f => (f.displayName || f.originName || '').trim()).filter(Boolean)
+  } catch {
+    filterFields.value = []
+  }
+}
+
+watch(() => [item.value?.id, item.value?.type, item.value?.widget?.datasetId], ([id, type, dsId]) => {
+  if (editing.value && type === 'filter') {
+    ensureDatasetsLoaded()
+    if (dsId) loadFilterFields(dsId)
+    else filterFields.value = []
+  }
+})
+
+function resetPlayTimers() {
+  if (carouselTimer) { clearInterval(carouselTimer); carouselTimer = null }
+  if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null }
+  if (editing.value || !screen.value) return
+  const cs = Number(config.value?.carouselSeconds) || 0
+  if (cs >= 3 && (screen.value.pages?.length || 0) > 1 && !carouselPaused.value) {
+    carouselTimer = setInterval(() => {
+      const next = nextCarouselPageId(screen.value?.pages, pageId.value)
+      if (next && next !== pageId.value) selectPage(next)
+    }, cs * 1000)
+  }
+  const rs = Number(config.value?.refreshSeconds) || 0
+  if (rs >= 5) {
+    refreshTimer = setInterval(() => { refreshKey.value++ }, rs * 1000)
+  }
+}
+
+watch(() => [editing.value, screen.value?.pages?.length, config.value?.carouselSeconds, config.value?.refreshSeconds, carouselPaused.value], resetPlayTimers)
+
 function onBackgroundImage() {
   const src = config.value.background?.image
   if (src && !validateImageSource(src).ok) {
@@ -151,11 +264,13 @@ function uploadBackground(file) {
 }
 
 onMounted(async () => {
+  clockTimer = setInterval(() => { now.value = new Date() }, 1000)
   try {
     if (editing.value || props.published) {
       screen.value = await (editing.value ? biScreenApi.get(props.screenId) : biScreenApi.getPublished(props.screenId))
       pageId.value = screen.value.pages[0].id
       resetHistory()
+      resetPlayTimers()
     }
   } catch (cause) {
     error.value = cause.message
@@ -172,6 +287,9 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  if (clockTimer) clearInterval(clockTimer)
+  if (carouselTimer) clearInterval(carouselTimer)
+  if (refreshTimer) clearInterval(refreshTimer)
   observer?.disconnect()
   document.removeEventListener('fullscreenchange', syncFullscreen)
   document.removeEventListener('keydown', closeProjectionOnEscape)
@@ -250,6 +368,7 @@ function arrange(axis, action) {
 function selectPage(id) {
   pageId.value = id
   selection.value = []
+  linkageState.value = []
 }
 
 async function removePage() {
@@ -624,6 +743,9 @@ async function fullscreen() {
             </button>
           </template>
           <template v-else>
+            <button v-if="linkageState.length" type="button" class="tb-btn" @click="clearLinkage">
+              <span>清除联动</span>
+            </button>
             <button type="button" class="tb-btn" @click="refreshKey++">
               <svg viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
               <span>刷新数据</span>
@@ -718,10 +840,29 @@ async function fullscreen() {
                   :class="[{ selected: editing && selection.includes(layer.id), draggable: editing && !layer.locked, 'editing-item': editing }, layer.type]"
                   :style="rectStyle(layer)" @pointerdown="pointerStart($event, layer)">
                   <div v-if="layer.type === 'text'" class="screen-text" :style="buildTextStyle(layer)">{{ layer.text }}</div>
+                  <div v-else-if="layer.type === 'image'" class="screen-image" :style="{ borderRadius: `${layer.radius ?? 6}px`, opacity: layer.opacity ?? 1 }">
+                    <img v-if="validateImageSource(layer.src).ok" :src="layer.src" :alt="layer.name" :style="{ objectFit: layer.fit || 'contain' }" />
+                    <div v-else class="image-placeholder">请配置图片地址或上传</div>
+                  </div>
+                  <div v-else-if="layer.type === 'clock'" class="screen-clock" :style="buildTextStyle(layer)">
+                    {{ formatClockTime(now, layer.format, layer.showWeekday) }}
+                  </div>
+                  <BiFrame v-else-if="layer.type === 'filter'" :frame-id="frameOf(layer)" :opacity="1">
+                    <div class="screen-filter">
+                      <BiFilterWidget v-if="layer.widget?.datasetId && layer.widget?.field"
+                        :config="{ ...layer.widget, id: layer.id }"
+                        :query-values="biScreenApi.queryFieldValues"
+                        :model-value="filterValues[layer.id] || { operator: 'EQ', values: [] }"
+                        @update:model-value="filterValues[layer.id] = $event" />
+                      <div v-else class="image-placeholder">请在右侧配置过滤数据集与字段</div>
+                    </div>
+                  </BiFrame>
                   <BiFrame v-else-if="layer.type === 'frame'" :frame-id="layer.frameId || config.frameId || 'corner'" :opacity="layer.opacity ?? 1" />
                   <BiDecoration v-else-if="isDecorationType(layer.type)" :item="layer" :theme="theme" />
-                  <BiFrame v-else-if="layer.type === 'chart'" :frame-id="frameOf(layer)" :title="layer.chart?.name" :show-title="true"><BiChartRenderer :chart="frameOf(layer) === 'titlebar' ? { ...layer.chart, styleConfig: { ...layer.chart.styleConfig, showTitle: false } } : layer.chart" :theme="theme"
-                    :interactive="!editing" :refresh-key="refreshKey" :query-data="biScreenApi.queryChartData" /></BiFrame>
+                  <BiFrame v-else-if="layer.type === 'chart'" :frame-id="frameOf(layer)" :title="layer.chart?.name" :show-title="true"><BiChartRenderer :chart="frameOf(layer) === 'titlebar' ? { ...layer.chart, styleConfig: { ...layer.chart.styleConfig, showTitle: false } } : layer.chart"
+                    :extra-filters="extraFiltersFor(layer)" :theme="theme"
+                    :interactive="!editing" :refresh-key="refreshKey" :query-data="biScreenApi.queryChartData"
+                    @select="onChartSelect({ chartId: layer.id, field: $event.field, value: $event.value })" /></BiFrame>
                   <button v-if="editing && item?.id === layer.id && !layer.locked" type="button" class="resize-grip"
                     aria-label="拖动调整大小" @pointerdown.stop="pointerStart($event, layer, true)" />
                 </div>
@@ -743,6 +884,9 @@ async function fullscreen() {
             <div v-if="projecting && screen.pages.length > 1" class="fullscreen-pages">
               <button v-for="entry in screen.pages" :key="entry.id" type="button" :aria-pressed="entry.id === pageId"
                 @click="selectPage(entry.id)">{{ entry.name }}</button>
+              <button v-if="Number(config.carouselSeconds) >= 3" type="button" @click="carouselPaused = !carouselPaused">
+                {{ carouselPaused ? '继续轮播' : '暂停轮播' }}
+              </button>
             </div>
           </div>
           <div class="stage-bottom">
@@ -782,6 +926,69 @@ async function fullscreen() {
                       <el-form-item v-if="item.type === 'text'" label="显示文本">
                         <el-input v-model="item.text" type="textarea" :rows="3" :disabled="item.locked" />
                       </el-form-item>
+                      <template v-else-if="item.type === 'image'">
+                        <el-form-item label="图片地址（http/https 或上传 ≤ 2 MB）">
+                          <el-input v-model="item.src" placeholder="https://" :disabled="item.locked" @change="onItemImageChange(item)" />
+                          <el-upload :show-file-list="false" accept="image/png,image/jpeg,image/webp" :auto-upload="false"
+                            :disabled="item.locked" :on-change="f => uploadItemImage(f, item)">
+                            <el-button size="small" style="margin-top: 6px" :disabled="item.locked">上传图片</el-button>
+                          </el-upload>
+                        </el-form-item>
+                        <div class="geometry">
+                          <el-form-item label="填充方式">
+                            <el-select v-model="item.fit" :disabled="item.locked">
+                              <el-option label="等比完整" value="contain" /><el-option label="铺满裁剪" value="cover" /><el-option label="拉伸填充" value="fill" />
+                            </el-select>
+                          </el-form-item>
+                          <el-form-item label="圆角(px)">
+                            <el-input-number v-model="item.radius" :min="0" :max="200" :controls="false" :disabled="item.locked" />
+                          </el-form-item>
+                        </div>
+                        <el-form-item label="不透明度">
+                          <el-slider v-model="item.opacity" :min="0.1" :max="1" :step="0.05" :disabled="item.locked" />
+                        </el-form-item>
+                      </template>
+                      <template v-else-if="item.type === 'clock'">
+                        <el-form-item label="时间格式">
+                          <el-select v-model="item.format" :disabled="item.locked">
+                            <el-option label="YYYY-MM-DD HH:mm:ss" value="YYYY-MM-DD HH:mm:ss" />
+                            <el-option label="YYYY年MM月DD日 HH:mm:ss" value="YYYY年MM月DD日 HH:mm:ss" />
+                            <el-option label="HH:mm:ss" value="HH:mm:ss" />
+                            <el-option label="YYYY-MM-DD" value="YYYY-MM-DD" />
+                          </el-select>
+                        </el-form-item>
+                        <el-form-item label="显示星期">
+                          <el-switch v-model="item.showWeekday" :disabled="item.locked" />
+                        </el-form-item>
+                      </template>
+                      <template v-else-if="item.type === 'filter' && item.widget">
+                        <el-form-item label="显示名称">
+                          <el-input v-model="item.widget.label" maxlength="60" :disabled="item.locked" />
+                        </el-form-item>
+                        <el-form-item label="数据集">
+                          <el-select v-model="item.widget.datasetId" filterable :disabled="item.locked"
+                            @change="item.widget.field = ''; loadFilterFields(item.widget.datasetId)">
+                            <el-option v-for="d in datasets" :key="d.datasetId" :label="d.name" :value="d.datasetId" />
+                          </el-select>
+                        </el-form-item>
+                        <el-form-item label="过滤字段">
+                          <el-select v-model="item.widget.field" filterable :disabled="item.locked">
+                            <el-option v-for="f in filterFields" :key="f" :label="f" :value="f" />
+                          </el-select>
+                        </el-form-item>
+                        <el-form-item label="控件类型">
+                          <el-select v-model="item.widget.kind" :disabled="item.locked">
+                            <el-option label="文本模糊" value="text" /><el-option label="单选下拉" value="select" />
+                            <el-option label="多选下拉" value="multi" /><el-option label="数值区间" value="number" />
+                            <el-option label="日期区间" value="date" />
+                          </el-select>
+                        </el-form-item>
+                        <el-form-item label="作用本页图表（空=全部）">
+                          <el-select v-model="item.widget.targetChartIds" multiple :disabled="item.locked">
+                            <el-option v-for="c in pageChartItems" :key="c.id" :label="c.name" :value="c.id" />
+                          </el-select>
+                        </el-form-item>
+                      </template>
                       <template v-else-if="item.type === 'frame'">
                         <el-form-item label="边框风格">
                           <el-select v-model="item.frameId" :disabled="item.locked">
@@ -820,13 +1027,13 @@ async function fullscreen() {
                     </div>
                   </div>
 
-                  <div v-if="item.type === 'text' || isDecorationType(item.type)" class="prop-section">
+                  <div v-if="item.type === 'text' || item.type === 'clock' || isDecorationType(item.type)" class="prop-section">
                     <button type="button" class="prop-section-head" @click="toggleSection('typo')">
                       <span>排版与动效</span>
                       <svg viewBox="0 0 24 24" :class="{ open: openSections.typo }"><path d="M6 9l6 6 6-6" /></svg>
                     </button>
                     <div v-show="openSections.typo" class="prop-section-body">
-                      <template v-if="item.type === 'text' || item.type !== 'screen-border'">
+                      <template v-if="item.type === 'text' || item.type === 'clock' || item.type !== 'screen-border'">
                         <div class="geometry">
                           <el-form-item label="字号"><el-input-number v-model="item.fontSize" :min="8" :max="240" :controls="false" :disabled="item.locked" /></el-form-item>
                           <el-form-item v-if="['kpi-badge', 'ring'].includes(item.type)" label="数值字号">
@@ -919,6 +1126,22 @@ async function fullscreen() {
                     </div>
                     <el-form-item label="当前页面名"><el-input v-model="page.name" maxlength="128" /></el-form-item>
                     <el-button v-if="screen.pages.length > 1" size="small" type="danger" plain @click="removePage">删除页面</el-button>
+                  </div>
+                </div>
+
+                <div class="prop-section">
+                  <button type="button" class="prop-section-head" @click="toggleSection('play')">
+                    <span>播放与联动</span>
+                    <svg viewBox="0 0 24 24" :class="{ open: openSections.play }"><path d="M6 9l6 6 6-6" /></svg>
+                  </button>
+                  <div v-show="openSections.play" class="prop-section-body">
+                    <div class="geometry">
+                      <el-form-item label="轮播秒数(0关闭)"><el-input-number v-model="config.carouselSeconds" :min="0" :max="600" :precision="0" :controls="false" /></el-form-item>
+                      <el-form-item label="刷新秒数(0关闭)"><el-input-number v-model="config.refreshSeconds" :min="0" :max="3600" :precision="0" :controls="false" /></el-form-item>
+                    </div>
+                    <el-form-item label="开启图表联动">
+                      <el-switch v-model="config.enableLinkage" />
+                    </el-form-item>
                   </div>
                 </div>
 
@@ -1113,6 +1336,11 @@ async function fullscreen() {
 .group-label { color: var(--el-color-primary); font-size: 12px; }
 .screen-item.selected { outline: 2px solid var(--screen-accent); }
 .screen-text { white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; height: 100%; }
+.screen-image { width: 100%; height: 100%; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.screen-image img { width: 100%; height: 100%; display: block; }
+.image-placeholder { width: 100%; height: 100%; display: grid; place-items: center; border: 1px dashed rgba(148, 163, 184, .45); color: var(--bi-sub-text, #94a3b8); font-size: 12px; padding: 8px; text-align: center; }
+.screen-clock { width: 100%; height: 100%; display: flex; align-items: center; padding: 0 8px; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+.screen-filter { width: 100%; height: 100%; display: flex; align-items: center; padding: 2px 6px; }
 .screen-item.screen-border:not(.editing-item) { pointer-events: none; }
 .screen-item.line { background: linear-gradient(var(--screen-accent), var(--screen-accent)) center / 100% 2px no-repeat; }
 .resize-grip { position: absolute; bottom: 0; right: 0; border: 0; padding: 0; width: 22px; height: 22px; background: var(--screen-accent); cursor: nwse-resize; pointer-events: auto !important; }
