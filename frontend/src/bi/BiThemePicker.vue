@@ -31,15 +31,16 @@ function pick(id) {
 
 <style scoped>
 .theme-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-.theme-grid.compact { gap: 6px; }
-.theme-card { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid #e4e7ed; border-radius: 4px; background: #fff; cursor: pointer; text-align: left; }
-.theme-card.slim { flex-direction: row; align-items: center; gap: 7px; height: 36px; padding: 0 8px; }
-.theme-card.active { border-color: var(--el-color-primary, #409eff); background: var(--el-color-primary-light-9, #ecf5ff); }
-.theme-card.slim.active .theme-name { color: var(--el-color-primary, #409eff); font-weight: 600; }
+.theme-grid.compact { gap: 8px; }
+.theme-card { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid #e4e7ed; border-radius: 6px; background: #fff; cursor: pointer; text-align: left; transition: all .15s ease; }
+.theme-card.slim { flex-direction: row; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid #e6ecf4; background: #f8fafc; }
+.theme-card.slim:hover { border-color: #bfdbfe; background: #f0f7ff; }
+.theme-card.active { border: 1.5px solid #3b82f6; background: #eff6ff; box-shadow: 0 1px 4px rgba(59, 130, 246, .14); }
+.theme-card.slim.active .theme-name { color: #1d4ed8; font-weight: 600; }
 .theme-swatch { position: relative; height: 54px; border-radius: 4px; overflow: hidden; display: block; }
 .sw-panel { position: absolute; left: 6px; top: 6px; right: 6px; height: 24px; border: 1px solid; border-radius: 3px; }
 .sw-dot { position: absolute; bottom: 6px; width: 10px; height: 10px; border-radius: 50%; }
-.slim-swatch { position: relative; width: 18px; height: 18px; border-radius: 3px; border: 1px solid rgba(15, 23, 42, .16); flex: none; overflow: hidden; }
-.slim-dot { position: absolute; right: 2px; bottom: 2px; width: 6px; height: 6px; border-radius: 50%; }
-.theme-name { font-size: 12px; color: var(--el-text-color-primary, #303133); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slim-swatch { position: relative; width: 18px; height: 18px; border-radius: 4px; border: 1px solid rgba(15, 23, 42, .14); flex: none; display: grid; place-items: center; overflow: hidden; }
+.slim-dot { width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255, 255, 255, .4); }
+.theme-name { font-size: 12px; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

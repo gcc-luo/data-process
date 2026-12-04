@@ -55,8 +55,13 @@ const leftTab = ref('components')
 const rightTab = ref('canvas')
 const leftCollapsed = ref(false)
 const rightCollapsed = ref(false)
+const openSections = ref({ theme: true, size: true, bg: true, guides: true, appearance: true, typo: true, layout: true })
 let observer
 let gesture
+
+function toggleSection(key) {
+  openSections.value[key] = !openSections.value[key]
+}
 
 const COMPONENT_ICONS = Object.freeze({
   chart: 'M4 20h16M7 16V9M12 16V5M17 16v-4',
@@ -536,21 +541,45 @@ async function fullscreen() {
       <header class="screen-toolbar">
         <div class="tb-group">
           <template v-if="editing">
-            <el-button size="small" @click="close" :disabled="saving">← 退出编辑</el-button>
-            <strong class="tb-title">{{ screen.name }}</strong>
+            <div class="studio-brand">
+              <svg viewBox="0 0 24 24" class="brand-svg" aria-hidden="true">
+                <path d="M12 2L3 7l9 5 9-5-9-5z" fill="#3b82f6" />
+                <path d="M3 12l9 5 9-5" stroke="#2563eb" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M3 17l9 5 9-5" stroke="#60a5fa" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>大屏可视化编辑器</span>
+            </div>
             <span class="tb-divider" />
-            <el-button size="small" :type="!leftCollapsed ? 'primary' : 'default'" plain @click="leftCollapsed = !leftCollapsed">◧ 左侧栏</el-button>
+            <button type="button" class="tb-btn" :disabled="saving" @click="close">
+              <svg viewBox="0 0 24 24"><path d="M19 12H5m6-6l-6 6 6 6" /></svg>
+              <span>退出编辑</span>
+            </button>
+            <strong class="tb-title">{{ screen.name }}</strong>
+            <button type="button" class="tb-btn tb-toggle" :class="{ active: !leftCollapsed }" @click="leftCollapsed = !leftCollapsed">
+              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><line x1="9" y1="4" x2="9" y2="20" /></svg>
+              <span>左侧栏</span>
+            </button>
           </template>
           <strong v-else class="tb-title">{{ screen.name }}</strong>
         </div>
 
         <div v-if="editing" class="tb-group tb-center">
-          <el-button size="small" :disabled="saving || historyIndex <= 0" @click="travelHistory(-1)">撤销</el-button>
-          <el-button size="small" :disabled="saving || historyIndex >= history.length - 1" @click="travelHistory(1)">重做</el-button>
-          <span class="tb-divider" />
-          <el-checkbox v-model="snapping">吸附</el-checkbox>
+          <button type="button" class="tb-btn" :disabled="saving || historyIndex <= 0" @click="travelHistory(-1)">
+            <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+            <span>撤销</span>
+          </button>
+          <button type="button" class="tb-btn" :disabled="saving || historyIndex >= history.length - 1" @click="travelHistory(1)">
+            <svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+            <span>重做</span>
+          </button>
+          <label class="tb-btn tb-check" :class="{ active: snapping }">
+            <el-checkbox v-model="snapping">吸附</el-checkbox>
+          </label>
           <el-dropdown trigger="click" :disabled="!canArrange">
-            <el-button size="small" :disabled="!canArrange">对齐与分布</el-button>
+            <button type="button" class="tb-btn" :disabled="!canArrange">
+              <svg viewBox="0 0 24 24"><line x1="4" y1="4" x2="4" y2="20" /><rect x="8" y="6" width="12" height="5" rx="1" /><rect x="8" y="13" width="8" height="5" rx="1" /></svg>
+              <span>对齐与分布</span>
+            </button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item v-for="option in [
@@ -562,16 +591,31 @@ async function fullscreen() {
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <el-button size="small" :disabled="!canArrange" @click="changeGroup(true)">组合</el-button>
-          <el-button size="small" :disabled="!canUngroup" @click="changeGroup(false)">解组</el-button>
-          <el-button size="small" :disabled="saving" @click="loadShowcase">载入示例布局</el-button>
+          <button type="button" class="tb-btn" :disabled="!canArrange" @click="changeGroup(true)">
+            <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1" /><rect x="13" y="4" width="7" height="7" rx="1" /><rect x="4" y="13" width="7" height="7" rx="1" /><rect x="13" y="13" width="7" height="7" rx="1" /></svg>
+            <span>组合</span>
+          </button>
+          <button type="button" class="tb-btn" :disabled="!canUngroup" @click="changeGroup(false)">
+            <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2" /><rect x="8" y="8" width="8" height="8" rx="1" /></svg>
+            <span>解组</span>
+          </button>
+          <button type="button" class="tb-btn" :disabled="saving" @click="loadShowcase">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M10 10v10" /></svg>
+            <span>载入示例布局</span>
+          </button>
         </div>
 
         <div class="tb-group toolbar-actions">
           <template v-if="editing">
-            <el-button size="small" :type="!rightCollapsed ? 'primary' : 'default'" plain @click="rightCollapsed = !rightCollapsed">◨ 属性栏</el-button>
-            <el-button v-if="published" size="small" :disabled="saving" @click="restorePublished">恢复已发布</el-button>
-            <el-button size="small" type="primary" :loading="saving" @click="save">保存草稿</el-button>
+            <button type="button" class="tb-btn tb-toggle" :class="{ active: !rightCollapsed }" @click="rightCollapsed = !rightCollapsed">
+              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><line x1="15" y1="4" x2="15" y2="20" /></svg>
+              <span>属性栏</span>
+            </button>
+            <button v-if="published" type="button" class="tb-btn" :disabled="saving" @click="restorePublished">恢复已发布</button>
+            <button type="button" class="tb-btn tb-primary" :disabled="saving" @click="save">
+              <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></svg>
+              <span>{{ saving ? '保存中...' : '保存草稿' }}</span>
+            </button>
           </template>
           <template v-else>
             <el-button @click="refreshKey++">刷新数据</el-button>
@@ -713,9 +757,12 @@ async function fullscreen() {
               <template v-if="rightTab === 'prop'">
                 <div v-if="!item" class="dock-empty">请在画布或「图层」中选择一个组件</div>
                 <template v-else>
-                  <div class="sec-card">
-                    <div class="sec-head">外观与内容</div>
-                    <div class="sec-body">
+                  <div class="prop-section">
+                    <button type="button" class="prop-section-head" @click="toggleSection('appearance')">
+                      <span>外观与内容</span>
+                      <svg viewBox="0 0 24 24" :class="{ open: openSections.appearance }"><path d="M6 9l6 6 6-6" /></svg>
+                    </button>
+                    <div v-show="openSections.appearance" class="prop-section-body">
                       <el-form-item label="图层名称"><el-input v-model="item.name" maxlength="128" :disabled="item.locked" /></el-form-item>
                       <el-form-item v-if="item.type === 'text'" label="显示文本">
                         <el-input v-model="item.text" type="textarea" :rows="3" :disabled="item.locked" />
@@ -758,9 +805,12 @@ async function fullscreen() {
                     </div>
                   </div>
 
-                  <div v-if="item.type === 'text' || isDecorationType(item.type)" class="sec-card">
-                    <div class="sec-head">排版与动效</div>
-                    <div class="sec-body">
+                  <div v-if="item.type === 'text' || isDecorationType(item.type)" class="prop-section">
+                    <button type="button" class="prop-section-head" @click="toggleSection('typo')">
+                      <span>排版与动效</span>
+                      <svg viewBox="0 0 24 24" :class="{ open: openSections.typo }"><path d="M6 9l6 6 6-6" /></svg>
+                    </button>
+                    <div v-show="openSections.typo" class="prop-section-body">
                       <template v-if="item.type === 'text' || item.type !== 'screen-border'">
                         <div class="geometry">
                           <el-form-item label="字号"><el-input-number v-model="item.fontSize" :min="8" :max="240" :controls="false" :disabled="item.locked" /></el-form-item>
@@ -807,9 +857,12 @@ async function fullscreen() {
                     </div>
                   </div>
 
-                  <div class="sec-card">
-                    <div class="sec-head">位置与尺寸</div>
-                    <div class="sec-body">
+                  <div class="prop-section">
+                    <button type="button" class="prop-section-head" @click="toggleSection('layout')">
+                      <span>位置与尺寸</span>
+                      <svg viewBox="0 0 24 24" :class="{ open: openSections.layout }"><path d="M6 9l6 6 6-6" /></svg>
+                    </button>
+                    <div v-show="openSections.layout" class="prop-section-body">
                       <div class="geometry">
                         <el-form-item v-for="(label, key) in { x: 'X', y: 'Y', width: '宽度', height: '高度' }" :key="key" :label="label">
                           <el-input-number v-model="item[key]" :min="['x', 'y'].includes(key) ? 0 : 1"
@@ -823,16 +876,22 @@ async function fullscreen() {
               </template>
 
               <template v-else>
-                <div class="sec-card">
-                  <div class="sec-head">主题风格</div>
-                  <div class="sec-body">
+                <div class="prop-section">
+                  <button type="button" class="prop-section-head" @click="toggleSection('theme')">
+                    <span>主题风格</span>
+                    <svg viewBox="0 0 24 24" :class="{ open: openSections.theme }"><path d="M6 9l6 6 6-6" /></svg>
+                  </button>
+                  <div v-show="openSections.theme" class="prop-section-body">
                     <BiThemePicker v-model="config.themeId" compact />
                   </div>
                 </div>
 
-                <div class="sec-card">
-                  <div class="sec-head">尺寸与页面</div>
-                  <div class="sec-body">
+                <div class="prop-section">
+                  <button type="button" class="prop-section-head" @click="toggleSection('size')">
+                    <span>尺寸与页面</span>
+                    <svg viewBox="0 0 24 24" :class="{ open: openSections.size }"><path d="M6 9l6 6 6-6" /></svg>
+                  </button>
+                  <div v-show="openSections.size" class="prop-section-body">
                     <el-form-item label="大屏名称"><el-input v-model="screen.name" maxlength="128" /></el-form-item>
                     <div class="geometry">
                       <el-form-item label="画布宽度"><el-input-number v-model="config.width" :min="320" :max="7680" :precision="0" :controls="false" /></el-form-item>
@@ -840,16 +899,20 @@ async function fullscreen() {
                     </div>
                     <div class="preset-pills">
                       <button v-for="[pw, ph] in [[1920, 1080], [2560, 1440], [3840, 2160]]" :key="pw" type="button"
-                        class="preset-pill" @click="applyResolution(pw, ph)">{{ pw }}×{{ ph }}</button>
+                        class="preset-pill" :class="{ active: config.width === pw && config.height === ph }"
+                        @click="applyResolution(pw, ph)">{{ pw }}×{{ ph }}</button>
                     </div>
                     <el-form-item label="当前页面名"><el-input v-model="page.name" maxlength="128" /></el-form-item>
                     <el-button v-if="screen.pages.length > 1" size="small" type="danger" plain @click="removePage">删除页面</el-button>
                   </div>
                 </div>
 
-                <div class="sec-card">
-                  <div class="sec-head">外框与背景</div>
-                  <div class="sec-body">
+                <div class="prop-section">
+                  <button type="button" class="prop-section-head" @click="toggleSection('bg')">
+                    <span>外框与背景</span>
+                    <svg viewBox="0 0 24 24" :class="{ open: openSections.bg }"><path d="M6 9l6 6 6-6" /></svg>
+                  </button>
+                  <div v-show="openSections.bg" class="prop-section-body">
                     <el-form-item label="默认组件外框">
                       <el-select v-model="config.frameId"><el-option v-for="f in FRAMES" :key="f.id" :label="f.label" :value="f.id" /></el-select>
                     </el-form-item>
@@ -872,9 +935,12 @@ async function fullscreen() {
                   </div>
                 </div>
 
-                <div v-if="guideLines.x.length || guideLines.y.length" class="sec-card">
-                  <div class="sec-head">参考线</div>
-                  <div class="sec-body">
+                <div v-if="guideLines.x.length || guideLines.y.length" class="prop-section">
+                  <button type="button" class="prop-section-head" @click="toggleSection('guides')">
+                    <span>参考线</span>
+                    <svg viewBox="0 0 24 24" :class="{ open: openSections.guides }"><path d="M6 9l6 6 6-6" /></svg>
+                  </button>
+                  <div v-show="openSections.guides" class="prop-section-body">
                     <div class="guide-list">
                       <template v-for="axis in ['x', 'y']" :key="axis">
                         <el-tag v-for="position in guideLines[axis]" :key="position" closable @close="removeGuide(axis, position)">
@@ -901,80 +967,119 @@ async function fullscreen() {
 .screen-workspace { height: 100%; display: flex; flex-direction: column; min-height: 0; background: #fff; }
 .draft-placeholder { flex: 1; display: grid; place-items: center; }
 .screen-toolbar {
-  height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between;
-  gap: 8px; padding: 0 12px; background: #fff; border-bottom: 1px solid var(--el-border-color-lighter);
+  height: 54px; flex: none; display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; padding: 0 16px; background: #fff; border-bottom: 1px solid #e8edf5;
 }
-.tb-group { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap; }
-.tb-center { overflow-x: auto; }
-.tb-title { font-size: 14px; font-weight: 600; color: var(--el-text-color-primary); white-space: nowrap; }
-.tb-divider { width: 1px; height: 16px; background: var(--el-border-color-light); margin: 0 2px; flex: none; }
-.toolbar-actions { display: flex; align-items: center; gap: 6px; }
+.studio-brand { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: #1e293b; white-space: nowrap; }
+.brand-svg { width: 22px; height: 22px; flex: none; }
+.tb-group { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: nowrap; }
+.tb-center { overflow-x: auto; padding: 2px 0; }
+.tb-title { font-size: 14px; font-weight: 700; color: #1e293b; white-space: nowrap; padding: 0 2px; }
+.tb-divider { width: 1px; height: 18px; background: #e2e8f0; margin: 0 2px; flex: none; }
+.tb-btn {
+  height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #e6ecf4; background: #fff;
+  color: #475569; font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px;
+  cursor: pointer; white-space: nowrap; transition: all .15s ease;
+}
+.tb-btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.tb-btn:hover:not(:disabled) { border-color: #cbd5e1; background: #f8fafc; color: #1e293b; }
+.tb-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.tb-btn.tb-toggle.active { border-color: #bfdbfe; background: #eff6ff; color: #2563eb; }
+.tb-btn.tb-check { padding: 0 10px; }
+.tb-btn.tb-check :deep(.el-checkbox) { height: auto; color: inherit; font-weight: 500; }
+.tb-btn.tb-primary {
+  border: 0; color: #fff; font-weight: 600;
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, .26);
+}
+.tb-btn.tb-primary:hover:not(:disabled) { filter: brightness(1.06); color: #fff; background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); }
+.toolbar-actions { display: flex; align-items: center; gap: 8px; }
 .screen-body { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); transition: grid-template-columns .18s ease; }
-.screen-body.editing { grid-template-columns: 232px minmax(0, 1fr) 280px; }
-.screen-body.editing.collapse-left { grid-template-columns: 0px minmax(0, 1fr) 280px; }
-.screen-body.editing.collapse-right { grid-template-columns: 232px minmax(0, 1fr) 0px; }
+.screen-body.editing { grid-template-columns: 236px minmax(0, 1fr) 288px; }
+.screen-body.editing.collapse-left { grid-template-columns: 0px minmax(0, 1fr) 288px; }
+.screen-body.editing.collapse-right { grid-template-columns: 236px minmax(0, 1fr) 0px; }
 .screen-body.editing.collapse-left.collapse-right { grid-template-columns: 0px minmax(0, 1fr) 0px; }
+.screen-body.editing.collapse-left .dock-left,
+.screen-body.editing.collapse-right .dock-right { border: 0; }
 .dock { min-height: 0; min-width: 0; display: flex; flex-direction: column; background: #fff; overflow: hidden; }
-.dock-left { border-right: 1px solid var(--el-border-color-lighter); }
-.dock-right { border-left: 1px solid var(--el-border-color-lighter); }
+.dock-left { border-right: 1px solid #e8edf5; }
+.dock-right { border-left: 1px solid #e8edf5; }
 .dock-tabs {
-  flex: none; height: 38px; padding: 0 10px; border-bottom: 1px solid var(--el-border-color-lighter);
-  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; align-items: center; background: #fafbfc;
+  flex: none; height: 44px; padding: 0 12px; border-bottom: 1px solid #eef2f7;
+  display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; background: #fff;
 }
 .dock-tab {
-  height: 28px; border: 0; border-radius: 4px; background: transparent;
-  color: var(--el-text-color-regular); font-size: 12px; font-weight: 500; cursor: pointer;
+  position: relative; border: 0; background: transparent; color: #64748b;
+  font-size: 13px; font-weight: 500; cursor: pointer; transition: color .15s;
 }
-.dock-tab.active {
-  background: #fff; color: var(--el-color-primary); font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
+.dock-tab:hover { color: #334155; }
+.dock-tab.active { color: #2563eb; font-weight: 600; }
+.dock-tab.active::after {
+  content: ""; position: absolute; left: 16%; right: 16%; bottom: 0; height: 2px;
+  border-radius: 2px 2px 0 0; background: #2563eb;
 }
-.dock-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; }
-.dock-empty { padding: 28px 10px; text-align: center; font-size: 12px; color: var(--el-text-color-secondary); }
-.panel-title { font-size: 12px; font-weight: 600; color: var(--el-text-color-secondary); margin: 10px 0 8px; }
+.dock-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; }
+.dock-right .dock-scroll { padding: 0; }
+.dock-empty { padding: 32px 14px; text-align: center; font-size: 12px; color: #94a3b8; }
+.panel-title { font-size: 13px; font-weight: 600; color: #334155; margin: 14px 0 10px; }
 .panel-title:first-child { margin-top: 2px; }
-.tile-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.tile-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .comp-tile {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
-  padding: 10px 6px; border: 1px solid var(--el-border-color-lighter); border-radius: 4px;
-  background: #fafcff; color: var(--el-text-color-primary); font-size: 12px; cursor: pointer; transition: all .14s;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+  padding: 13px 6px; border: 1px solid #e8edf5; border-radius: 8px;
+  background: #fafcff; color: #334155; font-size: 12px; font-weight: 500;
+  cursor: pointer; transition: all .15s ease; box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
 }
-.comp-tile:hover { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
-.comp-tile svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.comp-tile:hover {
+  border-color: #93c5fd; background: #eff6ff; color: #2563eb;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, .1); transform: translateY(-1px);
+}
+.comp-tile svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .guide-list { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .screen-body :deep(.el-button + .el-button) { margin-left: 0; }
 .layer-list { display: flex; flex-direction: column; gap: 4px; }
-.layer-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; border: 1px solid transparent; }
-.layer-row:hover { background: #f5f7fa; }
-.layer-row.active { background: var(--el-color-primary-light-9); border-color: var(--el-color-primary-light-7); }
-.layer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: transparent; color: inherit; border: 0; padding: 4px 2px; font-size: 12px; cursor: pointer; }
-.layer-name[aria-pressed=true] { color: var(--el-color-primary); font-weight: 500; }
-.layer-icon-btn { width: 22px; height: 22px; flex: none; padding: 0; border: 0; background: transparent; color: var(--el-text-color-secondary); cursor: pointer; display: grid; place-items: center; border-radius: 3px; }
-.layer-icon-btn:hover { background: #eaf1fa; color: var(--el-color-primary); }
+.layer-row { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; border: 1px solid transparent; }
+.layer-row:hover { background: #f8fafc; }
+.layer-row.active { background: #eff6ff; border-color: #bfdbfe; }
+.layer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: transparent; color: #334155; border: 0; padding: 4px 2px; font-size: 12px; cursor: pointer; }
+.layer-name[aria-pressed=true] { color: #2563eb; font-weight: 600; }
+.layer-icon-btn { width: 24px; height: 24px; flex: none; padding: 0; border: 0; background: transparent; color: #94a3b8; cursor: pointer; display: grid; place-items: center; border-radius: 4px; }
+.layer-icon-btn:hover { background: #e0f2fe; color: #2563eb; }
 .layer-icon-btn.muted { opacity: 0.4; }
-.layer-icon-btn.locked { color: #e6a23c; }
+.layer-icon-btn.locked { color: #f59e0b; }
 .layer-icon-btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; }
 .layer-footer {
-  flex: none; padding: 8px 10px; border-top: 1px solid var(--el-border-color-lighter);
-  background: #fafbfc; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+  flex: none; padding: 10px 12px; border-top: 1px solid #eef2f7;
+  background: #f8fafc; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
 }
-.sec-card { border: 1px solid var(--el-border-color-lighter); border-radius: 4px; margin-bottom: 10px; overflow: hidden; }
-.sec-head { padding: 7px 10px; background: #f8fafc; border-bottom: 1px solid var(--el-border-color-lighter); font-size: 12px; font-weight: 600; color: var(--el-text-color-primary); }
-.sec-body { padding: 10px; display: flex; flex-direction: column; gap: 6px; }
-.sec-body :deep(.el-form-item) { margin-bottom: 6px; }
-.sec-body :deep(.el-form-item:last-child) { margin-bottom: 0; }
-.preset-pills { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 4px; }
-.preset-pill { padding: 2px 7px; font-size: 11px; border: 1px solid var(--el-border-color); border-radius: 3px; background: #f5f7fa; color: var(--el-text-color-regular); cursor: pointer; }
-.preset-pill:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
+.prop-section { border-bottom: 1px solid #eef2f7; }
+.prop-section-head {
+  width: 100%; border: 0; background: transparent; padding: 12px 14px;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 13px; font-weight: 600; color: #1e293b; cursor: pointer;
+}
+.prop-section-head:hover { background: #fafcff; }
+.prop-section-head svg { width: 14px; height: 14px; stroke: #94a3b8; fill: none; stroke-width: 2; transition: transform .15s; }
+.prop-section-head svg.open { transform: rotate(180deg); }
+.prop-section-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 6px; }
+.prop-section-body :deep(.el-form-item) { margin-bottom: 8px; }
+.prop-section-body :deep(.el-form-item:last-child) { margin-bottom: 0; }
+.prop-section-body :deep(.el-form-item__label) { font-size: 12px; color: #64748b; padding-bottom: 4px; }
+.prop-section-body :deep(.el-input__wrapper),
+.prop-section-body :deep(.el-select__wrapper) { border-radius: 7px; box-shadow: 0 0 0 1px #e2e8f0 inset; }
+.preset-pills { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 6px; }
+.preset-pill { padding: 4px 9px; font-size: 11px; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; color: #64748b; cursor: pointer; transition: all .14s; }
+.preset-pill:hover { border-color: #93c5fd; color: #2563eb; }
+.preset-pill.active { border-color: #93c5fd; background: #eff6ff; color: #2563eb; font-weight: 600; }
 .geometry { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
 .geometry :deep(.el-input-number) { width: 100%; }
 .stage-column { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.screen-stage { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: safe center; background: #1b2838; position: relative; }
+.screen-stage { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: safe center; background: #eef3f9; position: relative; }
 .screen-stage.projecting { position: fixed; inset: 0; z-index: 3000; background: #000; }
 .exit-projection { position: absolute; top: 12px; right: 12px; }
 .stage-surface { position: relative; flex: none; }
-.stage-surface.rulers { margin: 24px 6px 6px 24px; }
-.screen-canvas { position: absolute; inset: 0 auto auto 0; transform-origin: top left; color: var(--screen-text); overflow: hidden; }
+.stage-surface.rulers { margin: 24px 8px 8px 24px; }
+.screen-canvas { position: absolute; inset: 0 auto auto 0; transform-origin: top left; color: var(--screen-text); overflow: hidden; border-radius: 2px; box-shadow: 0 10px 30px rgba(15, 23, 42, .16); }
 .screen-item { position: absolute; box-sizing: border-box; }
 .screen-item.draggable { touch-action: none; cursor: move; }
 .screen-item.draggable > :deep(*) { pointer-events: none; }
@@ -988,31 +1093,33 @@ async function fullscreen() {
 .screen-item.screen-border:not(.editing-item) { pointer-events: none; }
 .screen-item.line { background: linear-gradient(var(--screen-accent), var(--screen-accent)) center / 100% 2px no-repeat; }
 .resize-grip { position: absolute; bottom: 0; right: 0; border: 0; padding: 0; width: 22px; height: 22px; background: var(--screen-accent); cursor: nwse-resize; pointer-events: auto !important; }
-.ruler { position: absolute; overflow: hidden; background: #dbe4ec; color: #293b4b; font: 10px system-ui; cursor: crosshair; }
+.ruler { position: absolute; overflow: hidden; background: #f8fafc; color: #64748b; font: 10px system-ui; cursor: crosshair; }
 .ruler span { position: absolute; pointer-events: none; padding: 2px; }
-.ruler-x { bottom: 100%; left: 0; right: 0; height: 19px; }
-.ruler-x span { border-left: 1px solid #8497aa; }
-.ruler-y { right: 100%; top: 0; bottom: 0; width: 19px; }
-.ruler-y span { border-top: 1px solid #8497aa; writing-mode: vertical-rl; }
+.ruler-x { bottom: 100%; left: 0; right: 0; height: 20px; border-bottom: 1px solid #e2e8f0; }
+.ruler-x span { border-left: 1px solid #cbd5e1; }
+.ruler-y { right: 100%; top: 0; bottom: 0; width: 20px; border-right: 1px solid #e2e8f0; }
+.ruler-y span { border-top: 1px solid #cbd5e1; writing-mode: vertical-rl; }
 .guide { position: absolute; pointer-events: none; background: #efb944; z-index: 999; }
 .guide.x { top: 0; bottom: 0; width: 1px; }
 .guide.y { left: 0; right: 0; height: 1px; }
 .guide.snap { background: #49e4dc; }
 .stage-bottom {
-  height: 36px; flex: none; display: flex; align-items: center; justify-content: space-between;
-  gap: 8px; padding: 0 12px; background: #fff; border-top: 1px solid var(--el-border-color-lighter);
+  height: 46px; flex: none; display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 0 16px; background: #fff; border-top: 1px solid #e8edf5;
 }
-.page-tabs { display: flex; align-items: center; gap: 6px; overflow: auto; }
-.zoom-bar { display: flex; align-items: center; gap: 4px; flex: none; }
-.zoom-select { width: 128px; }
+.page-tabs { display: flex; align-items: center; gap: 8px; overflow: auto; }
+.page-tabs :deep(.el-button) { border-radius: 7px; }
+.zoom-bar { display: flex; align-items: center; gap: 6px; flex: none; }
+.zoom-bar :deep(.el-button), .zoom-bar :deep(.el-select__wrapper) { border-radius: 7px; }
+.zoom-select { width: 132px; }
 .fullscreen-pages { display: flex; gap: 6px; position: absolute; bottom: 12px; }
 .exit-projection, .fullscreen-pages button { color: white; background: #202d40; border: 1px solid #8497aa; padding: 5px 10px; cursor: pointer; }
 .fullscreen-pages button[aria-pressed=true] { background: #225d79; }
 @media (max-width: 1120px) {
-  .screen-body.editing { grid-template-columns: 200px minmax(0, 1fr) 248px; }
+  .screen-body.editing { grid-template-columns: 204px minmax(0, 1fr) 256px; }
 }
 @media (max-width: 760px) {
-  .screen-toolbar { height: auto; padding: 6px 10px; flex-wrap: wrap; }
+  .screen-toolbar { height: auto; padding: 8px 10px; flex-wrap: wrap; }
   .screen-body.editing { display: flex; flex-direction: column; overflow: auto; }
   .stage-column { min-height: 320px; }
   .dock { flex: none; max-height: 260px; }
