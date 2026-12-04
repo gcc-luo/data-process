@@ -169,6 +169,10 @@ public class BiScreenStore {
         return Objects.requireNonNull(key.getKey()).longValue();
     }
 
+    private static final Set<String> ALLOWED_ITEM_TYPES = Set.of(
+            "text", "frame", "line", "chart",
+            "header", "section-title", "screen-border", "kpi-badge", "ring");
+
     private static String validate(SaveScreenRequest req) {
         String name = req.name() == null ? "" : req.name().trim();
         if (name.isEmpty() || name.length() > 128 || description(req).length() > 1000) {
@@ -191,7 +195,7 @@ public class BiScreenStore {
             Set<String> itemIds = new HashSet<>();
             for (JsonNode item : page.path("items")) {
                 if (!validIdentity(item, itemIds)
-                        || !List.of("text", "frame", "line", "chart").contains(item.path("type").asText())
+                        || !ALLOWED_ITEM_TYPES.contains(item.path("type").asText())
                         || !integerBetween(item.path("x"), 0, 7680)
                         || !integerBetween(item.path("y"), 0, 7680)
                         || !integerBetween(item.path("width"), 1, 7680)

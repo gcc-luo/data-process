@@ -1,4 +1,10 @@
 import { normalizeThemeId } from './bi-theme.js'
+import {
+  DEFAULT_TEXT_STYLE,
+  buildShowcasePageItems as buildShowcaseItems,
+  defaultDecorationProps,
+  isDecorationType,
+} from './bi-decoration-model.js'
 
 export const screenThemes = {
   ocean: { label: '深海', background: '#101e32', foreground: '#e3eef9', accent: '#56c6d5', chart: 'dark' },
@@ -6,7 +12,32 @@ export const screenThemes = {
   paper: { label: '浅白', background: '#f4f7fa', foreground: '#20394d', accent: '#287598', chart: 'light' },
 }
 
-export const screenComponents = { text: '文本', frame: '装饰边框', line: '装饰线', chart: '图表' }
+export const screenComponents = {
+  text: '文本',
+  frame: '装饰边框',
+  line: '装饰线',
+  chart: '图表',
+  header: '顶部标题栏',
+  'section-title': '分区标题',
+  'screen-border': '整屏边框',
+  'kpi-badge': '指标标签',
+  ring: '圆环装饰',
+}
+
+export const BASIC_COMPONENTS = Object.freeze([
+  ['chart', '图表'],
+  ['text', '文本'],
+  ['frame', '装饰边框'],
+  ['line', '装饰线'],
+])
+
+export const DECORATION_COMPONENTS = Object.freeze([
+  ['header', '顶部标题栏'],
+  ['section-title', '分区标题'],
+  ['screen-border', '整屏边框'],
+  ['kpi-badge', '指标标签'],
+  ['ring', '圆环装饰'],
+])
 
 export function defaultScreenConfig() {
   return { width: 1920, height: 1080, themeId: 'deep-space', frameId: 'corner', background: { mode: 'theme' } }
@@ -30,15 +61,64 @@ export function createPage(number) {
   return { id: newId(), name: `页面 ${number}`, items: [], guides: { x: [], y: [] } }
 }
 
-export function createScreenItem(type, config, chart) {
+export function createScreenItem(type, config = { width: 1920, height: 1080 }, chart) {
+  const w = Number(config?.width) || 1920
+  const h = Number(config?.height) || 1080
+  const base = { id: newId(), type, name: chart?.name || screenComponents[type] || type }
+
+  if (type === 'header') {
+    return { ...base, x: 0, y: 0, width: w, height: Math.min(h, 96), ...defaultDecorationProps('header') }
+  }
+  if (type === 'section-title') {
+    return { ...base, x: 40, y: Math.min(h - 42, 120), width: Math.min(w - 80, 420), height: 42, ...defaultDecorationProps('section-title') }
+  }
+  if (type === 'screen-border') {
+    return { ...base, x: 0, y: 0, width: w, height: h, ...defaultDecorationProps('screen-border') }
+  }
+  if (type === 'kpi-badge') {
+    return { ...base, x: 80, y: Math.min(h - 108, 180), width: Math.min(w - 80, 240), height: 108, ...defaultDecorationProps('kpi-badge') }
+  }
+  if (type === 'ring') {
+    const size = Math.min(w, h, 380)
+    return {
+      ...base,
+      x: Math.max(0, Math.round((w - size) / 2)),
+      y: Math.max(0, Math.round((h - size) / 2)),
+      width: size,
+      height: size,
+      ...defaultDecorationProps('ring'),
+    }
+  }
+  if (type === 'frame') {
+    return { ...base, x: 40, y: 40, width: Math.min(w - 40, 440), height: Math.min(h - 40, 280), frameId: 'corner', opacity: 1 }
+  }
+  if (type === 'text') {
+    return {
+      ...base,
+      x: 40,
+      y: 40,
+      width: Math.min(w - 40, 360),
+      height: 80,
+      text: '文本',
+      fontSize: 36,
+      ...DEFAULT_TEXT_STYLE,
+    }
+  }
   return {
-    id: newId(), type, name: chart?.name || screenComponents[type],
-    x: 40, y: 40, width: Math.min(config.width - 40, type === 'chart' ? 480 : 360),
+    ...base,
+    x: 40,
+    y: 40,
+    width: Math.min(w - 40, type === 'chart' ? 480 : 360),
     height: type === 'chart' ? 280 : 80,
-    ...(type === 'text' ? { text: '文本', fontSize: 36 } : {}),
     ...(chart ? { chart } : {}),
   }
 }
+
+export function buildShowcasePageItems(config) {
+  return buildShowcaseItems(config, newId)
+}
+
+export { isDecorationType }
 
 export function snapPosition(value, size, targets, threshold) {
   let best = { value, distance: threshold, guide: null }
@@ -51,6 +131,7 @@ export function snapPosition(value, size, targets, threshold) {
   }
   return best
 }
+
 export function itemBounds(items) {
   const left = Math.min(...items.map(item => item.x))
   const top = Math.min(...items.map(item => item.y))

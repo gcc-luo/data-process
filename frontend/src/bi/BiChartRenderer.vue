@@ -31,6 +31,50 @@ const isEcharts = computed(() => !['KPI', 'TABLE', 'PIVOT'].includes(chartType.v
 const isSheet = computed(() => chartType.value === 'TABLE' || chartType.value === 'PIVOT')
 const styleConfig = computed(() => props.chart?.styleConfig || {})
 const kpi = computed(() => (chartType.value === 'KPI' && result.value ? buildKpiView(result.value, styleConfig.value) : null))
+const displayedKpiValue = ref('--')
+let kpiRafId = null
+
+function updateKpiDisplay(view) {
+  if (kpiRafId != null) {
+    cancelAnimationFrame(kpiRafId)
+    kpiRafId = null
+  }
+  if (!view || !view.hasData) {
+    displayedKpiValue.value = '--'
+    return
+  }
+  const animate = styleConfig.value.animateValue !== false
+  const reduceMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  const targetNum = typeof view.value === 'number' ? view.value : Number(view.value)
+  if (!animate || reduceMotion || !Number.isFinite(targetNum)) {
+    displayedKpiValue.value = view.formattedValue
+    return
+  }
+  const prefix = styleConfig.value.kpiPrefix ?? ''
+  const suffix = styleConfig.value.kpiSuffix ?? ''
+  const rawDec = Number(styleConfig.value.kpiDecimals)
+  const decimals = Number.isInteger(rawDec) && rawDec >= 0 ? rawDec : 0
+  const start = performance.now()
+  const duration = 650
+  const tick = now => {
+    const t = Math.min(1, (now - start) / duration)
+    const eased = 1 - Math.pow(1 - t, 3)
+    const cur = (targetNum * eased).toLocaleString('en-US', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    })
+    displayedKpiValue.value = `${prefix}${cur}${suffix}`
+    if (t < 1) {
+      kpiRafId = requestAnimationFrame(tick)
+    } else {
+      displayedKpiValue.value = view.formattedValue
+      kpiRafId = null
+    }
+  }
+  kpiRafId = requestAnimationFrame(tick)
+}
+
+watch(kpi, updateKpiDisplay, { immediate: true })
 const drillFields = computed(() => props.chart?.queryConfig?.drillFields || [])
 const showTitle = computed(() => styleConfig.value.showTitle !== false)
 const canDrillDown = computed(() => drillFields.value.length > 0 && drillPath.value.length < drillFields.value.length)
@@ -155,6 +199,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   requestSeq++
+  if (kpiRafId != null) cancelAnimationFrame(kpiRafId)
   if (observer) observer.disconnect()
   disposeViews()
 })
@@ -179,7 +224,7 @@ defineExpose({ reload: load, drillDown, drillTo })
       <div v-if="errorText" class="renderer-error">{{ errorText }}</div>
       <div v-else-if="kpi" class="kpi-view">
         <div class="kpi-label">{{ kpi.label }}</div>
-        <div class="kpi-value">{{ kpi.hasData ? kpi.formattedValue : '--' }}</div>
+        <div class="kpi-value">{{ kpi.hasData ? displayedKpiValue : '--' }}</div>
         <div v-if="kpi.subMetrics.length" class="kpi-subs">
           <span v-for="m in kpi.subMetrics" :key="m.key">{{ m.label }}：{{ m.formattedValue }}</span>
         </div>

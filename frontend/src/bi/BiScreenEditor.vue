@@ -3,12 +3,27 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BiChartDesigner from './BiChartDesigner.vue'
 import BiChartRenderer from './BiChartRenderer.vue'
+import BiDecoration from './BiDecoration.vue'
 import BiFrame, { FRAMES } from './BiFrame.vue'
 import BiThemePicker from './BiThemePicker.vue'
 import { resolveTheme, themeToCssVars } from './bi-theme.js'
 import { BACKGROUND_PRESETS, PATTERNS, buildBackgroundStyle, validateImageSource } from './bi-background.js'
+import { DECORATION_TYPES, FONT_FAMILIES, buildTextStyle } from './bi-decoration-model.js'
 import { biScreenApi } from './bi-screen-api.js'
-import { normalizeScreenConfig, arrangeUnits, createPage, createScreenItem, itemBounds, newId, screenComponents, screenThemes, selectionUnits, snapPosition } from './bi-screen-model.js'
+import {
+  BASIC_COMPONENTS,
+  DECORATION_COMPONENTS,
+  arrangeUnits,
+  buildShowcasePageItems,
+  createPage,
+  createScreenItem,
+  isDecorationType,
+  itemBounds,
+  newId,
+  normalizeScreenConfig,
+  selectionUnits,
+  snapPosition,
+} from './bi-screen-model.js'
 
 const props = defineProps({
   screenId: { type: Number, required: true },
@@ -220,6 +235,24 @@ function addItem(type, chart) {
   const created = createScreenItem(type, config.value, chart)
   page.value.items.push(created)
   selection.value = [created.id]
+}
+
+async function loadShowcase() {
+  if (!page.value) return
+  if (page.value.items.length > 0) {
+    try {
+      await ElMessageBox.confirm('载入示例布局将替换当前页面的全部组件，是否继续？', '载入示例布局', {
+        type: 'warning',
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+      })
+    } catch {
+      return
+    }
+  }
+  page.value.items = buildShowcasePageItems(config.value)
+  selection.value = []
+  ElMessage.success('已载入示例大屏布局')
 }
 
 function duplicateItem() {
@@ -473,6 +506,7 @@ async function fullscreen() {
         <strong>{{ screen.name }}</strong>
         <div class="toolbar-actions">
           <template v-if="editing">
+            <el-button :disabled="saving" @click="loadShowcase">载入示例布局</el-button>
             <el-button :disabled="saving || historyIndex <= 0" @click="travelHistory(-1)">撤销</el-button>
             <el-button :disabled="saving || historyIndex >= history.length - 1" @click="travelHistory(1)">重做</el-button>
             <el-button v-if="published" :disabled="saving" @click="restorePublished">恢复已发布版本</el-button>
@@ -488,10 +522,15 @@ async function fullscreen() {
       </header>
       <div class="screen-body" :class="{ editing }" :inert="saving">
         <aside v-if="editing" class="screen-panel" aria-label="图层和组件">
-          <div class="panel-title">添加组件</div>
+          <div class="panel-title">基础与图表</div>
           <div class="add-components">
-            <el-button v-for="(label, type) in screenComponents" :key="type" size="small"
+            <el-button v-for="[type, label] in BASIC_COMPONENTS" :key="type" size="small"
               @click="type === 'chart' ? openChart() : addItem(type)">{{ label }}</el-button>
+          </div>
+          <div class="panel-title">科技装饰</div>
+          <div class="add-components">
+            <el-button v-for="[type, label] in DECORATION_COMPONENTS" :key="type" size="small"
+              @click="addItem(type)">{{ label }}</el-button>
           </div>
           <div class="panel-title">图层<span v-if="selection.length > 1" class="selection-count">已选 {{ selection.length }} 项</span></div>
           <div v-for="layer in [...page.items].reverse()" :key="layer.id" class="layer-row">
@@ -552,9 +591,11 @@ async function fullscreen() {
               <div class="screen-canvas" :tabindex="editing ? 0 : undefined" :aria-label="editing ? '大屏画布' : undefined" :style="canvasStyle" @pointerdown.self="startMarquee" @pointermove="pointerMove" @pointerup="pointerEnd"
                 @pointercancel="pointerEnd" @lostpointercapture="pointerEnd">
                 <div v-for="layer in page.items.filter(entry => !entry.hidden)" :key="layer.id" class="screen-item"
-                  :class="[{ selected: editing && selection.includes(layer.id), draggable: editing && !layer.locked }, layer.type]"
+                  :class="[{ selected: editing && selection.includes(layer.id), draggable: editing && !layer.locked, 'editing-item': editing }, layer.type]"
                   :style="rectStyle(layer)" @pointerdown="pointerStart($event, layer)">
-                  <div v-if="layer.type === 'text'" class="screen-text" :style="{ fontSize: `${layer.fontSize}px` }">{{ layer.text }}</div>
+                  <div v-if="layer.type === 'text'" class="screen-text" :style="buildTextStyle(layer)">{{ layer.text }}</div>
+                  <BiFrame v-else-if="layer.type === 'frame'" :frame-id="layer.frameId || config.frameId || 'corner'" :opacity="layer.opacity ?? 1" />
+                  <BiDecoration v-else-if="isDecorationType(layer.type)" :item="layer" :theme="theme" />
                   <BiFrame v-else-if="layer.type === 'chart'" :frame-id="frameOf(layer)" :title="layer.chart?.name" :show-title="true"><BiChartRenderer :chart="frameOf(layer) === 'titlebar' ? { ...layer.chart, styleConfig: { ...layer.chart.styleConfig, showTitle: false } } : layer.chart" :theme="theme"
                     :interactive="!editing" :refresh-key="refreshKey" :query-data="biScreenApi.queryChartData" /></BiFrame>
                   <button v-if="editing && item?.id === layer.id && !layer.locked" type="button" class="resize-grip"
@@ -638,7 +679,96 @@ async function fullscreen() {
               </div>
               <template v-if="item.type === 'text'">
                 <el-form-item label="显示文本"><el-input v-model="item.text" type="textarea" :disabled="item.locked" /></el-form-item>
-                <el-form-item label="字号"><el-input-number v-model="item.fontSize" :min="8" :max="240" :disabled="item.locked" /></el-form-item>
+                <div class="geometry">
+                  <el-form-item label="字号"><el-input-number v-model="item.fontSize" :min="8" :max="240" :controls="false" :disabled="item.locked" /></el-form-item>
+                  <el-form-item label="字重">
+                    <el-select v-model="item.fontWeight" :disabled="item.locked">
+                      <el-option label="常规" :value="400" /><el-option label="中等" :value="600" /><el-option label="加粗" :value="700" /><el-option label="特粗" :value="800" />
+                    </el-select>
+                  </el-form-item>
+                </div>
+                <el-form-item label="字体">
+                  <el-select v-model="item.fontFamily" :disabled="item.locked">
+                    <el-option v-for="f in FONT_FAMILIES" :key="f.id" :label="f.label" :value="f.id" />
+                  </el-select>
+                </el-form-item>
+                <div class="geometry">
+                  <el-form-item label="字间距"><el-input-number v-model="item.letterSpacing" :min="0" :max="40" :controls="false" :disabled="item.locked" /></el-form-item>
+                  <el-form-item label="对齐">
+                    <el-select v-model="item.textAlign" :disabled="item.locked">
+                      <el-option label="左对齐" value="left" /><el-option label="居中" value="center" /><el-option label="右对齐" value="right" />
+                    </el-select>
+                  </el-form-item>
+                </div>
+                <div class="geometry">
+                  <el-form-item label="文字颜色"><el-color-picker v-model="item.color" :disabled="item.locked" /></el-form-item>
+                  <el-form-item label="文字发光"><el-switch v-model="item.textGlow" :disabled="item.locked" /></el-form-item>
+                </div>
+              </template>
+              <template v-else-if="item.type === 'frame'">
+                <el-form-item label="边框风格">
+                  <el-select v-model="item.frameId" :disabled="item.locked">
+                    <el-option v-for="f in FRAMES" :key="f.id" :label="f.label" :value="f.id" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="背景透明度">
+                  <el-slider v-model="item.opacity" :min="0.1" :max="1" :step="0.05" :disabled="item.locked" />
+                </el-form-item>
+              </template>
+              <template v-else-if="isDecorationType(item.type)">
+                <el-form-item label="装饰风格">
+                  <el-select v-model="item.variant" :disabled="item.locked">
+                    <el-option v-for="v in DECORATION_TYPES[item.type].variants" :key="v.id" :label="v.label" :value="v.id" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item v-if="item.type !== 'screen-border'" label="标题文本">
+                  <el-input v-model="item.text" maxlength="120" :disabled="item.locked" />
+                </el-form-item>
+                <el-form-item v-if="item.type === 'header'" label="副标题">
+                  <el-input v-model="item.subtitle" maxlength="120" placeholder="可选英文或说明" :disabled="item.locked" />
+                </el-form-item>
+                <template v-if="['kpi-badge', 'ring'].includes(item.type)">
+                  <div class="geometry">
+                    <el-form-item label="指标数值"><el-input v-model="item.value" maxlength="40" :disabled="item.locked" /></el-form-item>
+                    <el-form-item label="单位"><el-input v-model="item.unit" maxlength="16" :disabled="item.locked" /></el-form-item>
+                  </div>
+                </template>
+                <template v-if="item.type !== 'screen-border'">
+                  <div class="geometry">
+                    <el-form-item label="标题字号"><el-input-number v-model="item.fontSize" :min="10" :max="120" :controls="false" :disabled="item.locked" /></el-form-item>
+                    <el-form-item v-if="['kpi-badge', 'ring'].includes(item.type)" label="数值字号">
+                      <el-input-number v-model="item.valueSize" :min="14" :max="160" :controls="false" :disabled="item.locked" />
+                    </el-form-item>
+                    <el-form-item v-else label="字重">
+                      <el-select v-model="item.fontWeight" :disabled="item.locked">
+                        <el-option label="常规" :value="400" /><el-option label="中等" :value="600" /><el-option label="加粗" :value="700" /><el-option label="特粗" :value="800" />
+                      </el-select>
+                    </el-form-item>
+                  </div>
+                  <div class="geometry">
+                    <el-form-item label="字体">
+                      <el-select v-model="item.fontFamily" :disabled="item.locked">
+                        <el-option v-for="f in FONT_FAMILIES" :key="f.id" :label="f.label" :value="f.id" />
+                      </el-select>
+                    </el-form-item>
+                    <el-form-item label="字间距"><el-input-number v-model="item.letterSpacing" :min="0" :max="32" :controls="false" :disabled="item.locked" /></el-form-item>
+                  </div>
+                  <div class="geometry">
+                    <el-form-item label="文字颜色"><el-color-picker v-model="item.color" :disabled="item.locked" /></el-form-item>
+                    <el-form-item label="文字发光"><el-switch v-model="item.textGlow" :disabled="item.locked" /></el-form-item>
+                  </div>
+                </template>
+                <div class="geometry">
+                  <el-form-item label="装饰配色"><el-color-picker v-model="item.accent" :disabled="item.locked" /></el-form-item>
+                  <el-form-item label="开启动画"><el-switch v-model="item.animate" :disabled="item.locked" /></el-form-item>
+                </div>
+                <el-form-item label="发光强度">
+                  <el-slider v-model="item.glow" :min="0" :max="1.5" :step="0.1" :disabled="item.locked" />
+                </el-form-item>
+                <div v-if="['header', 'screen-border', 'ring'].includes(item.type)" class="geometry">
+                  <el-form-item label="描边线宽"><el-input-number v-model="item.strokeWidth" :min="1" :max="8" :controls="false" :disabled="item.locked" /></el-form-item>
+                  <el-form-item v-if="item.animate" label="动画周期(秒)"><el-input-number v-model="item.animSpeed" :min="2" :max="60" :controls="false" :disabled="item.locked" /></el-form-item>
+                </div>
               </template>
               <el-form-item v-if="item.type === 'chart'" label="组件外框">
                 <el-select v-model="item.frameId" clearable placeholder="跟随画布" :disabled="item.locked">
@@ -666,7 +796,7 @@ async function fullscreen() {
 .screen-toolbar { justify-content: space-between; border-bottom: 1px solid var(--el-border-color-lighter); }
 .toolbar-actions { display: flex; flex-wrap: wrap; }
 .screen-body { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); }
-.screen-body.editing { grid-template-columns: 165px minmax(0, 1fr) 210px; }
+.screen-body.editing { grid-template-columns: 182px minmax(0, 1fr) 248px; }
 .screen-panel { min-height: 0; overflow: auto; padding: 12px; background: var(--el-bg-color); }
 .screen-panel:first-child { border-right: 1px solid var(--el-border-color-lighter); }
 .properties { border-left: 1px solid var(--el-border-color-lighter); }
@@ -700,7 +830,7 @@ async function fullscreen() {
 .group-label { color: var(--el-color-primary); font-size: 12px; }
 .screen-item.selected { outline: 2px solid var(--screen-accent); }
 .screen-text { white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; height: 100%; }
-.screen-item.frame { border: 2px solid var(--screen-accent); box-shadow: inset 0 0 20px color-mix(in srgb, var(--screen-accent) 28%, transparent); }
+.screen-item.screen-border:not(.editing-item) { pointer-events: none; }
 .screen-item.line { background: linear-gradient(var(--screen-accent), var(--screen-accent)) center / 100% 2px no-repeat; }
 .resize-grip { position: absolute; bottom: 0; right: 0; border: 0; padding: 0; width: 22px; height: 22px; background: var(--screen-accent); cursor: nwse-resize; pointer-events: auto !important; }
 .ruler { position: absolute; overflow: hidden; background: #dbe4ec; color: #293b4b; font: 10px system-ui; cursor: crosshair; }
