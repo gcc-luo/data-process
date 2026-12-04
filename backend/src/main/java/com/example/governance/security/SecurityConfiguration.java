@@ -51,7 +51,16 @@ public class SecurityConfiguration {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(csrf -> csrf.disable()).requestCache(cache -> cache.disable()).build();
     }
-    @Bean @Order(2) SecurityFilterChain securityFilterChain(HttpSecurity http, UserDetailsService userDetailsService, AuditLog audit, PermissionAuthorizationManager permissions, JdbcTemplate jdbc, SessionRegistry sessionRegistry, OnlineSessions onlineSessions) throws Exception {
+    @Bean @Order(2) SecurityFilterChain publicBiShareChain(HttpSecurity http) throws Exception {
+        return http.securityMatcher("/api/public/bi/shares/**")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/api/public/bi/shares/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/public/bi/shares/**").permitAll()
+                        .anyRequest().denyAll())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .csrf(csrf -> csrf.disable()).requestCache(cache -> cache.disable()).build();
+    }
+    @Bean @Order(3) SecurityFilterChain securityFilterChain(HttpSecurity http, UserDetailsService userDetailsService, AuditLog audit, PermissionAuthorizationManager permissions, JdbcTemplate jdbc, SessionRegistry sessionRegistry, OnlineSessions onlineSessions) throws Exception {
         return http.authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/health", "/api/csrf", "/api/login", "/api/captcha").permitAll()
                 .requestMatchers("/api/session", "/api/session/**", "/api/navigation", "/api/logout").authenticated()

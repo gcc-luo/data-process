@@ -20,7 +20,8 @@ public final class BiChartModels {
             "LINE", "AREA",
             "PIE", "DONUT",
             "SCATTER", "RADAR", "FUNNEL", "GAUGE", "DUAL_AXIS",
-            "KPI", "TABLE", "PIVOT");
+            "KPI", "TABLE", "PIVOT",
+            "SCROLL_TABLE", "LIQUID", "MAP");
 
     public static final Set<String> AGGREGATIONS = Set.of(
             "SUM", "AVG", "COUNT", "COUNT_DISTINCT", "MIN", "MAX");

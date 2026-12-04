@@ -46,6 +46,16 @@ class BiInfrastructureTest {
         assertEquals("bi.dashboard.read", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/charts/field-values"));
         assertEquals("bi.screen.read", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/screens/chart-data"));
         assertEquals("bi.screen.read", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/screens/field-values"));
+        assertEquals("bi.screen.read", PermissionCatalog.permissionFor(HttpMethod.GET, "/api/bi/screens/9/share"));
+        assertEquals("bi.screen.publish", PermissionCatalog.permissionFor(HttpMethod.PUT, "/api/bi/screens/9/share"));
+        assertEquals("bi.screen.publish", PermissionCatalog.permissionFor(HttpMethod.DELETE, "/api/bi/screens/9/share"));
+        assertEquals("bi.screen.read", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/screens/export/excel"));
+        assertEquals("bi.dashboard.read", PermissionCatalog.permissionFor(HttpMethod.GET, "/api/bi/dashboards/9/share"));
+        assertEquals("bi.dashboard.publish", PermissionCatalog.permissionFor(HttpMethod.PUT, "/api/bi/dashboards/9/share"));
+        assertEquals("bi.dashboard.publish", PermissionCatalog.permissionFor(HttpMethod.DELETE, "/api/bi/dashboards/9/share"));
+        assertEquals("bi.dashboard.read", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/charts/export/excel"));
+        assertEquals("配置BI大屏分享", AuditCatalog.actionLabel("bi.screen.share.save"));
+        assertEquals("配置BI仪表板分享", AuditCatalog.actionLabel("bi.dashboard.share.save"));
         assertEquals("bi.dashboard.update", PermissionCatalog.permissionFor(HttpMethod.POST, "/api/bi/charts"));
         assertEquals("bi.dashboard.update", PermissionCatalog.permissionFor(HttpMethod.PUT, "/api/bi/charts/15"));
         assertEquals("bi.dashboard.update", PermissionCatalog.permissionFor(HttpMethod.DELETE, "/api/bi/charts/15"));

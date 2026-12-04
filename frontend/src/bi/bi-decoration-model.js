@@ -125,6 +125,12 @@ export function defaultDecorationProps(type) {
         text: '实时订单数',
         value: '1,286',
         unit: '单',
+        dataMode: 'static',
+        datasetId: null,
+        metricField: '',
+        aggregation: 'SUM',
+        decimals: 0,
+        thousandsSep: true,
         fontSize: 16,
         valueSize: 30,
         fontWeight: 700,
@@ -141,6 +147,12 @@ export function defaultDecorationProps(type) {
         text: '监控总量',
         value: '8,710,000',
         unit: '',
+        dataMode: 'static',
+        datasetId: null,
+        metricField: '',
+        aggregation: 'SUM',
+        decimals: 0,
+        thousandsSep: true,
         fontSize: 20,
         valueSize: 44,
         fontWeight: 700,
@@ -172,6 +184,43 @@ export function buildTextStyle(item = {}) {
     style.textShadow = `0 0 12px ${glowColor}, 0 0 2px ${glowColor}`
   }
   return style
+}
+
+/** Builds a scalar aggregation ChartQueryConfig for dynamic KPI-badge or Ring decoration components. */
+export function buildDecorationQueryConfig(item) {
+  if (!item || item.dataMode !== 'dataset' || !item.datasetId || !item.metricField) return null
+  return {
+    dimensions: [],
+    seriesFields: [],
+    measures: [
+      {
+        field: item.metricField,
+        alias: item.metricField,
+        aggregation: item.aggregation || 'SUM',
+      },
+    ],
+    filters: [],
+    sorts: [],
+    drillFields: [],
+    rawMode: false,
+    limit: 1,
+  }
+}
+
+/** Formats a numeric scalar returned by dataset aggregation according to decoration decimals and separator settings. */
+export function formatDecorationNumericValue(rawVal, item = {}) {
+  if (rawVal === null || rawVal === undefined || rawVal === '') return '0'
+  const num = Number(rawVal)
+  if (!Number.isFinite(num)) return String(rawVal)
+  const rawDec = Number(item.decimals)
+  const decimals = Number.isInteger(rawDec) && rawDec >= 0 && rawDec <= 6 ? rawDec : 0
+  if (item.thousandsSep === false) {
+    return num.toFixed(decimals)
+  }
+  return num.toLocaleString('en-US', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })
 }
 
 function defaultIdGenerator() {

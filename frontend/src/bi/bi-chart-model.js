@@ -1,4 +1,5 @@
 import { themeToChartTokens } from './bi-theme.js'
+import { CHINA_MAP_NAME, normalizeChinaProvinceName } from './bi-china-map.js'
 
 /** Pure JS model definitions, ECharts option builders, S2 configs, KPI & filter helpers for BI dashboards. */
 
@@ -14,9 +15,12 @@ export const CHART_TYPES = Object.freeze([
   { type: 'RADAR', label: '雷达图', category: 'radar', minDims: 1, minMeasures: 1, supportsSeries: true },
   { type: 'FUNNEL', label: '漏斗图', category: 'funnel', minDims: 1, minMeasures: 1, supportsSeries: false },
   { type: 'GAUGE', label: '仪表盘', category: 'gauge', minDims: 0, minMeasures: 1, supportsSeries: false },
+  { type: 'LIQUID', label: '水波图', category: 'gauge', minDims: 0, minMeasures: 1, supportsSeries: false },
+  { type: 'MAP', label: '中国地图', category: 'map', minDims: 1, minMeasures: 1, supportsSeries: false },
   { type: 'DUAL_AXIS', label: '双轴图', category: 'combo', minDims: 1, minMeasures: 2, supportsSeries: false },
   { type: 'KPI', label: '指标卡', category: 'kpi', minDims: 0, minMeasures: 1, supportsSeries: false },
   { type: 'TABLE', label: '明细表', category: 'table', minDims: 0, minMeasures: 0, supportsSeries: false },
+  { type: 'SCROLL_TABLE', label: '轮播明细表', category: 'table', minDims: 0, minMeasures: 0, supportsSeries: false },
   { type: 'PIVOT', label: '透视表', category: 'table', minDims: 1, minMeasures: 1, supportsSeries: true },
 ])
 
@@ -62,7 +66,7 @@ export function createDefaultQueryConfig(overrides = {}) {
 
 export function createDefaultStyleConfig(chartType = 'BAR', overrides = {}) {
   const isLineLike = chartType === 'LINE' || chartType === 'AREA'
-  const noLegendDefault = chartType === 'KPI' || chartType === 'GAUGE' || chartType === 'TABLE'
+  const noLegendDefault = ['KPI', 'GAUGE', 'LIQUID', 'MAP', 'TABLE', 'SCROLL_TABLE'].includes(chartType)
   return {
     palette: 'default',
     showTitle: true,
@@ -77,6 +81,13 @@ export function createDefaultStyleConfig(chartType = 'BAR', overrides = {}) {
     kpiSuffix: '',
     kpiDecimals: 0,
     gaugeMax: 100,
+    liquidMax: 100,
+    liquidShape: 'circle',
+    scrollSpeed: 28,
+    scrollRowHeight: 36,
+    scrollVisibleRows: 6,
+    mapRoam: true,
+    mapShowLabel: false,
     showRowTotals: chartType === 'PIVOT',
     showColTotals: false,
     showSubTotals: false,
@@ -597,8 +608,73 @@ function buildGaugeChart(rows, measures, style, tokens, colors) {
   }
 }
 
+function buildMapChart(rows, dims, measures, style, tokens, colors) {
+  const d0 = dims[0]
+  const m0 = measures[0]
+  const aggregated = new Map()
+  for (const row of rows) {
+    const rawName = d0 ? row?.[d0.key] : ''
+    const province = normalizeChinaProvinceName(rawName)
+    if (!province) continue
+    const val = m0 ? (toNumeric(row?.[m0.key]) ?? 0) : 0
+    aggregated.set(province, (aggregated.get(province) ?? 0) + val)
+  }
+  const data = Array.from(aggregated.entries()).map(([name, value]) => ({ name, value }))
+  const values = data.map(d => d.value)
+  const minVal = values.length ? Math.min(0, ...values) : 0
+  const maxVal = values.length ? Math.max(100, ...values) : 100
+  const baseColor = colors[0] || '#3b82f6'
+  const highColor = colors[1] || baseColor
+
+  return {
+    color: colors,
+    tooltip: {
+      ...buildTooltip('item', tokens),
+      formatter: params => {
+        const val = Number.isFinite(params?.value) ? params.value.toLocaleString('en-US') : '暂无数据'
+        return `${params?.name || ''}<br/>${colLabel(m0) || '数值'}：${val}`
+      },
+    },
+    visualMap: {
+      min: minVal,
+      max: maxVal === minVal ? minVal + 1 : maxVal,
+      left: 14,
+      bottom: 14,
+      calculable: true,
+      text: ['高', '低'],
+      textStyle: { color: tokens.subTextColor, fontSize: 11 },
+      inRange: {
+        color: [withAlpha(baseColor, 0.25), baseColor, highColor],
+      },
+    },
+    series: [
+      {
+        name: colLabel(m0) || '数值',
+        type: 'map',
+        map: CHINA_MAP_NAME,
+        roam: style.mapRoam !== false,
+        label: {
+          show: Boolean(style.mapShowLabel),
+          color: tokens.textColor,
+          fontSize: 10,
+        },
+        emphasis: {
+          label: { show: true, color: '#ffffff' },
+          itemStyle: { areaColor: highColor },
+        },
+        itemStyle: {
+          areaColor: tokens.chartDark ? 'rgba(30, 58, 95, 0.48)' : '#eef2f6',
+          borderColor: tokens.chartDark ? 'rgba(96, 165, 250, 0.45)' : '#cbd5e1',
+          borderWidth: 1,
+        },
+        data,
+      },
+    ],
+  }
+}
+
 /**
- * Generates an ECharts 6 option object for any of the 12 ECharts-backed BI chart types.
+ * Generates an ECharts 6 option object for ECharts-backed BI chart types (including MAP).
  */
 export function buildEChartsOption(chartType, dataResult, styleConfig = {}, theme = 'light') {
   const style = createDefaultStyleConfig(chartType, styleConfig)
@@ -626,6 +702,8 @@ export function buildEChartsOption(chartType, dataResult, styleConfig = {}, them
       return buildRadarChart(rows, dims, seriesCols, measures, style, tokens, colors)
     case 'GAUGE':
       return buildGaugeChart(rows, measures, style, tokens, colors)
+    case 'MAP':
+      return buildMapChart(rows, dims, measures, style, tokens, colors)
     default:
       return buildCartesianChart('BAR', rows, dims, seriesCols, measures, style, tokens, colors)
   }
@@ -742,6 +820,49 @@ export function buildKpiView(dataResult, styleConfig = {}) {
     formattedValue: formatKpiNumber(rawPrimary, prefix, suffix, decimals),
     hasData: firstRow !== null && rawPrimary !== null && rawPrimary !== undefined && rawPrimary !== '',
     subMetrics,
+  }
+}
+
+/** Extracts normalized progress ratio and formatted display metadata for SVG liquid fill charts. */
+export function buildLiquidView(dataResult, styleConfig = {}) {
+  const style = createDefaultStyleConfig('LIQUID', styleConfig)
+  const { measures, all } = partitionColumns(dataResult?.columns)
+  const rows = Array.isArray(dataResult?.rows) ? dataResult.rows : []
+  const firstRow = rows[0] || null
+  const primaryCol = measures[0] || all[0] || null
+  const raw = firstRow && primaryCol ? toNumeric(firstRow[primaryCol.key]) : null
+  const configuredMax = Number(style.liquidMax)
+  const max = Number.isFinite(configuredMax) && configuredMax > 0 ? configuredMax : 100
+  const numeric = raw ?? 0
+  const ratio = Math.max(0, Math.min(1, numeric / max))
+  const percent = +(ratio * 100).toFixed(1)
+  return {
+    label: colLabel(primaryCol) || '完成率',
+    value: raw,
+    max,
+    ratio,
+    percent,
+    formattedValue: raw === null ? '--' : `${percent}%`,
+    hasData: raw !== null,
+    shape: ['circle', 'rect', 'diamond'].includes(style.liquidShape) ? style.liquidShape : 'circle',
+  }
+}
+
+/** Builds structured columns, rows, and animation parameters for auto-scrolling detail tables. */
+export function buildScrollTableView(dataResult, styleConfig = {}) {
+  const style = createDefaultStyleConfig('SCROLL_TABLE', styleConfig)
+  const { all } = partitionColumns(dataResult?.columns)
+  const rows = Array.isArray(dataResult?.rows) ? dataResult.rows : []
+  const rowHeight = Math.max(24, Math.min(72, Number(style.scrollRowHeight) || 36))
+  const speed = Math.max(8, Math.min(120, Number(style.scrollSpeed) || 28))
+  const visibleRows = Math.max(2, Math.min(30, Number(style.scrollVisibleRows) || 6))
+  return {
+    columns: all.map(col => ({ key: col.key, label: colLabel(col), role: col.role })),
+    rows,
+    rowHeight,
+    speed,
+    visibleRows,
+    showRowNumber: Boolean(style.showRowNumber),
   }
 }
 

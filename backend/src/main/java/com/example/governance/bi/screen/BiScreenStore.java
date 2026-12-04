@@ -150,7 +150,14 @@ public class BiScreenStore {
         }
     }
 
+    public static Set<Long> extractDatasetIds(JsonNode pages) {
+        Set<Long> ids = new HashSet<>();
+        collectDatasets(pages, ids);
+        return Set.copyOf(ids);
+    }
+
     private static void collectDatasets(JsonNode pages, Set<Long> ids) {
+        if (pages == null || !pages.isArray()) return;
         for (JsonNode page : pages) {
             for (JsonNode item : page.path("items")) {
                 String type = item.path("type").asText();
@@ -159,6 +166,10 @@ public class BiScreenStore {
                     if (id > 0) ids.add(id);
                 } else if ("filter".equals(type)) {
                     long id = item.path("widget").path("datasetId").longValue();
+                    if (id > 0) ids.add(id);
+                } else if (("kpi-badge".equals(type) || "ring".equals(type))
+                        && "dataset".equals(item.path("dataMode").asText())) {
+                    long id = item.path("datasetId").longValue();
                     if (id > 0) ids.add(id);
                 }
             }

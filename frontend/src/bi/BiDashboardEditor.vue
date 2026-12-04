@@ -14,13 +14,20 @@ import { normalizeThemeId, resolveTheme, themeToCssVars } from './bi-theme.js'
 import { BACKGROUND_PRESETS, PATTERNS, buildBackgroundStyle, validateImageSource } from './bi-background.js'
 
 const props = defineProps({
-  dashboardId: { type: Number, required: true },
+  dashboardId: { type: Number, default: 0 },
   mode: { type: String, default: 'view' },
+  publicDashboard: { type: Object, default: null },
+  queryData: { type: Function, default: null },
+  queryFieldValues: { type: Function, default: null },
+  hideToolbar: Boolean,
 })
 const emit = defineEmits(['close', 'saved', 'edit', 'changed'])
 
 const editing = computed(() => props.mode === 'edit')
+const effectiveQueryData = computed(() => props.queryData || biDashboardApi.queryChartData)
+const effectiveQueryFieldValues = computed(() => props.queryFieldValues || biDashboardApi.queryFieldValues)
 const root = ref(null)
+const canvasEl = ref(null)
 const loading = ref(false)
 const saving = ref(false)
 const detail = ref(null)
@@ -94,32 +101,40 @@ function extraFiltersFor(item) {
   return mergeChartFilters(filterWidgets.value, item.chartKey, linkageState.value)
 }
 
+function applyLoadedDetail(d) {
+  detail.value = d
+  Object.keys(charts).forEach(k => delete charts[k])
+  ;(d.charts || []).forEach(c => {
+    charts[String(c.id)] = { key: String(c.id), id: c.id, name: c.name, datasetId: c.datasetId, chartType: c.chartType, queryConfig: c.queryConfig, styleConfig: c.styleConfig }
+  })
+  const style = d.canvasStyle || {}
+  Object.assign(canvasStyle, DEFAULT_CANVAS_STYLE, style, {
+    themeId: normalizeThemeId(style.themeId ?? style.theme),
+    frameId: style.frameId || 'plain',
+    background: style.background && typeof style.background === 'object' ? style.background : { mode: 'theme' },
+    linkages: Array.isArray(style.linkages) ? style.linkages : [],
+  })
+  const raw = Array.isArray(d.layout) ? d.layout : []
+  layout.value = raw.map((it, idx) => ({
+    x: it.x ?? 0, y: it.y ?? 0, w: it.w ?? 6, h: it.h ?? 6,
+    i: it.i || `w${idx}`,
+    type: it.type || 'chart',
+    chartKey: it.chartId != null ? String(it.chartId) : null,
+    widget: it.widget || null,
+    text: it.text || '',
+  })).filter(it => it.type !== 'chart' || charts[it.chartKey])
+  dirty.value = false
+}
+
 async function load() {
+  if (props.publicDashboard) {
+    applyLoadedDetail(props.publicDashboard)
+    return
+  }
   loading.value = true
   try {
     const d = await biDashboardApi.get(props.dashboardId)
-    detail.value = d
-    Object.keys(charts).forEach(k => delete charts[k])
-    ;(d.charts || []).forEach(c => {
-      charts[String(c.id)] = { key: String(c.id), id: c.id, name: c.name, datasetId: c.datasetId, chartType: c.chartType, queryConfig: c.queryConfig, styleConfig: c.styleConfig }
-    })
-    const style = d.canvasStyle || {}
-    Object.assign(canvasStyle, DEFAULT_CANVAS_STYLE, style, {
-      themeId: normalizeThemeId(style.themeId ?? style.theme),
-      frameId: style.frameId || 'plain',
-      background: style.background && typeof style.background === 'object' ? style.background : { mode: 'theme' },
-      linkages: Array.isArray(style.linkages) ? style.linkages : [],
-    })
-    const raw = Array.isArray(d.layout) ? d.layout : []
-    layout.value = raw.map((it, idx) => ({
-      x: it.x ?? 0, y: it.y ?? 0, w: it.w ?? 6, h: it.h ?? 6,
-      i: it.i || `w${idx}`,
-      type: it.type || 'chart',
-      chartKey: it.chartId != null ? String(it.chartId) : null,
-      widget: it.widget || null,
-      text: it.text || '',
-    })).filter(it => it.type !== 'chart' || charts[it.chartKey])
-    dirty.value = false
+    applyLoadedDetail(d)
   } catch (error) {
     ElMessage.error(error?.message || '加载仪表板失败')
   } finally {
@@ -321,12 +336,27 @@ onMounted(() => {
   load()
 })
 onBeforeUnmount(() => document.removeEventListener('fullscreenchange', onFsChange))
-defineExpose({ load })
+function getExportElement() {
+  return canvasEl.value
+}
+
+function getExportSnapshot() {
+  if (!detail.value) return null
+  return {
+    name: detail.value.name,
+    layout: layout.value,
+    charts,
+    filterWidgets: filterWidgets.value,
+    linkageState: linkageState.value,
+  }
+}
+
+defineExpose({ load, getExportElement, getExportSnapshot, refresh: () => { refreshKey.value++ }, toggleFullscreen })
 </script>
 
 <template>
   <div ref="root" class="dash-root" :class="`theme-${activeTheme.chartDark ? 'dark' : 'light'}`" :style="themeVars" v-loading="loading">
-    <div class="dash-toolbar">
+    <div v-if="!hideToolbar" class="dash-toolbar">
       <div class="tb-left">
         <el-button @click="close">{{ editing ? '退出编辑' : '返回' }}</el-button>
         <strong class="dash-name">{{ detail?.name }}</strong>
@@ -350,7 +380,7 @@ defineExpose({ load })
       </div>
     </div>
 
-    <div class="dash-canvas" :style="canvasBackground">
+    <div ref="canvasEl" class="dash-canvas" :style="canvasBackground">
       <el-empty v-if="!layout.length && !loading" description="仪表板为空，点击“添加图表”开始设计" />
       <GridLayout v-model:layout="layout" :col-num="12" :row-height="canvasStyle.rowHeight || 36"
         :margin="[12, 12]" :is-draggable="editing" :is-resizable="editing" vertical-compact use-css-transforms
@@ -363,9 +393,10 @@ defineExpose({ load })
               <el-button link type="danger" size="small" @click="confirmRemove(item)">删除</el-button>
             </div>
             <BiChartRenderer v-if="item.type === 'chart' && chartFor(item)" :chart="chartFor(item)"
-              :extra-filters="extraFiltersFor(item)" :theme="activeTheme" :refresh-key="refreshKey"
+              :query-data="effectiveQueryData" :extra-filters="extraFiltersFor(item)" :theme="activeTheme" :refresh-key="refreshKey"
               @select="onChartSelect" @jump="onJump" />
             <BiFilterWidget v-else-if="item.type === 'filter'" :config="{ ...item.widget, id: item.i }"
+              :query-values="effectiveQueryFieldValues"
               :model-value="filterValues[item.i] || { operator: 'EQ', values: [] }"
               @update:model-value="filterValues[item.i] = $event" />
             <div v-else-if="item.type === 'text'" class="text-widget">{{ item.text }}</div>

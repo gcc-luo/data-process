@@ -99,5 +99,17 @@ class BiScreenStoreTest {
                 """.formatted(hugeDataUrl));
         assertThrows(IllegalArgumentException.class, () -> screenStore.update(
                 screenId, new SaveScreenRequest(null, "科技装饰大屏", "测试", config, oversizedPages)));
+
+        JsonNode boundDecoPages = mapper.readTree("""
+                [{
+                  "id": "p1",
+                  "name": "主屏",
+                  "items": [
+                    {"id":"d1","type":"kpi-badge","name":"绑定指标","x":20,"y":20,"width":220,"height":110,"dataMode":"dataset","datasetId":88,"metricField":"amount"},
+                    {"id":"d2","type":"ring","name":"绑定圆环","x":280,"y":20,"width":320,"height":320,"dataMode":"dataset","datasetId":99,"metricField":"cnt"}
+                  ]
+                }]
+                """);
+        assertEquals(java.util.Set.of(88L, 99L), BiScreenStore.extractDatasetIds(boundDecoPages));
     }
 }

@@ -16,7 +16,12 @@ import Realtime from './Realtime.vue'
 import BiDatasets from './bi/BiDatasets.vue'
 import BiScreens from './bi/BiScreens.vue'
 import BiDashboards from './bi/BiDashboards.vue'
+import BiPublicShareView from './bi/BiPublicShareView.vue'
 import { menuIconPath } from './menu-icons.js'
+
+const shareToken = ref(
+  typeof window !== 'undefined' ? (new URLSearchParams(window.location.search).get('share') || '').trim() : '',
+)
 
 const status = ref('正在检查')
 const user = ref(null)
@@ -195,6 +200,10 @@ async function navigateChild(parent, child) {
   mobileNavigationOpen.value = false
 }
 onMounted(async () => {
+  if (shareToken.value) {
+    sessionLoading.value = false
+    return
+  }
   window.addEventListener('governance:session-expired', event => { user.value = null; grantedPermissions.value = []; navigation.value = []; section.value = ''; loginError.value = event?.detail?.reason === 'superseded' ? SESSION_SUPERSEDED_MESSAGE : '登录已失效，请重新登录' })
   try { const remembered = localStorage.getItem('governance-platform-username'); if (remembered) { username.value = remembered; rememberUsername.value = true } } catch { /* Storage may be unavailable in private browsing. */ }
   try { await loadSession() } catch { user.value = null } finally { sessionLoading.value = false }
@@ -204,7 +213,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <main v-if="sessionLoading" class="login-screen login-loading"><div class="login-loading-card">正在检查登录状态…</div></main>
+  <BiPublicShareView v-if="shareToken" :token="shareToken" />
+  <main v-else-if="sessionLoading" class="login-screen login-loading"><div class="login-loading-card">正在检查登录状态…</div></main>
   <main v-else-if="!user" class="login-screen">
     <form class="login-card" @submit.prevent="signIn">
       <div class="card-brand"><svg class="brand-cube" viewBox="0 0 48 48" aria-hidden="true"><path fill="#55D6F0" d="M24 2 43 13v22L24 46 5 35V13L24 2Z"/><path fill="#1685E7" d="M24 2v22L5 13 24 2Z"/><path fill="#36BFE8" d="M24 24 43 13v22L24 46V24Z"/><path fill="#195CB8" d="M5 13 24 24v22L5 35V13Z"/><path fill="#D8F8FF" d="m24 15 8 4.5v9L24 33l-8-4.5v-9l8-4.5Z"/></svg><strong>DataSphere</strong></div>
