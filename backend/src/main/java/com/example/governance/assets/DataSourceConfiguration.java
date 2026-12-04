@@ -11,7 +11,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.PlatformTransactionManager;
 
 @Configuration
 public class DataSourceConfiguration {
@@ -26,6 +25,5 @@ public class DataSourceConfiguration {
     }
     @Bean ConnectionFactory connectionFactory(DatabaseProfileRegistry registry, DriverStore drivers) { return new ConnectionFactory(registry, drivers); }
     @Bean DatabaseInspector databaseInspector(ConnectionFactory factory) { return new DatabaseInspector(factory); }
-    @Bean DatasetStore datasetStore(JdbcTemplate jdbc, PlatformTransactionManager manager) { return new DatasetStore(jdbc, manager); }
     @Bean DataSourceStore dataSourceStore(JdbcTemplate jdbc, CredentialCipher cipher) { return new DataSourceStore(jdbc, cipher); }
 }

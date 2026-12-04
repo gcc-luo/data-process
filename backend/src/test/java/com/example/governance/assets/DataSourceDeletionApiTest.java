@@ -24,7 +24,7 @@ class DataSourceDeletionApiTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder encoder;
     @BeforeEach void setup() {
-        jdbc.update("DELETE FROM audit_events"); jdbc.update("DELETE FROM dataset_fields"); jdbc.update("DELETE FROM datasets"); jdbc.update("DELETE FROM realtime_jobs"); jdbc.update("DELETE FROM task_drafts"); jdbc.update("DELETE FROM task_watermarks"); jdbc.update("DELETE FROM task_schedules"); jdbc.update("DELETE FROM processing_task_versions"); jdbc.update("DELETE FROM processing_tasks"); jdbc.update("DELETE FROM data_sources"); jdbc.update("DELETE FROM user_roles"); jdbc.update("DELETE FROM role_permissions"); jdbc.update("DELETE FROM users"); jdbc.update("DELETE FROM roles"); jdbc.update("DELETE FROM departments");
+        jdbc.update("DELETE FROM audit_events"); jdbc.update("DELETE FROM bi_dataset_tables"); jdbc.update("DELETE FROM bi_datasets"); jdbc.update("DELETE FROM bi_dataset_groups"); jdbc.update("DELETE FROM realtime_jobs"); jdbc.update("DELETE FROM task_drafts"); jdbc.update("DELETE FROM task_watermarks"); jdbc.update("DELETE FROM task_schedules"); jdbc.update("DELETE FROM processing_task_versions"); jdbc.update("DELETE FROM processing_tasks"); jdbc.update("DELETE FROM data_sources"); jdbc.update("DELETE FROM user_roles"); jdbc.update("DELETE FROM role_permissions"); jdbc.update("DELETE FROM users"); jdbc.update("DELETE FROM roles"); jdbc.update("DELETE FROM departments");
         jdbc.update("INSERT INTO departments(id,name) VALUES (10,'test')");
         jdbc.update("INSERT INTO users(id,username,password_hash,department_id,enabled,security_version) VALUES (10,'manager',?,10,TRUE,'v')", encoder.encode("password"));
         jdbc.update("INSERT INTO roles(id,name) VALUES (10,'manager')"); jdbc.update("INSERT INTO user_roles(user_id,role_id) VALUES (10,10)");
@@ -34,17 +34,19 @@ class DataSourceDeletionApiTest {
     @Test void deleteRequiresPermissionAndAuditsSuccess() throws Exception {
         var session = login();
         mvc.perform(delete("/api/data-sources/15").session(session).with(csrf())).andExpect(status().isForbidden());
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'datasource.dataset.read'),(10,'datasource.dataset.create'),(10,'datasource.dataset.delete'),(10,'datasource.dataset.refresh'),(10,'datasource.dataset.manage_policy'),(10,'datasource.query.read')");
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test')");
         mvc.perform(delete("/api/data-sources/15").session(session).with(csrf())).andExpect(status().isNoContent());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM data_sources WHERE id=15", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='datasource.delete' AND actor_id=10", Integer.class));
         mvc.perform(delete("/api/data-sources/15").session(session).with(csrf())).andExpect(status().isNotFound());
     }
-    @Test void rejectsDatasetAndTaskVersionReferences() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'datasource.dataset.read'),(10,'datasource.dataset.create'),(10,'datasource.dataset.delete'),(10,'datasource.dataset.refresh'),(10,'datasource.dataset.manage_policy'),(10,'datasource.query.read')"); var session = login();
-        jdbc.update("INSERT INTO datasets(id,source_id,name,table_name) VALUES (1,15,'dataset','orders')");
+    @Test void rejectsBiDatasetAndTaskVersionReferences() throws Exception {
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test')"); var session = login();
+        jdbc.update("INSERT INTO bi_dataset_groups(id,name,node_type,owner_id) VALUES (1,'ds','DATASET',10)");
+        jdbc.update("INSERT INTO bi_datasets(id,group_id,name,mode,union_json,sql_params_json,created_by) VALUES (1,1,'ds','SINGLE_SOURCE','{}','[]',10)");
+        jdbc.update("INSERT INTO bi_dataset_tables(id,dataset_id,node_key,source_id,table_type,table_name,alias) VALUES (1,1,'n1',15,'DB','orders','t1')");
         mvc.perform(delete("/api/data-sources/15").session(session).with(csrf())).andExpect(status().isConflict());
-        jdbc.update("DELETE FROM datasets WHERE id=1");
+        jdbc.update("DELETE FROM bi_dataset_tables"); jdbc.update("DELETE FROM bi_datasets"); jdbc.update("DELETE FROM bi_dataset_groups");
         jdbc.update("INSERT INTO processing_tasks(id,name,task_type,current_version) VALUES (1,'task','ORCH',1)");
         jdbc.update("INSERT INTO processing_task_versions(task_id,version,configuration) VALUES (1,1,?)", com.example.governance.workflow.OrchFixtures.dml(15, "UPDATE t SET x=1"));
         mvc.perform(delete("/api/data-sources/15").session(session).with(csrf())).andExpect(status().isConflict());

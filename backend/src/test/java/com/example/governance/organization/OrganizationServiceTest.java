@@ -25,7 +25,7 @@ class OrganizationServiceTest {
         jdbc.update("INSERT INTO users(id,username,password_hash,department_id,enabled,deleted,security_version) VALUES (1,'admin','hash',?,TRUE,FALSE,'v')", root);
         jdbc.update("INSERT INTO user_roles(user_id,role_id) VALUES (1,1)");
         long role = org.createRole("分析员");
-        org.setPermissions(role, Set.of("datasource.query.read"));
+        org.setPermissions(role, Set.of("datasource.source.read"));
         assertThrows(IllegalArgumentException.class, () -> org.setPermissions(role, Set.of("unknown.permission")));
         long user = org.createUser("alice", "Str0ng-Pass!2026", child);
         org.setRoles(user, Set.of(role));

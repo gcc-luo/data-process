@@ -31,7 +31,7 @@ class DataSourceApiTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder encoder;
     @BeforeEach void setup() {
-        jdbc.update("DELETE FROM audit_events"); jdbc.update("DELETE FROM task_node_runs"); jdbc.update("DELETE FROM task_runs"); jdbc.update("DELETE FROM workflow_node_attempts"); jdbc.update("DELETE FROM workflow_run_nodes"); jdbc.update("DELETE FROM workflow_runs"); jdbc.update("DELETE FROM workflow_schedules"); jdbc.update("DELETE FROM workflow_edges"); jdbc.update("DELETE FROM workflow_nodes"); jdbc.update("DELETE FROM workflow_versions"); jdbc.update("DELETE FROM workflow_definitions"); jdbc.update("DELETE FROM task_drafts"); jdbc.update("DELETE FROM task_watermarks"); jdbc.update("DELETE FROM task_schedules"); jdbc.update("DELETE FROM processing_task_versions"); jdbc.update("DELETE FROM processing_tasks"); jdbc.update("DELETE FROM object_service_invocations"); jdbc.update("DELETE FROM service_space_quota_windows"); jdbc.update("DELETE FROM service_space_grants"); jdbc.update("DELETE FROM service_space_keys"); jdbc.update("DELETE FROM service_spaces"); jdbc.update("DELETE FROM object_service_routes"); jdbc.update("DELETE FROM object_service_refs"); jdbc.update("DELETE FROM object_service_draft_refs"); jdbc.update("DELETE FROM object_service_versions"); jdbc.update("DELETE FROM object_services"); jdbc.update("DELETE FROM dashboard_reports"); jdbc.update("DELETE FROM dashboards"); jdbc.update("DELETE FROM reports"); jdbc.update("DELETE FROM realtime_jobs"); jdbc.update("DELETE FROM dataset_role_fields"); jdbc.update("DELETE FROM dataset_role_rules"); jdbc.update("DELETE FROM dataset_fields"); jdbc.update("DELETE FROM datasets"); jdbc.update("DELETE FROM data_sources"); jdbc.update("DELETE FROM user_roles"); jdbc.update("DELETE FROM role_permissions");
+        jdbc.update("DELETE FROM audit_events"); jdbc.update("DELETE FROM task_node_runs"); jdbc.update("DELETE FROM task_runs"); jdbc.update("DELETE FROM workflow_node_attempts"); jdbc.update("DELETE FROM workflow_run_nodes"); jdbc.update("DELETE FROM workflow_runs"); jdbc.update("DELETE FROM workflow_schedules"); jdbc.update("DELETE FROM workflow_edges"); jdbc.update("DELETE FROM workflow_nodes"); jdbc.update("DELETE FROM workflow_versions"); jdbc.update("DELETE FROM workflow_definitions"); jdbc.update("DELETE FROM task_drafts"); jdbc.update("DELETE FROM task_watermarks"); jdbc.update("DELETE FROM task_schedules"); jdbc.update("DELETE FROM processing_task_versions"); jdbc.update("DELETE FROM processing_tasks"); jdbc.update("DELETE FROM object_service_invocations"); jdbc.update("DELETE FROM service_space_quota_windows"); jdbc.update("DELETE FROM service_space_grants"); jdbc.update("DELETE FROM service_space_keys"); jdbc.update("DELETE FROM service_spaces"); jdbc.update("DELETE FROM object_service_routes"); jdbc.update("DELETE FROM object_service_refs"); jdbc.update("DELETE FROM object_service_draft_refs"); jdbc.update("DELETE FROM object_service_versions"); jdbc.update("DELETE FROM object_services"); jdbc.update("DELETE FROM realtime_jobs"); jdbc.update("DELETE FROM data_sources"); jdbc.update("DELETE FROM user_roles"); jdbc.update("DELETE FROM role_permissions");
         jdbc.update("DELETE FROM users"); jdbc.update("DELETE FROM roles"); jdbc.update("DELETE FROM departments");
         jdbc.update("INSERT INTO departments(id,name) VALUES (10,'test')");
         jdbc.update("INSERT INTO users(id,username,password_hash,department_id,enabled,security_version) VALUES (10,'manager',?,10,TRUE,'version')", encoder.encode("password"));
@@ -43,7 +43,7 @@ class DataSourceApiTest {
                 .andExpect(status().isNoContent()).andReturn().getRequest().getSession(false);
     }
     @Test void createDoesNotReturnPassword() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'datasource.dataset.read'),(10,'datasource.dataset.create'),(10,'datasource.dataset.delete'),(10,'datasource.dataset.refresh'),(10,'datasource.dataset.manage_policy'),(10,'datasource.query.read')");
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test')");
         mvc.perform(post("/api/data-sources").session(login()).with(csrf()).contentType("application/json").content("""
             {"name":"db1","profileId":"MYSQL:8.x","host":"localhost","port":3306,"database":"orders","username":"reader","password":"sensitive"}
             """))
@@ -55,7 +55,7 @@ class DataSourceApiTest {
             .andExpect(status().isForbidden());
     }
     @Test void listReturnsMetadataWithoutSecrets() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'datasource.dataset.read'),(10,'datasource.dataset.create'),(10,'datasource.dataset.delete'),(10,'datasource.dataset.refresh'),(10,'datasource.dataset.manage_policy'),(10,'datasource.query.read')");
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test')");
         var session = login();
         mvc.perform(post("/api/data-sources").session(session).with(csrf()).contentType("application/json").content("""
             {"name":"db2","profileId":"POSTGRESQL:general","host":"localhost","port":5432,"database":"warehouse","username":"reader","password":"sensitive"}
@@ -66,7 +66,7 @@ class DataSourceApiTest {
             .andExpect(jsonPath("$[0].password_cipher").doesNotExist());
     }
     @Test void authorizedConnectionTestDoesNotExposeCredentials() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'datasource.dataset.read'),(10,'datasource.dataset.create'),(10,'datasource.dataset.delete'),(10,'datasource.dataset.refresh'),(10,'datasource.dataset.manage_policy'),(10,'datasource.query.read')");
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test')");
         var session = login();
         var result = mvc.perform(post("/api/data-sources").session(session).with(csrf()).contentType("application/json").content("""
             {"name":"db3","profileId":"MYSQL:8.x","host":"localhost","port":3306,"database":"orders","username":"reader","password":"sensitive"}
@@ -118,7 +118,7 @@ class DataSourceApiTest {
         org.junit.jupiter.api.Assertions.assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM data_sources", Integer.class));
     }
     @Test void authorizedUserCanReadDiscoveredTables() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'datasource.dataset.read'),(10,'datasource.dataset.create'),(10,'datasource.dataset.delete'),(10,'datasource.dataset.refresh'),(10,'datasource.dataset.manage_policy'),(10,'datasource.query.read')");
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test')");
         var session = login();
         var result = mvc.perform(post("/api/data-sources").session(session).with(csrf()).contentType("application/json").content("""
             {"name":"db4","profileId":"MYSQL:8.x","host":"localhost","port":3306,"database":"orders","username":"reader","password":"sensitive"}
@@ -128,25 +128,8 @@ class DataSourceApiTest {
         mvc.perform(get("/api/data-sources/" + id + "/tables").session(session).param("schema", "sales"))
             .andExpect(status().isOk()).andExpect(jsonPath("$[0].name").value("orders"));
     }
-    @Test void datasetRegistrationUsesDiscoveredFields() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'datasource.dataset.read'),(10,'datasource.dataset.create'),(10,'datasource.dataset.delete'),(10,'datasource.dataset.refresh'),(10,'datasource.dataset.manage_policy'),(10,'datasource.query.read')");
-        var session = login();
-        var result = mvc.perform(post("/api/data-sources").session(session).with(csrf()).contentType("application/json").content("""
-            {"name":"db5","profileId":"MYSQL:8.x","host":"localhost","port":3306,"database":"orders","username":"reader","password":"sensitive"}
-            """)).andReturn();
-        long id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(result.getResponse().getContentAsString()).get("id").asLong();
-        when(inspector.columns(any(), eq("sensitive"), isNull(), eq("sales"), eq("orders")))
-            .thenReturn(java.util.List.of(new DatabaseInspector.Column("id", "BIGINT", 64, false)));
-        mvc.perform(post("/api/datasets").session(session).with(csrf()).contentType("application/json")
-            .content("{\"sourceId\":" + id + ",\"name\":\"orders dataset\",\"schema\":\"sales\",\"table\":\"orders\"}"))
-            .andExpect(status().isCreated()).andExpect(jsonPath("$.id").isNumber());
-        org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='dataset.create' AND actor_id=10", Integer.class));
-        mvc.perform(get("/api/datasets").session(session)).andExpect(status().isOk())
-            .andExpect(jsonPath("$[0].name").value("orders dataset"))
-            .andExpect(jsonPath("$[0].fields[0].name").value("id"));
-    }
     @Test void taskCreationRequiresPermissionAndValidConfiguration() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'datasource.dataset.read'),(10,'datasource.dataset.create'),(10,'datasource.dataset.delete'),(10,'datasource.dataset.refresh'),(10,'datasource.dataset.manage_policy'),(10,'datasource.query.read'),(10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");
         var session = login();
         var created = mvc.perform(post("/api/data-sources").session(session).with(csrf()).contentType("application/json").content("""
             {"name":"tasks-db","profileId":"MYSQL:8.x","host":"localhost","port":3306,"database":"orders","username":"reader","password":"sensitive"}
@@ -252,44 +235,6 @@ class DataSourceApiTest {
             .andExpect(status().isBadRequest());
         for (int i=0;i<100 && jdbc.queryForObject("SELECT COUNT(*) FROM workflow_runs WHERE state IN ('PENDING','RUNNING')", Integer.class)>0;i++) Thread.sleep(20);
     }
-    @Test void datasetPreviewEnforcesDepartmentAndFieldMasking() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'datasource.dataset.read'),(10,'datasource.dataset.create'),(10,'datasource.dataset.delete'),(10,'datasource.dataset.refresh'),(10,'datasource.dataset.manage_policy'),(10,'datasource.query.read'),(10,'report.report.read'),(10,'report.report.create'),(10,'report.report.update'),(10,'report.report.delete'),(10,'report.report.execute'),(10,'report.dashboard.read'),(10,'report.dashboard.create'),(10,'report.dashboard.update'),(10,'report.dashboard.delete')");
-        jdbc.update("INSERT INTO data_sources(id,name,source_type,version_profile,host,port,database_name,username,password_cipher) VALUES (15,'db','MYSQL','MYSQL:8.x','localhost',3306,'db','u','cipher')");
-        jdbc.update("INSERT INTO datasets(id,source_id,name,schema_name,table_name) VALUES (15,15,'clients','PUBLIC','CLIENTS')");
-        jdbc.update("INSERT INTO dataset_fields(dataset_id,ordinal_no,field_name,data_type,nullable) VALUES (15,0,'DEPARTMENT_ID','BIGINT',FALSE),(15,1,'ID','INTEGER',FALSE),(15,2,'PHONE','VARCHAR',TRUE)");
-        var business = new org.springframework.jdbc.datasource.DriverManagerDataSource("jdbc:h2:mem:" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
-        new JdbcTemplate(business).execute("CREATE TABLE CLIENTS (ID INT, DEPARTMENT_ID BIGINT, PHONE VARCHAR(20))");
-        new JdbcTemplate(business).execute("INSERT INTO CLIENTS VALUES (1,10,'13800000000'),(2,11,'13900000000')");
-        when(executionSources.get(15)).thenReturn(business);
-        var session = login();
-        mvc.perform(post("/api/datasets/15/policies").session(session).with(csrf()).contentType("application/json").content("""
-            {"departmentField":"DEPARTMENT_ID","roleId":10,"scope":"OWN","fields":{"ID":"FULL","PHONE":"MASKED"}}
-            """)).andExpect(status().isNoContent());
-        mvc.perform(post("/api/datasets/15/preview").session(session).with(csrf()).contentType("application/json").content("""
-            {"fields":["ID","PHONE"],"limit":100}
-            """)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
-            .andExpect(jsonPath("$[0].ID").value(1)).andExpect(jsonPath("$[0].PHONE").value("****"));
-        mvc.perform(post("/api/datasets/15/preview").session(session).with(csrf()).contentType("application/json").content("""
-            {"fields":["DEPARTMENT_ID"],"limit":100}
-            """)).andExpect(status().isForbidden());
-        jdbc.update("DELETE FROM role_permissions WHERE role_id=10 AND permission='datasource.dataset.read'");
-        mvc.perform(get("/api/datasets").session(session)).andExpect(status().isForbidden());
-        mvc.perform(get("/api/accessible-datasets").session(session)).andExpect(status().isOk())
-            .andExpect(jsonPath("$[0].name").value("clients"));
-        mvc.perform(post("/api/datasets/15/analysis").session(session).with(csrf()).contentType("application/json").content("""
-            {"groups":["ID"],"metrics":[{"operation":"COUNT"}],"filters":[],"limit":100}
-            """)).andExpect(status().isOk()).andExpect(jsonPath("$[0].ID").value(1)).andExpect(jsonPath("$[0].metric_0").value(1));
-        mvc.perform(post("/api/datasets/15/analysis").session(session).with(csrf()).contentType("application/json").content("""
-            {"groups":["PHONE"],"metrics":[{"operation":"COUNT"}],"filters":[],"limit":100}
-            """)).andExpect(status().isForbidden());
-        var report = mvc.perform(post("/api/reports").session(session).with(csrf()).contentType("application/json").content("""
-            {"datasetId":15,"name":"客户统计","chartType":"BAR","kind":"ANALYSIS","configuration":{"groups":["ID"],"metrics":[{"operation":"COUNT"}],"filters":[],"limit":100}}
-            """)).andExpect(status().isCreated()).andReturn();
-        long reportId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(report.getResponse().getContentAsString()).get("id").asLong();
-        mvc.perform(post("/api/reports/" + reportId + "/run").session(session).with(csrf())).andExpect(status().isOk()).andExpect(jsonPath("$[0].metric_0").value(1));
-        jdbc.update("DELETE FROM role_permissions WHERE role_id=10 AND permission='datasource.query.read'");
-        mvc.perform(post("/api/reports/" + reportId + "/run").session(session).with(csrf())).andExpect(status().isForbidden());
-    }
     @Test void organizationManagementRequiresPermissionAndNeverReturnsPassword() throws Exception {
         var session = login();
         mvc.perform(get("/api/organization").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.users").isEmpty());
@@ -362,7 +307,7 @@ class DataSourceApiTest {
         org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='task.run' AND actor_id=10", Integer.class));
     }
     @Test void updatingSourceRetainsPasswordWhenOmittedAndAuditsChange() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'datasource.dataset.read'),(10,'datasource.dataset.create'),(10,'datasource.dataset.delete'),(10,'datasource.dataset.refresh'),(10,'datasource.dataset.manage_policy'),(10,'datasource.query.read')");
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test')");
         var session = login();
         var created = mvc.perform(post("/api/data-sources").session(session).with(csrf()).contentType("application/json").content("{\"name\":\"original\",\"profileId\":\"MYSQL:8.x\",\"host\":\"localhost\",\"port\":3306,\"database\":\"db\",\"username\":\"u\",\"password\":\"secret\"}")).andExpect(status().isCreated()).andReturn();
         long id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(created.getResponse().getContentAsString()).get("id").asLong();
@@ -391,19 +336,5 @@ class DataSourceApiTest {
         jdbc.update("INSERT INTO audit_events(actor_id,occurred_at,action,object_type,object_id,result) VALUES (10,CURRENT_TIMESTAMP,'role.permissions','role','42','SUCCESS')");
         mvc.perform(get("/api/organization/audit?action=role.permissions").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$[0].action").value("role.permissions")).andExpect(jsonPath("$[0].username").value("manager")).andExpect(jsonPath("$[0].password").doesNotExist());
         mvc.perform(get("/api/organization/audit?limit=101").session(session)).andExpect(status().isBadRequest());
-    }
-    @Test void datasetPoliciesCanBeInspectedAndRevokedOnlyByManagers() throws Exception {
-        jdbc.update("INSERT INTO data_sources(id,name,source_type,version_profile,host,port,database_name,username,password_cipher) VALUES (10,'db','MYSQL','MYSQL:8.x','localhost',3306,'db','u','cipher')");
-        jdbc.update("INSERT INTO datasets(id,source_id,name,table_name,department_field) VALUES (10,10,'data','t','DEPT')");
-        jdbc.update("INSERT INTO dataset_fields(dataset_id,ordinal_no,field_name,data_type,nullable) VALUES (10,0,'DEPT','BIGINT',FALSE),(10,1,'ID','INT',FALSE)");
-        jdbc.update("INSERT INTO dataset_role_rules(dataset_id,role_id,scope) VALUES (10,10,'OWN')");
-        jdbc.update("INSERT INTO dataset_role_fields(dataset_id,role_id,field_name,access_mode) VALUES (10,10,'ID','FULL')");
-        var session = login();
-        mvc.perform(get("/api/datasets/10/policies").session(session)).andExpect(status().isForbidden());
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'datasource.dataset.read'),(10,'datasource.dataset.create'),(10,'datasource.dataset.delete'),(10,'datasource.dataset.refresh'),(10,'datasource.dataset.manage_policy'),(10,'datasource.query.read')");
-        mvc.perform(get("/api/datasets/10/policies").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.departmentField").value("DEPT")).andExpect(jsonPath("$.rules[0].fields.ID").value("FULL"));
-        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/datasets/10/policies/10").session(session).with(csrf())).andExpect(status().isNoContent());
-        org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='dataset.policy.revoke' AND object_type='dataset_role_policy' AND object_id='10:10'", Integer.class));
-        mvc.perform(get("/api/datasets/10/policies").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.rules").isEmpty());
     }
 }

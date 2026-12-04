@@ -9,8 +9,6 @@ import MasterData from './MasterData.vue'
 import TaskStudio from './TaskStudio.vue'
 import ProcessingTasks from './ProcessingTasks.vue'
 import Organization from './Organization.vue'
-import DataExplorer from './DataExplorer.vue'
-import Reports from './Reports.vue'
 import Services from './Services.vue'
 import Realtime from './Realtime.vue'
 import BiDatasets from './bi/BiDatasets.vue'
@@ -272,8 +270,6 @@ onMounted(async () => {
       <div v-else-if="section === 'processing'" class="content"><ProcessingTasks ref="processingTasks" :view="groupPages.processing || 'tasks'" /></div>
       <div v-else-if="section === 'tasks'" class="content"><TaskStudio ref="taskStudio" /></div>
       <div v-else-if="section === 'system'" class="content"><Organization :view="groupPages.system || 'departments'" @navigation-updated="loadSession" /></div>
-      <div v-else-if="section === 'query'" class="content"><DataExplorer /></div>
-      <div v-else-if="section === 'reports'" class="content"><Reports /></div>
       <div v-else-if="section === 'services'" class="content"><Services :view="groupPages.services || 'manage'" /></div>
       <div v-else-if="section === 'realtime'" class="content"><Realtime /></div>
       <div v-else-if="section === 'bi'" class="content"><BiDatasets v-if="groupPages.bi === 'datasets'" /><BiScreens ref="biScreens" v-else-if="groupPages.bi === 'screens'" /><BiDashboards v-else /></div>

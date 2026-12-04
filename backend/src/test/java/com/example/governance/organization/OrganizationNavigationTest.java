@@ -71,10 +71,13 @@ class OrganizationNavigationTest {
         assertTrue(components.containsAll(List.of("processing", "processing/tasks")));
     }
 
-    @Test void datasetGrantDoesNotShowHiddenDatasetPage() {
+    @Test void legacyDatasetMenuAndPermissionsAreRemoved() {
         var f = fixture();
-        grantUser(f, 10, "dataset", 10, true, Set.of("datasource.dataset.read"));
-        assertEquals(List.of(), components(f, "dataset"));
+        assertEquals(0, f.jdbc.queryForObject("SELECT COUNT(*) FROM menus WHERE component='assets/datasets'", Integer.class));
+        assertFalse(PermissionCatalog.codes().contains("datasource.dataset.read"));
+        assertFalse(PermissionCatalog.codes().contains("datasource.query.read"));
+        assertFalse(PermissionCatalog.codes().contains("report.report.read"));
+        assertFalse(PermissionCatalog.codes().contains("report.dashboard.read"));
     }
 
     @Test void noGrantsOrDisabledRoleMeansEmptyNavigation() {

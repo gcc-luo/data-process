@@ -30,18 +30,15 @@ public final class PermissionCatalog {
             case "system/permissions" -> "system.permission";
             case "system/audit" -> "system.audit";
             case "assets", "assets/sources" -> "datasource.source";
-            case "assets/datasets" -> "datasource.dataset";
             case "assets/drivers" -> "datasource.driver";
             case "assets/dictionary" -> "datasource.dictionary";
             case "assets/objects" -> "datasource.object";
             case "assets/master-data" -> "datasource.master_data";
-            case "query" -> "datasource.query";
             case "processing/tasks" -> "workflow.task";
             case "tasks" -> "workflow.workflow";
             case "realtime" -> "workflow.realtime";
             case "services", "services/manage" -> "service.definition";
             case "services/spaces" -> "service.space";
-            case "reports" -> "report.report";
             case "bi", "bi/dashboards" -> "bi.dashboard";
             case "bi/screens" -> "bi.screen";
             case "bi/datasets" -> "bi.dataset";
@@ -51,14 +48,13 @@ public final class PermissionCatalog {
 
     public static Set<String> modulesForComponent(String component) {
         return switch (component == null ? "" : component) {
-            case "assets" -> Set.of("datasource.source", "datasource.dataset", "datasource.driver", "datasource.dictionary", "datasource.object", "datasource.object_directory", "datasource.master_data");
+            case "assets" -> Set.of("datasource.source", "datasource.driver", "datasource.dictionary", "datasource.object", "datasource.object_directory", "datasource.master_data");
             case "assets/objects" -> Set.of("datasource.object", "datasource.object_directory");
             case "assets/master-data" -> Set.of("datasource.master_data");
             case "tasks" -> Set.of("workflow.task", "workflow.workflow", "workflow.schedule");
             case "services" -> Set.of("service.definition", "service.space");
             case "services/manage" -> Set.of("service.definition");
             case "services/spaces" -> Set.of("service.space");
-            case "reports" -> Set.of("report.report", "report.dashboard");
             case "bi" -> Set.of("bi.dashboard", "bi.dataset", "bi.screen");
             default -> {
                 String module = moduleForComponent(component);
@@ -105,7 +101,6 @@ public final class PermissionCatalog {
         add(values, "datasource.driver", "驱动管理", "查看", "读取 JDBC 驱动列表");
         add(values, "datasource.driver", "驱动管理", "上传", "上传 JDBC 驱动 jar");
         add(values, "datasource.driver", "驱动管理", "删除", "删除上传的 JDBC 驱动");
-        add(values, "datasource.dataset", "数据集管理", "查看", "读取已登记数据集");
         add(values, "datasource.dictionary", "数据字典", "查看", "查看数据字典");
         add(values, "datasource.dictionary", "数据字典", "新增", "新增目录和字典");
         add(values, "datasource.dictionary", "数据字典", "修改", "修改目录和字典");
@@ -130,11 +125,6 @@ public final class PermissionCatalog {
         add(values, "datasource.master_data", "主数据", "导入", "导入主数据记录");
         add(values, "datasource.master_data", "主数据", "导出", "导出主数据记录");
         add(values, "datasource.master_data", "主数据", "查看版本", "查看主数据记录版本历史");
-        add(values, "datasource.dataset", "数据集管理", "新增", "登记数据集");
-        add(values, "datasource.dataset", "数据集管理", "删除", "删除数据集登记");
-        add(values, "datasource.dataset", "数据集管理", "刷新", "刷新数据集元数据");
-        add(values, "datasource.dataset", "数据集管理", "配置数据范围", "配置角色的数据集与字段范围");
-        add(values, "datasource.query", "数据查询", "查询", "按数据策略读取数据集");
         add(values, "workflow.task", "任务管理", "查看", "读取任务定义与运行记录");
         add(values, "workflow.task", "任务管理", "新增", "创建任务");
         add(values, "workflow.task", "任务管理", "修改", "保存任务草稿");
@@ -172,15 +162,6 @@ public final class PermissionCatalog {
         add(values, "service.space", "服务空间", "密钥管理", "创建与停用空间访问密钥");
         add(values, "service.space", "服务空间", "服务授权", "授权或撤销空间对服务的访问与限流");
         add(values, "service.space", "服务空间", "调用统计", "查看空间调用统计");
-        add(values, "report.report", "报表管理", "查看", "读取报表");
-        add(values, "report.report", "报表管理", "新增", "创建报表");
-        add(values, "report.report", "报表管理", "修改", "修改报表");
-        add(values, "report.report", "报表管理", "删除", "删除报表");
-        add(values, "report.report", "报表管理", "运行", "运行报表查询");
-        add(values, "report.dashboard", "看板管理", "查看", "读取看板");
-        add(values, "report.dashboard", "看板管理", "新增", "创建看板");
-        add(values, "report.dashboard", "看板管理", "修改", "修改看板");
-        add(values, "report.dashboard", "看板管理", "删除", "删除看板");
         add(values, "bi.dataset", "BI数据集", "查看", "读取数据集目录树、数据集定义与数据源列表");
         add(values, "bi.dataset", "BI数据集", "新增", "创建数据集目录与数据集");
         add(values, "bi.dataset", "BI数据集", "修改", "修改数据集目录、定义与字段配置");
@@ -264,7 +245,6 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/data-objects/register", "datasource.object.register");
         route(routes, "GET", "/api/data-objects/export", "datasource.object.export");
         route(routes, "GET", "/api/data-objects/*", "datasource.object.read");
-        route(routes, "PUT", "/api/data-objects/*/dataset", "datasource.object.update");
         route(routes, "GET", "/api/data-objects/*/preview", "datasource.object.preview");
         route(routes, "POST", "/api/data-objects/*/schema-preview", "datasource.object.publish_schema");
         route(routes, "GET", "/api/data-object-schema-operations", "datasource.object.publish_schema");
@@ -300,16 +280,6 @@ public final class PermissionCatalog {
         route(routes, "DELETE", "/api/dictionary/**", "datasource.dictionary.delete");
         route(routes, "POST", "/api/drivers", "datasource.driver.upload");
         route(routes, "DELETE", "/api/drivers/*", "datasource.driver.delete");
-        route(routes, "GET", "/api/datasets/*/policies", "datasource.dataset.manage_policy");
-        route(routes, "POST", "/api/datasets/*/policies", "datasource.dataset.manage_policy");
-        route(routes, "DELETE", "/api/datasets/*/policies/*", "datasource.dataset.manage_policy");
-        route(routes, "GET", "/api/datasets", "datasource.dataset.read");
-        route(routes, "POST", "/api/datasets", "datasource.dataset.create");
-        route(routes, "POST", "/api/datasets/*/refresh", "datasource.dataset.refresh");
-        route(routes, "DELETE", "/api/datasets/*", "datasource.dataset.delete");
-        route(routes, "GET", "/api/accessible-datasets", "datasource.query.read");
-        route(routes, "POST", "/api/datasets/*/preview", "datasource.query.read");
-        route(routes, "POST", "/api/datasets/*/analysis", "datasource.query.read");
 
         route(routes, "POST", "/api/workflows/validate", "workflow.workflow.validate");
         route(routes, "GET", "/api/task-directories", "workflow.task.read");
@@ -386,16 +356,6 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/data-service-admin/spaces/*/keys/*/disable", "service.space.manage_key");
         route(routes, "PUT", "/api/data-service-admin/spaces/*/services/*", "service.space.manage_grant");
         route(routes, "DELETE", "/api/data-service-admin/spaces/*/services/*", "service.space.manage_grant");
-
-        route(routes, "GET", "/api/reports", "report.report.read");
-        route(routes, "POST", "/api/reports", "report.report.create");
-        route(routes, "PUT", "/api/reports/*", "report.report.update");
-        route(routes, "DELETE", "/api/reports/*", "report.report.delete");
-        route(routes, "POST", "/api/reports/*/run", "report.report.execute");
-        route(routes, "GET", "/api/dashboards", "report.dashboard.read");
-        route(routes, "POST", "/api/dashboards", "report.dashboard.create");
-        route(routes, "PUT", "/api/dashboards/*", "report.dashboard.update");
-        route(routes, "DELETE", "/api/dashboards/*", "report.dashboard.delete");
 
         route(routes, "GET", "/api/bi/datasets/tree", "bi.dataset.read");
         route(routes, "POST", "/api/bi/datasets/folders", "bi.dataset.create");

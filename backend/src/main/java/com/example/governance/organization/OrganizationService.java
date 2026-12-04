@@ -304,7 +304,7 @@ public class OrganizationService {
             return new DepartmentOption(rs.getLong("id"), rs.getString("name"), parent, rs.getBoolean("enabled"));
         }) : List.of();
         List<Role> roles = List.of();
-        if (granted.contains("system.role.read") || granted.contains("system.role.assign_permissions") || granted.contains("system.user.read") || granted.contains("system.user.assign_roles") || granted.contains("datasource.dataset.manage_policy")) {
+        if (granted.contains("system.role.read") || granted.contains("system.role.assign_permissions") || granted.contains("system.user.read") || granted.contains("system.user.assign_roles")) {
             List<Role> baseRoles = jdbc.query("SELECT id,name,role_key,description,sort_order,enabled FROM roles ORDER BY sort_order,id", (rs, row) -> new Role(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getInt(5), rs.getBoolean(6), Set.of()));
             boolean mayReadAssignments = granted.contains("system.role.read") || granted.contains("system.role.assign_permissions");
             roles = baseRoles.stream().map(role -> new Role(role.id(), role.name(), role.roleKey(), role.description(), role.sortOrder(), role.enabled(), mayReadAssignments

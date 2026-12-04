@@ -12,7 +12,7 @@ public class ObjectStore {
     public record Directory(long id, Long parentId, String name, int sortOrder) {}
     public record Identity(long sourceId, String catalog, String schema, String table, String type) {}
     public record Field(int ordinal, String name, String type, Integer length, Integer scale, String nullable, String primaryKey, String remarks) {}
-    public record Item(long id, long directoryId, Identity identity, String name, String description, Long datasetId, long version, String updatedAt) {}
+    public record Item(long id, long directoryId, Identity identity, String name, String description, long version, String updatedAt) {}
     public record Page(List<Item> rows, long total) {}
     private final JdbcTemplate jdbc;
     public ObjectStore(JdbcTemplate jdbc) { this.jdbc = jdbc; }
@@ -47,15 +47,15 @@ public class ObjectStore {
         for(var value:List.of(table==null?"":table.trim(),name==null?"":name.trim()))if(value.length()>200)throw new IllegalArgumentException("查询条件过长");
         if(table!=null&&!table.isBlank()){where.append(" AND LOWER(table_name) LIKE ? ESCAPE '!'");args.add(pattern(table));}if(name!=null&&!name.isBlank()){where.append(" AND LOWER(display_name) LIKE ? ESCAPE '!'");args.add(pattern(name));}
         long total=Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*) FROM data_objects"+where,Long.class,args.toArray()));List<Object> ps=new ArrayList<>(args);ps.add(size);ps.add((page-1)*size);
-        var rows=jdbc.query("SELECT id,directory_id,source_id,catalog_name,schema_name,table_name,object_type,display_name,description,dataset_id,version,updated_at FROM data_objects"+where+" ORDER BY id DESC LIMIT ? OFFSET ?",(r,n)->new Item(r.getLong(1),r.getLong(2),new Identity(r.getLong(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7)),r.getString(8),r.getString(9),r.getObject(10,Long.class),r.getLong(11),r.getString(12)),ps.toArray());return new Page(rows,total);
+        var rows=jdbc.query("SELECT id,directory_id,source_id,catalog_name,schema_name,table_name,object_type,display_name,description,version,updated_at FROM data_objects"+where+" ORDER BY id DESC LIMIT ? OFFSET ?",(r,n)->new Item(r.getLong(1),r.getLong(2),new Identity(r.getLong(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7)),r.getString(8),r.getString(9),r.getLong(10),r.getString(11)),ps.toArray());return new Page(rows,total);
     }
     public List<Item> all() {
-        return jdbc.query("SELECT id,directory_id,source_id,catalog_name,schema_name,table_name,object_type,display_name,description,dataset_id,version,updated_at FROM data_objects ORDER BY directory_id,id",
-                (r,n)->new Item(r.getLong(1),r.getLong(2),new Identity(r.getLong(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7)),r.getString(8),r.getString(9),r.getObject(10,Long.class),r.getLong(11),r.getString(12)));
+        return jdbc.query("SELECT id,directory_id,source_id,catalog_name,schema_name,table_name,object_type,display_name,description,version,updated_at FROM data_objects ORDER BY directory_id,id",
+                (r,n)->new Item(r.getLong(1),r.getLong(2),new Identity(r.getLong(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7)),r.getString(8),r.getString(9),r.getLong(10),r.getString(11)));
     }
     private static String pattern(String value){return "%"+value.trim().toLowerCase(Locale.ROOT).replace("!","!!").replace("%","!%").replace("_","!_")+"%";}
     public Item find(long id) {
-        return jdbc.query("SELECT id,directory_id,source_id,catalog_name,schema_name,table_name,object_type,display_name,description,dataset_id,version,updated_at FROM data_objects WHERE id=?",(r,n)->new Item(r.getLong(1),r.getLong(2),new Identity(r.getLong(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7)),r.getString(8),r.getString(9),r.getObject(10,Long.class),r.getLong(11),r.getString(12)),id).stream().findFirst().orElseThrow(()->new IllegalArgumentException("数据对象不存在"));
+        return jdbc.query("SELECT id,directory_id,source_id,catalog_name,schema_name,table_name,object_type,display_name,description,version,updated_at FROM data_objects WHERE id=?",(r,n)->new Item(r.getLong(1),r.getLong(2),new Identity(r.getLong(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7)),r.getString(8),r.getString(9),r.getLong(10),r.getString(11)),id).stream().findFirst().orElseThrow(()->new IllegalArgumentException("数据对象不存在"));
     }
     public List<Field> fields(long id) { find(id);return jdbc.query("SELECT ordinal_position,field_name,native_type,field_length,field_scale,nullable_state,primary_key_state,remarks FROM data_object_fields WHERE object_id=? ORDER BY ordinal_position",(r,n)->new Field(r.getInt(1),r.getString(2),r.getString(3),r.getObject(4,Integer.class),r.getObject(5,Integer.class),r.getString(6),r.getString(7),r.getString(8)),id); }
     @Transactional public void update(long id,long directoryId,String name,String description,long version){
@@ -64,17 +64,10 @@ public class ObjectStore {
         if(jdbc.update("UPDATE data_objects SET directory_id=?,display_name=?,description=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?",directoryId,label,detail,id,version)!=1)throw new IllegalStateException("对象不存在或已被修改，请刷新后重试");
     }
     @Transactional public void delete(long id){
-        var rows=jdbc.queryForList("SELECT dataset_id FROM data_objects WHERE id=? FOR UPDATE",Long.class,id);if(rows.isEmpty())throw new IllegalArgumentException("数据对象不存在");
-        if(rows.get(0)!=null)throw new IllegalStateException("对象已关联数据集，请先解除关联");
+        var rows=jdbc.queryForList("SELECT id FROM data_objects WHERE id=? FOR UPDATE",Long.class,id);if(rows.isEmpty())throw new IllegalArgumentException("数据对象不存在");
         if(jdbc.queryForObject("SELECT COUNT(*) FROM data_object_operations WHERE object_id=? AND active_identity IS NOT NULL",Integer.class,id)>0)throw new IllegalStateException("对象存在待处理的结构操作，不能删除");
         if(jdbc.queryForObject("SELECT COUNT(*) FROM object_service_draft_refs WHERE object_id=?",Integer.class,id)>0||jdbc.queryForObject("SELECT COUNT(*) FROM object_service_refs WHERE object_id=?",Integer.class,id)>0)throw new IllegalStateException("对象已被数据服务引用，不能删除");
         jdbc.update("UPDATE data_object_operations SET object_id=NULL WHERE object_id=?",id);
         jdbc.update("DELETE FROM data_object_drafts WHERE object_id=?",id);jdbc.update("DELETE FROM data_object_fields WHERE object_id=?",id);jdbc.update("DELETE FROM data_objects WHERE id=?",id);
-    }
-    private boolean sameSchema(Identity candidate,Identity actual){String a=normal(candidate.schema()),b=normal(actual.schema());if(Objects.equals(a,b))return true;var type=jdbc.queryForList("SELECT source_type FROM data_sources WHERE id=?",String.class,actual.sourceId());return !type.isEmpty()&&"MYSQL".equals(type.get(0))&&(a.isEmpty()||a.equals(normal(actual.catalog())))&&(b.isEmpty()||b.equals(normal(actual.catalog())));}
-    @Transactional public void bindDataset(long id,Long datasetId){
-        if(jdbc.queryForList("SELECT id FROM data_objects WHERE id=? FOR UPDATE",Long.class,id).isEmpty())throw new IllegalArgumentException("数据对象不存在");
-        Item object=find(id);if(datasetId!=null){var rows=jdbc.query("SELECT source_id,catalog_name,schema_name,table_name FROM datasets WHERE id=?",(r,n)->new Identity(r.getLong(1),r.getString(2),r.getString(3),r.getString(4),object.identity().type()),datasetId);if(rows.isEmpty())throw new IllegalArgumentException("数据集不存在");var candidate=rows.get(0);var actual=object.identity();if(candidate.sourceId()!=actual.sourceId()||!Objects.equals(candidate.table(),actual.table())||!Objects.equals(normal(candidate.catalog()),normal(actual.catalog()))||!sameSchema(candidate,actual))throw new IllegalArgumentException("数据集必须关联相同的物理对象");}
-        jdbc.update("UPDATE data_objects SET dataset_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",datasetId,id);
     }
 }

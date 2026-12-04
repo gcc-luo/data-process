@@ -93,14 +93,7 @@ class BiDatasetControllerTest {
         jdbc.update("DELETE FROM object_service_draft_refs");
         jdbc.update("DELETE FROM object_service_versions");
         jdbc.update("DELETE FROM object_services");
-        jdbc.update("DELETE FROM dashboard_reports");
-        jdbc.update("DELETE FROM dashboards");
-        jdbc.update("DELETE FROM reports");
         jdbc.update("DELETE FROM realtime_jobs");
-        jdbc.update("DELETE FROM dataset_role_fields");
-        jdbc.update("DELETE FROM dataset_role_rules");
-        jdbc.update("DELETE FROM dataset_fields");
-        jdbc.update("DELETE FROM datasets");
         jdbc.update("DELETE FROM data_sources");
         jdbc.update("DELETE FROM user_roles");
         jdbc.update("DELETE FROM role_permissions");

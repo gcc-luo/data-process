@@ -34,7 +34,6 @@ class DriverApiTest {
     @BeforeEach void setup() {
         jdbc.update("DELETE FROM audit_events");
         jdbc.update("DELETE FROM realtime_jobs");
-        jdbc.update("DELETE FROM dataset_role_fields"); jdbc.update("DELETE FROM dataset_role_rules"); jdbc.update("DELETE FROM dataset_fields"); jdbc.update("DELETE FROM datasets");
         jdbc.update("DELETE FROM data_sources");
         jdbc.update("DELETE FROM jdbc_drivers WHERE builtin=FALSE");
         jdbc.update("DELETE FROM user_roles"); jdbc.update("DELETE FROM role_permissions");

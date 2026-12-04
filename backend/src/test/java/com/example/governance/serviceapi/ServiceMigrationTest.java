@@ -12,7 +12,7 @@ class ServiceMigrationTest {
         return new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
     }
 
-    @Test void upgradesOldServiceAndKeepsDatasetAndObject() {
+    @Test void upgradesOldServiceAndKeepsObjectWhileDroppingLegacyDatasets() {
         var db = database();
         Flyway.configure().locations("classpath:db/migration").dataSource(db).target("41").load().migrate();
         var jdbc = new JdbcTemplate(db);
@@ -29,7 +29,7 @@ class ServiceMigrationTest {
 
         Flyway.configure().locations("classpath:db/migration").dataSource(db).load().migrate();
 
-        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM datasets WHERE id=1701", Integer.class));
+        assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.queryForObject("SELECT COUNT(*) FROM datasets", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM data_objects WHERE id=1701", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM object_services", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM service_space_keys", Integer.class));
