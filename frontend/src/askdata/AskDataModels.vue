@@ -45,7 +45,7 @@ const editingApiKeyMasked = ref('')
 const lastAutoBaseUrl = ref('')
 const saving = ref(false)
 const testingDraft = ref(false)
-const draftTestResult = ref(null)
+const testedSignature = ref('')
 
 const testingRowId = ref(null)
 const togglingRowId = ref(null)
@@ -177,7 +177,7 @@ function openCreateDialog() {
   editingId.value = null
   editingHasApiKey.value = false
   editingApiKeyMasked.value = ''
-  draftTestResult.value = null
+  testedSignature.value = ''
   const fresh = createEmptyForm()
   form.value = fresh
   lastAutoBaseUrl.value = fresh.baseUrl
@@ -188,7 +188,7 @@ function openEditDialog(row) {
   editingId.value = row.id
   editingHasApiKey.value = Boolean(row.hasApiKey)
   editingApiKeyMasked.value = row.apiKeyMasked || ''
-  draftTestResult.value = null
+  testedSignature.value = ''
   form.value = {
     name: row.name || '',
     modelType: row.modelType || 'CHAT',
@@ -243,24 +243,35 @@ function validateForm() {
   return payload
 }
 
+function draftConnectionSignature(payload) {
+  return [payload.modelType, payload.baseUrl, payload.modelName, payload.apiKey].join('\n')
+}
+
+const draftTestPassed = computed(
+  () => Boolean(testedSignature.value) && testedSignature.value === draftConnectionSignature(buildPayloadFromForm()),
+)
+
 async function handleTestDraft() {
   const payload = validateForm()
   if (!payload || testingDraft.value) return
   testingDraft.value = true
-  draftTestResult.value = null
+  testedSignature.value = ''
   try {
     const res = await askdataModelApi.testDraft(payload, editingId.value ?? undefined)
-    draftTestResult.value = res
-    if (res?.success && form.value.modelType === 'EMBEDDING' && res.embeddingDim) {
-      form.value.embeddingDim = res.embeddingDim
+    if (res?.success) {
+      testedSignature.value = draftConnectionSignature(payload)
+      if (form.value.modelType === 'EMBEDDING' && res.embeddingDim) {
+        form.value.embeddingDim = res.embeddingDim
+      }
+      const dimHint = res.embeddingDim ? `，向量维度 ${res.embeddingDim}` : ''
+      ElMessage.success(`连接成功，可以保存（${res.latencyMs ?? 0} ms${dimHint}）`)
+    } else {
+      testedSignature.value = ''
+      void ElMessageBox.alert(res?.message || '连接测试失败', '测试连接', { type: 'error', confirmButtonText: '知道了' })
     }
   } catch (e) {
-    draftTestResult.value = {
-      success: false,
-      latencyMs: 0,
-      embeddingDim: null,
-      message: e.message || '测试连接请求失败',
-    }
+    testedSignature.value = ''
+    void ElMessageBox.alert(e.message || '测试连接请求失败', '测试连接', { type: 'error', confirmButtonText: '知道了' })
   } finally {
     testingDraft.value = false
   }
@@ -296,7 +307,7 @@ async function handleTestSaved(row) {
       const dimHint = res.embeddingDim ? `，向量维度 ${res.embeddingDim}` : ''
       ElMessage.success(`模型「${row.name}」连通正常（${res.latencyMs ?? 0} ms${dimHint}）`)
     } else {
-      ElMessage.error(`模型「${row.name}」连接失败：${res?.message || '未知错误'}`)
+      void ElMessageBox.alert(res?.message || '连接测试失败', '测试连接', { type: 'error', confirmButtonText: '知道了' })
     }
     await loadModels()
   } catch (e) {
@@ -626,17 +637,6 @@ onMounted(loadModels)
       width="min(720px, 95vw)"
       destroy-on-close
     >
-      <el-alert
-        v-if="draftTestResult"
-        :type="draftTestResult.success ? 'success' : 'error'"
-        :title="draftTestResult.success ? `连通测试成功（${draftTestResult.latencyMs ?? 0} ms）` : `连通测试失败（${draftTestResult.latencyMs ?? 0} ms）`"
-        :description="draftTestResult.embeddingDim ? `${draftTestResult.message || '连接正常'} · 检测到向量维度：${draftTestResult.embeddingDim}` : (draftTestResult.message || '')"
-        show-icon
-        closable
-        class="dialog-test-alert"
-        @close="draftTestResult = null"
-      />
-
       <el-form label-position="top" :model="form">
         <div class="form-grid">
           <el-form-item label="模型名称" required>
@@ -766,14 +766,15 @@ onMounted(loadModels)
 
       <template #footer>
         <div class="dialog-footer-bar">
-          <el-button
-            v-if="canPermission('askdata.model.test')"
-            :loading="testingDraft"
-            @click="handleTestDraft"
-          >
-            测试连接
-          </el-button>
+          <span v-if="draftTestPassed" class="test-hint ok">连接测试已通过</span>
           <div class="dialog-footer-right">
+            <el-button
+              v-if="canPermission('askdata.model.test')"
+              :loading="testingDraft"
+              @click="handleTestDraft"
+            >
+              测试连接
+            </el-button>
             <el-button @click="dialogVisible = false">取消</el-button>
             <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
           </div>
@@ -886,10 +887,6 @@ onMounted(loadModels)
   margin: 0;
 }
 
-.dialog-test-alert {
-  margin-bottom: 14px;
-}
-
 .form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -910,6 +907,16 @@ onMounted(loadModels)
 .switch-label {
   font-size: 13px;
   color: var(--el-text-color-regular);
+}
+
+.test-hint {
+  margin-right: auto;
+  font-size: 12px;
+  color: #8b98a8;
+}
+
+.test-hint.ok {
+  color: #67c23a;
 }
 
 .dialog-footer-bar {

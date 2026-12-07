@@ -3,6 +3,7 @@ import { computed, inject, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import RefreshIcon from '../RefreshIcon.vue'
 import { askdataChatApi, askdataKnowledgeApi, askdataLogApi } from './askdata-api.js'
+import AskDataMarkdown from './AskDataMarkdown.vue'
 
 const canPermission = inject('canPermission', () => false)
 
@@ -740,7 +741,9 @@ onMounted(refreshAll)
 
         <div v-if="detailRow.answerSummary" class="detail-section">
           <h4>回答摘要</h4>
-          <div class="text-box">{{ detailRow.answerSummary }}</div>
+          <div class="text-box markdown-box">
+            <AskDataMarkdown :content="detailRow.answerSummary" />
+          </div>
         </div>
 
         <div class="detail-section">
@@ -1098,6 +1101,11 @@ onMounted(refreshAll)
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.text-box.markdown-box {
+  white-space: normal;
+  padding: 12px 14px;
 }
 
 .sql-code-block {

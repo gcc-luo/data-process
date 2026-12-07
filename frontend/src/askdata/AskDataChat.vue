@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import '../directory-panel.css'
 import { askdataChatApi } from './askdata-api.js'
 import AskDataChartRenderer from './AskDataChartRenderer.vue'
+import AskDataMarkdown from './AskDataMarkdown.vue'
 
 const canPermission = inject('canPermission', () => false)
 
@@ -1276,8 +1277,10 @@ onBeforeUnmount(() => {
                   v-if="turn.answerSummary || (turn.streaming && turn.stage === 'summarizing')"
                   class="answer-summary"
                 >
-                  <span>{{ turn.answerSummary }}</span>
-                  <span v-if="turn.streaming && turn.stage === 'summarizing'" class="streaming-cursor"></span>
+                  <AskDataMarkdown
+                    :content="turn.answerSummary"
+                    :streaming="Boolean(turn.streaming && turn.stage === 'summarizing')"
+                  />
                 </div>
 
                 <!-- Action Bar -->
@@ -2069,27 +2072,7 @@ onBeforeUnmount(() => {
 }
 
 .answer-summary {
-  font-size: 14px;
-  line-height: 1.7;
-  color: #1e293b;
-  white-space: pre-wrap;
   word-break: break-word;
-}
-
-.streaming-cursor {
-  display: inline-block;
-  width: 7px;
-  height: 15px;
-  margin-left: 3px;
-  vertical-align: text-bottom;
-  background: #2563eb;
-  animation: askdata-blink 0.9s steps(1) infinite;
-}
-
-@keyframes askdata-blink {
-  50% {
-    opacity: 0;
-  }
 }
 
 .turn-footer {
