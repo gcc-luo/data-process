@@ -77,6 +77,15 @@ public final class AuditCatalog {
             Map.entry("askdata.knowledge.import", "导入问数知识文档"),
             Map.entry("askdata.knowledge.reindex", "重建问数知识索引"),
             Map.entry("askdata.knowledge.reindex_all", "全量重建问数知识索引"),
+            Map.entry("askdata.chat.ask", "智能问数提问"),
+            Map.entry("askdata.chat.session_create", "新建问数会话"),
+            Map.entry("askdata.chat.session_update", "修改问数会话"),
+            Map.entry("askdata.chat.session_delete", "删除问数会话"),
+            Map.entry("askdata.chat.feedback", "提交问数反馈"),
+            Map.entry("askdata.chat.export", "导出问数结果"),
+            Map.entry("askdata.log.feedback_status", "更新问答反馈状态"),
+            Map.entry("askdata.log.promote", "问答沉淀为知识"),
+            Map.entry("askdata.log.delete", "删除问答日志"),
             Map.entry("audit.purge", "审计清理"));
 
     private static final Map<String, String> OBJECT_TYPES = Map.ofEntries(
@@ -92,7 +101,10 @@ public final class AuditCatalog {
             Map.entry("bi_chart", "BI图表"),
             Map.entry("askdata_model", "问数模型"),
             Map.entry("askdata_knowledge", "问数知识"),
-            Map.entry("askdata_knowledge_dir", "问数知识目录"));
+            Map.entry("askdata_knowledge_dir", "问数知识目录"),
+            Map.entry("askdata_session", "问数会话"),
+            Map.entry("askdata_message", "问数消息"),
+            Map.entry("askdata_log", "问答日志"));
 
     private static final Map<String, String> RESULTS = Map.of("SUCCESS", "成功", "FAILURE", "失败");
 

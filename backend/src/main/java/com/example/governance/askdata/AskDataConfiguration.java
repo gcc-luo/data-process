@@ -1,10 +1,13 @@
 package com.example.governance.askdata;
 
+import com.example.governance.askdata.chat.AskDataChatOrchestrator;
+import com.example.governance.askdata.chat.AskDataSessionStore;
 import com.example.governance.askdata.engine.AskDataQueryExecutor;
 import com.example.governance.askdata.engine.AskDataSchemaResolver;
 import com.example.governance.askdata.engine.AskDataSqlValidator;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeDirStore;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeStore;
+import com.example.governance.askdata.log.AskDataLogStore;
 import com.example.governance.askdata.model.AskDataModelClient;
 import com.example.governance.askdata.model.AskDataModelStore;
 import com.example.governance.askdata.rag.AskDataRagPipeline;
@@ -89,5 +92,36 @@ public class AskDataConfiguration {
             BiDatasetStore biDatasetStore,
             BiQueryEngine biQueryEngine) {
         return new AskDataQueryExecutor(schemaResolver, dataSourceProvider, biDatasetStore, biQueryEngine);
+    }
+
+    @Bean
+    AskDataSessionStore askDataSessionStore(
+            JdbcTemplate jdbc,
+            PlatformTransactionManager txManager,
+            ObjectMapper mapper) {
+        return new AskDataSessionStore(jdbc, txManager, mapper);
+    }
+
+    @Bean
+    AskDataChatOrchestrator askDataChatOrchestrator(
+            AskDataSessionStore sessionStore,
+            AskDataModelStore modelStore,
+            AskDataModelClient modelClient,
+            AskDataRagPipeline ragPipeline,
+            AskDataSchemaResolver schemaResolver,
+            AskDataQueryExecutor queryExecutor,
+            ObjectMapper mapper) {
+        return new AskDataChatOrchestrator(
+                sessionStore, modelStore, modelClient, ragPipeline, schemaResolver, queryExecutor, mapper);
+    }
+
+    @Bean
+    AskDataLogStore askDataLogStore(
+            JdbcTemplate jdbc,
+            PlatformTransactionManager txManager,
+            ObjectMapper mapper,
+            AskDataKnowledgeStore kbStore,
+            AskDataRagPipeline ragPipeline) {
+        return new AskDataLogStore(jdbc, txManager, mapper, kbStore, ragPipeline);
     }
 }
