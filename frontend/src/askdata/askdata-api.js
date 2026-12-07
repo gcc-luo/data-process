@@ -179,6 +179,7 @@ export const askdataModelApi = {
 }
 
 export const askdataKnowledgeApi = {
+  targets: () => askdataRequest('/api/askdata/knowledge/targets'),
   listDirs: () => askdataRequest('/api/askdata/knowledge/dirs'),
   createDir: body => askdataWrite('/api/askdata/knowledge/dirs', 'POST', body),
   renameDir: (id, body) => askdataWrite(`/api/askdata/knowledge/dirs/${id}`, 'PUT', body),

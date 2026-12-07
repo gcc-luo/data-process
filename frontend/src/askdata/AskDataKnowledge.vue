@@ -4,7 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import DirectoryTree from '../DirectoryTree.vue'
 import RefreshIcon from '../RefreshIcon.vue'
 import '../directory-panel.css'
-import { askdataChatApi, askdataKnowledgeApi } from './askdata-api.js'
+import { askdataKnowledgeApi } from './askdata-api.js'
 
 const canPermission = inject('canPermission', () => false)
 
@@ -301,7 +301,7 @@ function applyScopeIdChange(targetForm, nextId, optionsList) {
 async function ensureTargetsLoaded() {
   if (targetsLoaded.value) return
   try {
-    const res = await askdataChatApi.targets()
+    const res = await askdataKnowledgeApi.targets()
     targetsCatalog.value = {
       datasets: Array.isArray(res?.datasets) ? res.datasets : [],
       dataSources: Array.isArray(res?.dataSources) ? res.dataSources : [],
@@ -1356,11 +1356,12 @@ onMounted(() => {
               <el-table-column
                 v-for="col in sqlTestResult.columns"
                 :key="col"
-                :prop="col"
                 :label="col"
                 min-width="120"
                 show-overflow-tooltip
-              />
+              >
+                <template #default="{ row }">{{ row[col] }}</template>
+              </el-table-column>
             </el-table>
           </div>
         </el-form-item>
@@ -1692,6 +1693,10 @@ onMounted(() => {
   margin-bottom: 10px;
 }
 
+.knowledge-tabs :deep(.el-tabs__content) {
+  display: none;
+}
+
 .filter-status {
   width: 130px;
 }
@@ -1768,7 +1773,7 @@ onMounted(() => {
   border-top: 1px solid var(--el-border-color-lighter);
 }
 
-.panel-footer-pagination :deep(.el-pagination) {
+.knowledge-main .panel-footer-pagination :deep(.el-pagination) {
   margin: 0;
 }
 

@@ -455,6 +455,7 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/askdata/knowledge/test-sql", "askdata.knowledge.read");
         route(routes, "POST", "/api/askdata/knowledge/retrieval-debug", "askdata.knowledge.read");
         route(routes, "POST", "/api/askdata/knowledge/*/reindex", "askdata.knowledge.update");
+        route(routes, "GET", "/api/askdata/knowledge/targets", "askdata.knowledge.read");
         route(routes, "GET", "/api/askdata/knowledge", "askdata.knowledge.read");
         route(routes, "POST", "/api/askdata/knowledge", "askdata.knowledge.create");
         route(routes, "PUT", "/api/askdata/knowledge/*", "askdata.knowledge.update");

@@ -17,6 +17,8 @@ import com.example.governance.askdata.rag.VectorIndexStore;
 import com.example.governance.assets.DataSourceDefinition;
 import com.example.governance.assets.DataSourceStore;
 import com.example.governance.assets.ExecutionDataSourceProvider;
+import com.example.governance.bi.dataset.BiDatasetGroupStore;
+import com.example.governance.bi.dataset.BiDatasetModels.TreeNode;
 import com.example.governance.bi.engine.BiDialect;
 import com.example.governance.security.AccountPrincipal;
 import com.example.governance.security.AuditLog;
@@ -25,6 +27,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.lang.Nullable;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -72,11 +75,16 @@ public class AskDataKnowledgeController {
 
     public record RetrievalDebugRequest(String query, String scopeType, Long scopeId, Integer topN) {}
 
+    public record DataSourceTarget(long id, String name, String type, String database) {}
+
+    public record KnowledgeTargetsResponse(List<TreeNode> datasets, List<DataSourceTarget> dataSources) {}
+
     private final AskDataKnowledgeDirStore dirStore;
     private final AskDataKnowledgeStore kbStore;
     private final AskDataRagPipeline ragPipeline;
     private final VectorIndexStore vectorIndex;
     private final DataSourceStore dataSourceStore;
+    private final BiDatasetGroupStore biDatasetGroupStore;
     private final AskDataSqlValidator sqlValidator;
     private final AskDataQueryExecutor queryExecutor;
     private final AuditLog audit;
@@ -88,6 +96,7 @@ public class AskDataKnowledgeController {
             AskDataRagPipeline ragPipeline,
             VectorIndexStore vectorIndex,
             DataSourceStore dataSourceStore,
+            @Nullable BiDatasetGroupStore biDatasetGroupStore,
             AskDataSqlValidator sqlValidator,
             AskDataQueryExecutor queryExecutor,
             AuditLog audit) {
@@ -96,9 +105,31 @@ public class AskDataKnowledgeController {
         this.ragPipeline = ragPipeline;
         this.vectorIndex = vectorIndex;
         this.dataSourceStore = dataSourceStore;
+        this.biDatasetGroupStore = biDatasetGroupStore;
         this.sqlValidator = sqlValidator;
         this.queryExecutor = queryExecutor;
         this.audit = audit;
+    }
+
+    public AskDataKnowledgeController(
+            AskDataKnowledgeDirStore dirStore,
+            AskDataKnowledgeStore kbStore,
+            AskDataRagPipeline ragPipeline,
+            VectorIndexStore vectorIndex,
+            DataSourceStore dataSourceStore,
+            AskDataSqlValidator sqlValidator,
+            AskDataQueryExecutor queryExecutor,
+            AuditLog audit) {
+        this(
+                dirStore,
+                kbStore,
+                ragPipeline,
+                vectorIndex,
+                dataSourceStore,
+                null,
+                sqlValidator,
+                queryExecutor,
+                audit);
     }
 
     public AskDataKnowledgeController(
@@ -115,9 +146,22 @@ public class AskDataKnowledgeController {
                 ragPipeline,
                 vectorIndex,
                 dataSourceStore,
+                null,
                 new AskDataSqlValidator(),
                 AskDataQueryExecutor.forDataSourceOnly(dataSourceStore, dataSourceProvider),
                 audit);
+    }
+
+    @GetMapping("/targets")
+    public KnowledgeTargetsResponse listTargets() {
+        List<TreeNode> datasets = biDatasetGroupStore == null ? List.of() : biDatasetGroupStore.listTree(null);
+        List<DataSourceTarget> dataSources = dataSourceStore.list().stream()
+                .map(e -> {
+                    DataSourceDefinition d = e.definition();
+                    return new DataSourceTarget(e.id(), d.name(), d.type(), d.database());
+                })
+                .toList();
+        return new KnowledgeTargetsResponse(datasets, dataSources);
     }
 
     @GetMapping("/dirs")

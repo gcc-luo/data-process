@@ -1,5 +1,7 @@
 package com.example.governance.askdata;
 
+import com.example.governance.askdata.engine.AskDataQueryExecutor;
+import com.example.governance.askdata.engine.AskDataSqlValidator;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeController;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeController.BatchDeleteRequest;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeController.RetrievalDebugRequest;
@@ -18,6 +20,7 @@ import com.example.governance.assets.CredentialCipher;
 import com.example.governance.assets.DataSourceDefinition;
 import com.example.governance.assets.DataSourceStore;
 import com.example.governance.assets.ExecutionDataSourceProvider;
+import com.example.governance.bi.dataset.BiDatasetGroupStore;
 import com.example.governance.security.AccountPrincipal;
 import com.example.governance.security.AuditCatalog;
 import com.example.governance.security.AuditLog;
@@ -231,6 +234,27 @@ class AskDataRagPipelineTest {
         var controller = new AskDataKnowledgeController(
                 dirStore, kbStore, pipeline, vectorIndex, dsStore, dsProvider, new AuditLog(jdbc));
         var auth = adminAuth();
+
+        // Knowledge targets discovery (datasets + dataSources without credentials)
+        var groupStore = new BiDatasetGroupStore(jdbc, tx);
+        long folderId = groupStore.createFolder(null, "交易域", 1L);
+        var targetsController = new AskDataKnowledgeController(
+                dirStore,
+                kbStore,
+                pipeline,
+                vectorIndex,
+                dsStore,
+                groupStore,
+                new AskDataSqlValidator(),
+                AskDataQueryExecutor.forDataSourceOnly(dsStore, dsProvider),
+                new AuditLog(jdbc));
+        var targetsResp = targetsController.listTargets();
+        assertEquals(1, targetsResp.datasets().size());
+        assertEquals(folderId, targetsResp.datasets().get(0).id());
+        assertEquals(1, targetsResp.dataSources().size());
+        assertEquals(sourceId, targetsResp.dataSources().get(0).id());
+        assertEquals("demo-mysql", targetsResp.dataSources().get(0).name());
+        assertEquals("demo", targetsResp.dataSources().get(0).database());
 
         // Directory CRUD & sort
         long dirA = ((Number) controller.createDir(new SaveDirRequest("财务域", null), auth).getBody().get("id")).longValue();
