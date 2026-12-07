@@ -177,6 +177,22 @@ public final class PermissionCatalog {
         add(values, "bi.screen", "BI大屏", "修改", "编辑大屏布局与图表配置");
         add(values, "bi.screen", "BI大屏", "删除", "删除大屏目录与大屏");
         add(values, "bi.screen", "BI大屏", "发布", "发布或撤回大屏");
+        add(values, "askdata.chat", "智能问数", "使用", "发起自然语言提问、多轮追问与会话管理");
+        add(values, "askdata.chat", "智能问数", "导出", "导出问数结果Excel或CSV");
+        add(values, "askdata.knowledge", "问数知识库", "查看", "查看知识目录、条目及执行召回调试");
+        add(values, "askdata.knowledge", "问数知识库", "新增", "新增知识目录与知识条目");
+        add(values, "askdata.knowledge", "问数知识库", "修改", "修改知识目录、条目、启停与重建向量索引");
+        add(values, "askdata.knowledge", "问数知识库", "删除", "删除知识目录与条目（含批量删除）");
+        add(values, "askdata.knowledge", "问数知识库", "导入", "导入参考文档并触发自动切片索引");
+        add(values, "askdata.model", "问数模型管理", "查看", "查看模型配置与连通测试状态");
+        add(values, "askdata.model", "问数模型管理", "新增", "新增模型配置");
+        add(values, "askdata.model", "问数模型管理", "修改", "修改模型、启停与切换默认模型");
+        add(values, "askdata.model", "问数模型管理", "删除", "删除模型配置");
+        add(values, "askdata.model", "问数模型管理", "测试连接", "执行模型连通性测试");
+        add(values, "askdata.log", "问答日志", "查看", "查看全员问答审计日志与统计指标");
+        add(values, "askdata.log", "问答日志", "处理反馈", "标记处理点踩反馈");
+        add(values, "askdata.log", "问答日志", "沉淀知识", "将问答日志一键沉淀为知识库标准SQL样例");
+        add(values, "askdata.log", "问答日志", "删除", "删除或批量清理问答日志");
         return List.copyOf(values);
     }
 
@@ -189,6 +205,7 @@ public final class PermissionCatalog {
             case "补跑" -> "backfill"; case "启动" -> "start"; case "停止" -> "stop";
             case "提交与撤回" -> "submit"; case "审批" -> "approve"; case "管理授权" -> "manage_grant"; case "停用" -> "disable";
             case "密钥管理" -> "manage_key"; case "服务授权" -> "manage_grant"; case "调用统计" -> "read_usage"; case "管理凭据" -> "manage";
+            case "使用" -> "use"; case "处理反馈" -> "feedback"; case "沉淀知识" -> "promote";
             default -> throw new IllegalArgumentException("Unsupported permission action: " + action);
         };
         String code = module + "." + actionCode;
@@ -410,6 +427,48 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/bi/charts", "bi.dashboard.update");
         route(routes, "PUT", "/api/bi/charts/*", "bi.dashboard.update");
         route(routes, "DELETE", "/api/bi/charts/*", "bi.dashboard.update");
+
+        route(routes, "GET", "/api/askdata/targets/sources/*/tables", "askdata.chat.use");
+        route(routes, "GET", "/api/askdata/targets", "askdata.chat.use");
+        route(routes, "GET", "/api/askdata/sessions/*/messages", "askdata.chat.use");
+        route(routes, "GET", "/api/askdata/sessions", "askdata.chat.use");
+        route(routes, "POST", "/api/askdata/sessions", "askdata.chat.use");
+        route(routes, "PUT", "/api/askdata/sessions/*", "askdata.chat.use");
+        route(routes, "DELETE", "/api/askdata/sessions/*", "askdata.chat.use");
+        route(routes, "POST", "/api/askdata/chat/stream", "askdata.chat.use");
+        route(routes, "POST", "/api/askdata/messages/*/feedback", "askdata.chat.use");
+        route(routes, "GET", "/api/askdata/messages/*/export", "askdata.chat.export");
+
+        route(routes, "GET", "/api/askdata/knowledge/dirs", "askdata.knowledge.read");
+        route(routes, "POST", "/api/askdata/knowledge/dirs/sort", "askdata.knowledge.update");
+        route(routes, "POST", "/api/askdata/knowledge/dirs", "askdata.knowledge.create");
+        route(routes, "PUT", "/api/askdata/knowledge/dirs/*", "askdata.knowledge.update");
+        route(routes, "DELETE", "/api/askdata/knowledge/dirs/*", "askdata.knowledge.delete");
+        route(routes, "POST", "/api/askdata/knowledge/import-doc", "askdata.knowledge.import");
+        route(routes, "POST", "/api/askdata/knowledge/batch-delete", "askdata.knowledge.delete");
+        route(routes, "POST", "/api/askdata/knowledge/reindex-all", "askdata.knowledge.update");
+        route(routes, "POST", "/api/askdata/knowledge/test-sql", "askdata.knowledge.read");
+        route(routes, "POST", "/api/askdata/knowledge/retrieval-debug", "askdata.knowledge.read");
+        route(routes, "POST", "/api/askdata/knowledge/*/reindex", "askdata.knowledge.update");
+        route(routes, "GET", "/api/askdata/knowledge", "askdata.knowledge.read");
+        route(routes, "POST", "/api/askdata/knowledge", "askdata.knowledge.create");
+        route(routes, "PUT", "/api/askdata/knowledge/*", "askdata.knowledge.update");
+        route(routes, "DELETE", "/api/askdata/knowledge/*", "askdata.knowledge.delete");
+
+        route(routes, "POST", "/api/askdata/models/test-draft", "askdata.model.test");
+        route(routes, "POST", "/api/askdata/models/*/test", "askdata.model.test");
+        route(routes, "POST", "/api/askdata/models/*/default", "askdata.model.update");
+        route(routes, "GET", "/api/askdata/models", "askdata.model.read");
+        route(routes, "POST", "/api/askdata/models", "askdata.model.create");
+        route(routes, "PUT", "/api/askdata/models/*", "askdata.model.update");
+        route(routes, "DELETE", "/api/askdata/models/*", "askdata.model.delete");
+
+        route(routes, "GET", "/api/askdata/logs/stats", "askdata.log.read");
+        route(routes, "POST", "/api/askdata/logs/*/promote", "askdata.log.promote");
+        route(routes, "PUT", "/api/askdata/logs/*/feedback-status", "askdata.log.feedback");
+        route(routes, "GET", "/api/askdata/logs", "askdata.log.read");
+        route(routes, "POST", "/api/askdata/logs/batch-delete", "askdata.log.delete");
+        route(routes, "DELETE", "/api/askdata/logs/*", "askdata.log.delete");
         return List.copyOf(routes);
     }
 
