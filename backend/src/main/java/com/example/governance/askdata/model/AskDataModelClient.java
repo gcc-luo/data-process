@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -59,54 +60,61 @@ public class AskDataModelClient {
         HttpRequest req = buildPostRequest(url, model, payload);
         try {
             HttpResponse<InputStream> resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                String errBody = readAll(resp.body());
-                throw new IllegalStateException(formatHttpError(resp.statusCode(), errBody));
-            }
-            StringBuilder full = new StringBuilder();
-            int promptTokens = 0;
-            int completionTokens = 0;
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (line.isBlank() || line.startsWith(":")) {
-                        continue;
-                    }
-                    if (!line.startsWith("data:")) {
-                        continue;
-                    }
-                    String data = line.substring(5).trim();
-                    if ("[DONE]".equals(data)) {
-                        break;
-                    }
-                    JsonNode chunk = mapper.readTree(data);
-                    JsonNode choices = chunk.path("choices");
-                    if (choices.isArray() && !choices.isEmpty()) {
-                        JsonNode first = choices.get(0);
-                        JsonNode deltaNode = first.path("delta").path("content");
-                        String delta = deltaNode.isTextual()
-                                ? deltaNode.asText()
-                                : first.path("message").path("content").asText(null);
-                        if (delta != null && !delta.isEmpty()) {
-                            full.append(delta);
-                            if (onDelta != null) {
-                                onDelta.accept(delta);
+            try (InputStream body = resp.body()) {
+                if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                    String errBody = readBounded(body, 16 * 1024);
+                    throw new IllegalStateException(formatHttpError(resp.statusCode(), errBody));
+                }
+                StringBuilder full = new StringBuilder();
+                int promptTokens = 0;
+                int completionTokens = 0;
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(body, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        if (line.isBlank() || line.startsWith(":")) {
+                            continue;
+                        }
+                        if (!line.startsWith("data:")) {
+                            continue;
+                        }
+                        String data = line.substring(5).trim();
+                        if ("[DONE]".equals(data)) {
+                            break;
+                        }
+                        JsonNode chunk = mapper.readTree(data);
+                        if (chunk.has("error") && !chunk.get("error").isNull()) {
+                            String errMsg = extractErrorMessage(chunk);
+                            throw new IllegalStateException("模型流式返回错误: " + AskDataModelModels.truncate(
+                                    errMsg != null ? errMsg : chunk.get("error").toString(), 300));
+                        }
+                        JsonNode choices = chunk.path("choices");
+                        if (choices.isArray() && !choices.isEmpty()) {
+                            JsonNode first = choices.get(0);
+                            JsonNode deltaNode = first.path("delta").path("content");
+                            String delta = deltaNode.isTextual()
+                                    ? deltaNode.asText()
+                                    : first.path("message").path("content").asText(null);
+                            if (delta != null && !delta.isEmpty()) {
+                                full.append(delta);
+                                if (onDelta != null) {
+                                    onDelta.accept(delta);
+                                }
+                            }
+                        }
+                        JsonNode usage = chunk.path("usage");
+                        if (usage.isObject()) {
+                            if (usage.has("prompt_tokens")) {
+                                promptTokens = usage.path("prompt_tokens").asInt(promptTokens);
+                            }
+                            if (usage.has("completion_tokens")) {
+                                completionTokens = usage.path("completion_tokens").asInt(completionTokens);
                             }
                         }
                     }
-                    JsonNode usage = chunk.path("usage");
-                    if (usage.isObject()) {
-                        if (usage.has("prompt_tokens")) {
-                            promptTokens = usage.path("prompt_tokens").asInt(promptTokens);
-                        }
-                        if (usage.has("completion_tokens")) {
-                            completionTokens = usage.path("completion_tokens").asInt(completionTokens);
-                        }
-                    }
                 }
+                return new ChatResult(full.toString(), promptTokens, completionTokens);
             }
-            return new ChatResult(full.toString(), promptTokens, completionTokens);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("流式模型请求被中断", ex);
@@ -211,7 +219,7 @@ public class AskDataModelClient {
                 default -> new ModelTestResult(false, elapsedMs(start), null, "不支持的模型类型: " + model.modelType());
             };
         } catch (Exception ex) {
-            return new ModelTestResult(false, elapsedMs(start), null, truncate(safeMsg(ex), 450));
+            return new ModelTestResult(false, elapsedMs(start), null, AskDataModelModels.truncate(safeMsg(ex), 450));
         }
     }
 
@@ -274,22 +282,31 @@ public class AskDataModelClient {
         if (body != null && !body.isBlank()) {
             try {
                 JsonNode node = mapper.readTree(body);
-                String msg = node.path("error").path("message").asText(null);
-                if (msg == null || msg.isBlank()) {
-                    msg = node.path("message").asText(null);
-                }
-                if (msg == null || msg.isBlank()) {
-                    msg = node.path("detail").asText(null);
-                }
-                if (msg != null && !msg.isBlank()) {
-                    return "HTTP " + status + ": " + truncate(msg, 300);
+                String msg = extractErrorMessage(node);
+                if (msg != null) {
+                    return "HTTP " + status + ": " + AskDataModelModels.truncate(msg, 300);
                 }
             } catch (Exception ignored) {
                 // Fall back to raw snippet below.
             }
-            return "HTTP " + status + ": " + truncate(body, 300);
+            return "HTTP " + status + ": " + AskDataModelModels.truncate(body, 300);
         }
         return "HTTP " + status;
+    }
+
+    private static String extractErrorMessage(JsonNode node) {
+        if (node == null || node.isNull() || node.isMissingNode()) {
+            return null;
+        }
+        JsonNode err = node.path("error");
+        String msg = err.isTextual() ? err.asText() : err.path("message").asText(null);
+        if (msg == null || msg.isBlank()) {
+            msg = node.path("message").asText(null);
+        }
+        if (msg == null || msg.isBlank()) {
+            msg = node.path("detail").asText(null);
+        }
+        return (msg == null || msg.isBlank()) ? null : msg;
     }
 
     private static String resolveEndpoint(String baseUrl, String suffix) {
@@ -303,8 +320,16 @@ public class AskDataModelClient {
         return normalized + suffix;
     }
 
-    private static String readAll(InputStream in) throws IOException {
-        return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    private static String readBounded(InputStream in, int maxBytes) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        int remaining = maxBytes;
+        int n;
+        while (remaining > 0 && (n = in.read(buf, 0, Math.min(buf.length, remaining))) != -1) {
+            out.write(buf, 0, n);
+            remaining -= n;
+        }
+        return out.toString(StandardCharsets.UTF_8);
     }
 
     private static int elapsedMs(long startNano) {
@@ -314,13 +339,5 @@ public class AskDataModelClient {
     private static String safeMsg(Throwable ex) {
         String msg = ex.getMessage();
         return (msg == null || msg.isBlank()) ? ex.getClass().getSimpleName() : msg;
-    }
-
-    private static String truncate(String s, int maxLen) {
-        if (s == null) {
-            return "";
-        }
-        String trimmed = s.trim();
-        return trimmed.length() <= maxLen ? trimmed : trimmed.substring(0, maxLen);
     }
 }

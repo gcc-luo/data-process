@@ -4,6 +4,7 @@ import com.example.governance.askdata.model.AskDataModelClient;
 import com.example.governance.askdata.model.AskDataModelModels.*;
 import com.example.governance.askdata.model.AskDataModelStore;
 import com.example.governance.assets.CredentialCipher;
+import com.example.governance.security.AuditCatalog;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.flywaydb.core.Flyway;
@@ -68,6 +69,17 @@ class AskDataModelStoreAndClientTest {
         assertTrue(store.findView(emb1).isEmpty());
         assertThrows(IllegalArgumentException.class, () ->
                 store.create(new SaveModelRequest("Bad", "CHAT", "CUSTOM", "ftp://bad.host", "m", "", null, 0.1, 1024, 60, 6, 0.35, true), 1L));
+
+        // Short API keys never leak suffix
+        long shortSkId = store.create(new SaveModelRequest("ShortSk", "CHAT", "CUSTOM", "https://api.example.com/v1", "m", "sk-1234", null, 0.1, 1024, 60, 6, 0.35, true), 1L);
+        var shortSkView = store.findView(shortSkId).orElseThrow();
+        assertEquals("sk-****", shortSkView.apiKeyMasked());
+        assertFalse(shortSkView.apiKeyMasked().contains("1234"));
+
+        long shortPlainId = store.create(new SaveModelRequest("ShortPlain", "CHAT", "CUSTOM", "https://api.example.com/v1", "m", "abcd1234", null, 0.1, 1024, 60, 6, 0.35, true), 1L);
+        var shortPlainView = store.findView(shortPlainId).orElseThrow();
+        assertEquals("****", shortPlainView.apiKeyMasked());
+        assertFalse(shortPlainView.apiKeyMasked().contains("1234"));
     }
 
     @Test
@@ -125,6 +137,52 @@ class AskDataModelStoreAndClientTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void handlesChatStreamHttpErrorAndSseErrorChunk() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/err500/chat/completions", ex -> {
+            byte[] body = ("{\"error\":{\"message\":\"upstream down " + "x".repeat(20000) + "\"}}").getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(500, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        server.createContext("/sseerr/chat/completions", ex -> {
+            byte[] sse = ("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n"
+                    + "data: {\"error\":{\"message\":\"quota exceeded\"}}\n\n").getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "text/event-stream");
+            ex.sendResponseHeaders(200, sse.length);
+            ex.getResponseBody().write(sse);
+            ex.close();
+        });
+        server.start();
+        try {
+            var client = new AskDataModelClient(new ObjectMapper());
+            String base500 = "http://127.0.0.1:" + server.getAddress().getPort() + "/err500";
+            var ex500 = assertThrows(IllegalStateException.class, () -> client.chatStream(
+                    new RuntimeModel(1L, "chat", "CHAT", base500, "m", "", null, 0.1, 1024, 15, 6, 0.35),
+                    List.of(new ChatMessage("user", "hi")),
+                    delta -> {}));
+            assertTrue(ex500.getMessage().contains("HTTP 500"));
+
+            String baseSseErr = "http://127.0.0.1:" + server.getAddress().getPort() + "/sseerr";
+            var exSse = assertThrows(IllegalStateException.class, () -> client.chatStream(
+                    new RuntimeModel(1L, "chat", "CHAT", baseSseErr, "m", "", null, 0.1, 1024, 15, 6, 0.35),
+                    List.of(new ChatMessage("user", "hi")),
+                    delta -> {}));
+            assertTrue(exSse.getMessage().contains("quota exceeded"));
+        } finally {
+            server.stop(0);
+        }
+
+        for (String action : List.of(
+                "askdata.model.create", "askdata.model.update", "askdata.model.default",
+                "askdata.model.test", "askdata.model.delete")) {
+            assertNotEquals(action, AuditCatalog.actionLabel(action));
+        }
+        assertNotEquals("askdata_model", AuditCatalog.objectTypeLabel("askdata_model"));
     }
 
     @Test

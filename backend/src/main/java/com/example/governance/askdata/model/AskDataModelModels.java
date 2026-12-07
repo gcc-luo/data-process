@@ -70,4 +70,12 @@ public final class AskDataModelModels {
     public record PagedModels(List<ModelView> items, long total) {}
 
     public record DefaultSwitchResult(boolean reindexRecommended) {}
+
+    public static String truncate(String s, int maxLen) {
+        if (s == null) {
+            return "";
+        }
+        String trimmed = s.trim();
+        return trimmed.length() <= maxLen ? trimmed : trimmed.substring(0, maxLen);
+    }
 }

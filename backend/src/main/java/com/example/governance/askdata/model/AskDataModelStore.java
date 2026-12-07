@@ -124,7 +124,7 @@ public class AskDataModelStore {
             throw new IllegalArgumentException("测试结果不能为空");
         }
         String status = result.success() ? "SUCCESS" : "FAILED";
-        String message = truncate(result.message(), 500);
+        String message = AskDataModelModels.truncate(result.message(), 500);
         int updated;
         if (result.embeddingDim() != null && result.embeddingDim() > 0) {
             updated = jdbc.update(
@@ -354,11 +354,12 @@ public class AskDataModelStore {
         }
         try {
             String plain = cipher.decrypt(encrypted).trim();
-            if (plain.length() <= 4) {
-                return "****";
+            boolean sk = plain.startsWith("sk-");
+            if (plain.length() <= 8 || (sk && plain.length() <= 10)) {
+                return sk ? "sk-****" : "****";
             }
             String tail = plain.substring(plain.length() - 4);
-            return (plain.startsWith("sk-") ? "sk-****" : "****") + tail;
+            return (sk ? "sk-****" : "****") + tail;
         } catch (GeneralSecurityException | RuntimeException ex) {
             return "****";
         }
@@ -453,14 +454,6 @@ public class AskDataModelStore {
 
     private static String formatTimestamp(Timestamp ts) {
         return ts == null ? null : ts.toLocalDateTime().format(DISPLAY_TIME);
-    }
-
-    private static String truncate(String text, int maxLen) {
-        if (text == null) {
-            return "";
-        }
-        String trimmed = text.trim();
-        return trimmed.length() <= maxLen ? trimmed : trimmed.substring(0, maxLen);
     }
 
     private record ExistingMeta(String modelType, String encryptedKey, boolean isDefault) {}

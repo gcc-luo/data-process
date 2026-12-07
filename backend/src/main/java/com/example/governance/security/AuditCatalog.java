@@ -62,6 +62,11 @@ public final class AuditCatalog {
             Map.entry("bi.chart.create", "新增BI图表"),
             Map.entry("bi.chart.update", "修改BI图表"),
             Map.entry("bi.chart.delete", "删除BI图表"),
+            Map.entry("askdata.model.create", "新增问数模型"),
+            Map.entry("askdata.model.update", "修改问数模型"),
+            Map.entry("askdata.model.default", "切换默认问数模型"),
+            Map.entry("askdata.model.test", "测试问数模型连通性"),
+            Map.entry("askdata.model.delete", "删除问数模型"),
             Map.entry("audit.purge", "审计清理"));
 
     private static final Map<String, String> OBJECT_TYPES = Map.ofEntries(
@@ -74,7 +79,8 @@ public final class AuditCatalog {
             Map.entry("bi_screen_folder", "BI大屏目录"),
             Map.entry("bi_dashboard", "BI仪表板"),
             Map.entry("bi_screen", "BI大屏"),
-            Map.entry("bi_chart", "BI图表"));
+            Map.entry("bi_chart", "BI图表"),
+            Map.entry("askdata_model", "问数模型"));
 
     private static final Map<String, String> RESULTS = Map.of("SUCCESS", "成功", "FAILURE", "失败");
 
