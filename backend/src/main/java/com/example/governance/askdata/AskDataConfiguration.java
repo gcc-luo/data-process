@@ -4,6 +4,9 @@ import com.example.governance.askdata.knowledge.AskDataKnowledgeDirStore;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeStore;
 import com.example.governance.askdata.model.AskDataModelClient;
 import com.example.governance.askdata.model.AskDataModelStore;
+import com.example.governance.askdata.rag.AskDataRagPipeline;
+import com.example.governance.askdata.rag.InMemoryVectorIndexStore;
+import com.example.governance.askdata.rag.VectorIndexStore;
 import com.example.governance.assets.CredentialCipher;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
@@ -41,5 +44,19 @@ public class AskDataConfiguration {
             PlatformTransactionManager txManager,
             ObjectMapper mapper) {
         return new AskDataKnowledgeStore(jdbc, txManager, mapper);
+    }
+
+    @Bean
+    InMemoryVectorIndexStore vectorIndexStore(AskDataKnowledgeStore kbStore) {
+        return new InMemoryVectorIndexStore(kbStore);
+    }
+
+    @Bean
+    AskDataRagPipeline askDataRagPipeline(
+            AskDataKnowledgeStore kbStore,
+            AskDataModelStore modelStore,
+            AskDataModelClient modelClient,
+            VectorIndexStore vectorIndexStore) {
+        return new AskDataRagPipeline(kbStore, modelStore, modelClient, vectorIndexStore);
     }
 }

@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -45,6 +46,12 @@ public class AskDataKnowledgeStore {
             "id,dir_id,item_type,title,content,synonyms_json,sql_text,scope_type,scope_id,scope_name,"
                     + "chunk_size,chunk_overlap,chunk_count,index_status,index_error,embedding_model_id,"
                     + "indexed_at,source_type,enabled,created_at,updated_at";
+    private static final String STORED_CHUNK_SELECT =
+            "SELECT c.id, c.item_id, i.item_type, i.title, i.scope_type, i.scope_id, i.scope_name, "
+                    + "i.enabled, c.chunk_index, c.chunk_text, c.token_count, c.embedding_model_id, "
+                    + "c.embedding_dim, c.embedding_json "
+                    + "FROM askdata_knowledge_chunks c "
+                    + "JOIN askdata_knowledge_items i ON c.item_id = i.id";
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
@@ -189,7 +196,13 @@ public class AskDataKnowledgeStore {
         if (ids == null || ids.isEmpty()) {
             return;
         }
-        List<Long> distinctIds = ids.stream().distinct().toList();
+        List<Long> distinctIds = ids.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (distinctIds.isEmpty()) {
+            return;
+        }
         String placeholders = String.join(",", Collections.nCopies(distinctIds.size(), "?"));
         tx.executeWithoutResult(status -> {
             jdbc.update("DELETE FROM askdata_knowledge_chunks WHERE item_id IN (" + placeholders + ")", distinctIds.toArray());
@@ -302,13 +315,15 @@ public class AskDataKnowledgeStore {
 
     public List<StoredChunk> listAllStoredChunks() {
         return jdbc.query(
-                "SELECT c.id, c.item_id, i.item_type, i.title, i.scope_type, i.scope_id, i.scope_name, "
-                        + "i.enabled, c.chunk_index, c.chunk_text, c.token_count, c.embedding_model_id, "
-                        + "c.embedding_dim, c.embedding_json "
-                        + "FROM askdata_knowledge_chunks c "
-                        + "JOIN askdata_knowledge_items i ON c.item_id = i.id "
-                        + "ORDER BY c.item_id ASC, c.chunk_index ASC",
+                STORED_CHUNK_SELECT + " ORDER BY c.item_id ASC, c.chunk_index ASC",
                 storedChunkMapper());
+    }
+
+    public List<StoredChunk> listStoredChunksByItem(long itemId) {
+        return jdbc.query(
+                STORED_CHUNK_SELECT + " WHERE c.item_id=? ORDER BY c.chunk_index ASC",
+                storedChunkMapper(),
+                itemId);
     }
 
     public List<Long> listAllEnabledIds() {

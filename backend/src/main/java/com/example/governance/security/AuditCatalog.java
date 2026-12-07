@@ -67,6 +67,16 @@ public final class AuditCatalog {
             Map.entry("askdata.model.default", "切换默认问数模型"),
             Map.entry("askdata.model.test", "测试问数模型连通性"),
             Map.entry("askdata.model.delete", "删除问数模型"),
+            Map.entry("askdata.knowledge_dir.create", "新增问数知识目录"),
+            Map.entry("askdata.knowledge_dir.update", "修改问数知识目录"),
+            Map.entry("askdata.knowledge_dir.delete", "删除问数知识目录"),
+            Map.entry("askdata.knowledge_dir.sort", "问数知识目录排序"),
+            Map.entry("askdata.knowledge.create", "新增问数知识"),
+            Map.entry("askdata.knowledge.update", "修改问数知识"),
+            Map.entry("askdata.knowledge.delete", "删除问数知识"),
+            Map.entry("askdata.knowledge.import", "导入问数知识文档"),
+            Map.entry("askdata.knowledge.reindex", "重建问数知识索引"),
+            Map.entry("askdata.knowledge.reindex_all", "全量重建问数知识索引"),
             Map.entry("audit.purge", "审计清理"));
 
     private static final Map<String, String> OBJECT_TYPES = Map.ofEntries(
@@ -80,7 +90,9 @@ public final class AuditCatalog {
             Map.entry("bi_dashboard", "BI仪表板"),
             Map.entry("bi_screen", "BI大屏"),
             Map.entry("bi_chart", "BI图表"),
-            Map.entry("askdata_model", "问数模型"));
+            Map.entry("askdata_model", "问数模型"),
+            Map.entry("askdata_knowledge", "问数知识"),
+            Map.entry("askdata_knowledge_dir", "问数知识目录"));
 
     private static final Map<String, String> RESULTS = Map.of("SUCCESS", "成功", "FAILURE", "失败");
 
