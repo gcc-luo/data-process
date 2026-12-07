@@ -1,0 +1,20 @@
+{
+  "decision": "pending",
+  "scope": "docs/delivery 00-09 同步 32da231；新增 BI/智能问数，移除旧数据集/报表",
+  "reviewed": false,
+  "unverified": [
+    "目标 MySQL 结构未连接比对",
+    "真实模型/Embedding/Rerank 未联调",
+    "公开分享与浏览器渲染未验收",
+    "完整后端测试 532 项仍有 2 失败/30 错误"
+  ],
+  "test_summary": {
+    "targeted_bi_ask_security": 67,
+    "full_backend": {
+      "tests": 532,
+      "failures": 2,
+      "errors": 30,
+      "skipped": 8
+    }
+  }
+}

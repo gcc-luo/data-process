@@ -2058,6 +2058,178 @@
           "baseline": "6412a297461d3011b74158b85dca5983fd8d9e4e + 工作区"
         }
       ]
+    },
+    {
+      "id": "DG-04-BI",
+      "document": "docs/delivery/04-数据库设计说明书.md",
+      "section": "5.63–5.79 BI/智能问数表",
+      "sources": [
+        {
+          "path": "backend/src/main/resources/db/migration/V48__bi_datasets.sql",
+          "symbol": "bi_dataset_groups/bi_datasets/bi_dataset_tables/bi_dataset_fields",
+          "kind": "源码",
+          "method": "迁移静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/main/resources/db/migration/V49__bi_dashboards.sql",
+          "symbol": "bi_dashboard_groups/bi_dashboards/bi_charts",
+          "kind": "源码",
+          "method": "迁移静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/main/resources/db/migration/V50__bi_screens.sql",
+          "symbol": "bi_screen_groups/bi_screens/bi_screen_datasets",
+          "kind": "源码",
+          "method": "迁移静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/main/resources/db/migration/V51__bi_screen_published_snapshot.sql",
+          "symbol": "published_*",
+          "kind": "源码",
+          "method": "迁移静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/main/resources/db/migration/V52__bi_shares.sql",
+          "symbol": "bi_shares",
+          "kind": "源码",
+          "method": "迁移静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/main/resources/db/migration/V53__remove_legacy_datasets_and_reports.sql",
+          "symbol": "DROP TABLE datasets/reports/dashboards",
+          "kind": "源码",
+          "method": "迁移静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/main/resources/db/migration/V54__askdata_module.sql",
+          "symbol": "askdata_models/knowledge/sessions/messages",
+          "kind": "源码",
+          "method": "迁移静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        }
+      ]
+    },
+    {
+      "id": "DG-05-BI-ASK",
+      "document": "docs/delivery/05-接口设计说明书.md",
+      "section": "4.179–4.186 BI 与智能问数接口",
+      "sources": [
+        {
+          "path": "backend/src/main/java/com/example/governance/bi",
+          "symbol": "BiDatasetController/BiChartController/BiDashboardController/BiScreenController/BiShareController/BiPublicShareController",
+          "kind": "源码",
+          "method": "静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/askdata",
+          "symbol": "AskDataChatController/AskDataKnowledgeController/AskDataModelController/AskDataLogController",
+          "kind": "源码",
+          "method": "静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/security/PermissionCatalog.java",
+          "symbol": "bi.*/askdata.* routes",
+          "kind": "源码",
+          "method": "静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        }
+      ]
+    },
+    {
+      "id": "DG-03-BI-ASK",
+      "document": "docs/delivery/03-详细设计说明书.md",
+      "section": "4 BI 分析、8 智能问数",
+      "sources": [
+        {
+          "path": "backend/src/main/java/com/example/governance/bi/engine/BiQueryEngine.java",
+          "symbol": "preview/federated",
+          "kind": "源码",
+          "method": "静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/bi/engine/BiSqlGuard.java",
+          "symbol": "validateAndBindSql",
+          "kind": "源码",
+          "method": "静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/askdata/chat/AskDataChatOrchestrator.java",
+          "symbol": "run/SSE stages",
+          "kind": "源码",
+          "method": "静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/askdata/engine/AskDataSqlValidator.java",
+          "symbol": "validateAndWrapLimit",
+          "kind": "源码",
+          "method": "静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/main/java/com/example/governance/askdata/rag/AskDataRagPipeline.java",
+          "symbol": "retrieve/RRF/rerank",
+          "kind": "源码",
+          "method": "静态分析",
+          "status": "已从源码确认",
+          "baseline": "32da231"
+        }
+      ]
+    },
+    {
+      "id": "DG-09-BI-ASK-TEST",
+      "document": "docs/delivery/09-测试与验收说明书.md",
+      "section": "1–4 测试范围与新增用例",
+      "sources": [
+        {
+          "path": "backend/src/test/java/com/example/governance/bi",
+          "symbol": "BI tests",
+          "kind": "测试",
+          "method": "Maven 定向测试",
+          "status": "67 项定向通过；完整集未全绿",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/test/java/com/example/governance/askdata",
+          "symbol": "AskData tests",
+          "kind": "测试",
+          "method": "Maven 定向测试",
+          "status": "67 项定向通过；完整集未全绿",
+          "baseline": "32da231"
+        },
+        {
+          "path": "backend/src/test/java/com/example/governance/security/ConcurrentSessionApiTest.java",
+          "symbol": "多端会话",
+          "kind": "测试",
+          "method": "Maven 定向测试",
+          "status": "通过",
+          "baseline": "32da231"
+        }
+      ]
     }
   ]
 }
