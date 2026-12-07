@@ -324,10 +324,12 @@ public class AskDataKnowledgeController {
             } catch (SecurityException | IllegalArgumentException ex) {
                 return new SqlTestResult(false, safeMessage(ex.getMessage(), "SQL 只读校验失败"), List.of(), List.of());
             } catch (Exception ex) {
-                DataSourceDefinition def = "DATA_SOURCE".equalsIgnoreCase(req.scopeType())
-                        ? dataSourceStore.find(req.scopeId()).orElse(null)
-                        : null;
-                return new SqlTestResult(false, sanitizeSqlError(ex.getMessage(), def), List.of(), List.of());
+                List<DataSourceDefinition> defs = safeResolveSourceDefs(req.scopeType(), req.scopeId());
+                return new SqlTestResult(
+                        false,
+                        AskDataQueryExecutor.sanitizeErrorMessage(ex.getMessage(), defs),
+                        List.of(),
+                        List.of());
             }
         }
         try {
@@ -395,17 +397,22 @@ public class AskDataKnowledgeController {
         return "导入参考文档";
     }
 
-    private static String sanitizeSqlError(String message, DataSourceDefinition def) {
-        if (message == null || message.isBlank()) {
-            return "SQL 执行失败";
+    private List<DataSourceDefinition> safeResolveSourceDefs(String scopeType, Long scopeId) {
+        if (scopeId == null) {
+            return List.of();
         }
-        String out = message
-                .replaceAll("(?i)(password|passwd|pass|pwd|secret|token)\\s*[:=]\\s*('[^']*'|\"[^\"]*\"|[^;&\\s,)]+)", "$1=******")
-                .replaceAll("://([^:/@\\s]+):([^/@\\s]+)@", "://$1:******@");
-        if (def != null && def.host() != null && def.host().length() >= 4) {
-            out = out.replace(def.host(), "[host]");
+        try {
+            List<DataSourceDefinition> defs = queryExecutor.resolveSourceDefinitions(scopeType, scopeId);
+            if (!defs.isEmpty()) {
+                return defs;
+            }
+        } catch (RuntimeException ignored) {
+            // Fall back to direct lookup for DATA_SOURCE below.
         }
-        return AskDataModelModels.truncate(out, 400);
+        if ("DATA_SOURCE".equalsIgnoreCase(scopeType)) {
+            return dataSourceStore.find(scopeId).map(List::of).orElse(List.of());
+        }
+        return List.of();
     }
 
     @ExceptionHandler(EmptyResultDataAccessException.class)

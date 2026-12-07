@@ -7,18 +7,24 @@ import com.example.governance.askdata.engine.ChartRecommender;
 import com.example.governance.assets.DataSourceDefinition;
 import com.example.governance.assets.DataSourceStore;
 import com.example.governance.assets.DatabaseInspector;
+import com.example.governance.askdata.engine.AskDataQueryExecutor.MaterializedDatasetTable;
 import com.example.governance.bi.dataset.BiDatasetModels.DatasetDetail;
 import com.example.governance.bi.dataset.BiDatasetModels.DatasetField;
+import com.example.governance.bi.dataset.BiDatasetModels.PreviewColumn;
 import com.example.governance.bi.dataset.BiDatasetModels.UnionNode;
 import com.example.governance.bi.dataset.BiDatasetStore;
 import com.example.governance.bi.engine.BiDialect;
 import com.example.governance.bi.engine.BiQueryEngine;
+import org.apache.calcite.jdbc.CalciteConnection;
 import org.junit.jupiter.api.Test;
 
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -178,5 +184,117 @@ class AskDataSqlValidatorAndChartTest {
         assertThrows(SecurityException.class,
                 () -> executor.execute("DATA_SOURCE", 1L, "DELETE FROM orders", 100));
         assertNull(capturedSql.get());
+    }
+
+    @Test
+    void blocksConditionalCommentsAndCommentSmuggledWrites() {
+        assertThrows(SecurityException.class,
+                () -> AskDataSqlValidator.validateAndWrapLimit(
+                        "SELECT 1 LIMIT 1 /*!50000 INTO OUTFILE '/tmp/x' */", BiDialect.MYSQL, 1000));
+        assertThrows(SecurityException.class,
+                () -> AskDataSqlValidator.validateAndWrapLimit(
+                        "SELECT 1 /*!50000 UNION SELECT SLEEP(10) */", BiDialect.MYSQL, 1000));
+        assertThrows(SecurityException.class,
+                () -> AskDataSqlValidator.validateAndWrapLimit(
+                        "SELECT 1 /*!50000 ; DELETE FROM orders */", BiDialect.MYSQL, 1000));
+        assertThrows(SecurityException.class,
+                () -> AskDataSqlValidator.validateAndWrapLimit(
+                        "/* c */ DELETE FROM orders", BiDialect.MYSQL, 1000));
+        assertThrows(SecurityException.class,
+                () -> AskDataSqlValidator.validateAndWrapLimit(
+                        "/* x */ EXEC sp_executesql", BiDialect.SQLSERVER, 1000));
+        assertThrows(SecurityException.class,
+                () -> AskDataSqlValidator.validateAndWrapLimit(
+                        "SELECT * FROM orders INTO /*x*/ OUTFILE '/tmp/x'", BiDialect.MYSQL, 1000));
+
+        // String literal containing /*! should remain permitted
+        String safeLiteral = AskDataSqlValidator.validateReadOnly(
+                "SELECT '/*!50000 literal */' AS note", BiDialect.MYSQL);
+        assertEquals("SELECT '/*!50000 literal */' AS note", safeLiteral);
+    }
+
+    @Test
+    void stripsCommentsBeforeCteCompositionAndHandlesSqlServerTopLimit() {
+        String rawCteWithComments = "-- comment\nWITH m AS (SELECT id FROM orders) SELECT * FROM m -- tail";
+        String validatedMysql = AskDataSqlValidator.validateAndWrapLimit(rawCteWithComments, BiDialect.MYSQL, 100);
+        assertFalse(validatedMysql.contains("--"));
+        assertTrue(validatedMysql.contains("LIMIT 100"));
+
+        String composed = AskDataQueryExecutor.composeDatasetViewSql(
+                5L, "SELECT id FROM orders", rawCteWithComments, BiDialect.MYSQL);
+        assertFalse(composed.contains("--"));
+        assertTrue(composed.startsWith("WITH dataset_view AS (SELECT id FROM orders), m AS ("));
+        assertTrue(composed.endsWith("SELECT * FROM m"));
+
+        // SQL Server CTE must inject TOP on outer SELECT rather than placing WITH inside FROM (...)
+        String sqlServerCte = AskDataSqlValidator.validateAndWrapLimit(
+                "WITH m AS (SELECT id FROM orders) SELECT id FROM m ORDER BY id DESC",
+                BiDialect.SQLSERVER,
+                50);
+        assertTrue(sqlServerCte.startsWith("WITH m AS"));
+        assertTrue(sqlServerCte.contains("SELECT TOP 50"));
+        assertFalse(sqlServerCte.contains("FROM (WITH"));
+    }
+
+    @Test
+    void materializedDatasetTableConvertsTimeStringsWithoutClassCastException() throws Exception {
+        assertNotNull(MaterializedDatasetTable.convertValue("2026-12-07 10:00:00", "TIME"));
+        assertNotNull(MaterializedDatasetTable.convertValue("2026-12-07", "TIME"));
+        assertNotNull(MaterializedDatasetTable.convertValue("2026-12-07T10:00:00Z", "TIME"));
+        assertNull(MaterializedDatasetTable.convertValue("not-a-date", "TIME"));
+
+        var cols = List.of(
+                new PreviewColumn("created_at", "created_at", "TIME", "DIMENSION"),
+                new PreviewColumn("amount", "amount", "NUMBER", "MEASURE"));
+        var rows = List.of(
+                Map.<String, Object>of("created_at", "2026-12-07 10:00:00", "amount", 100),
+                Map.<String, Object>of("created_at", "2026-12-07", "amount", 200));
+        var table = new MaterializedDatasetTable(cols, rows);
+
+        Properties props = new Properties();
+        props.setProperty("caseSensitive", "false");
+        props.setProperty("unquotedCasing", "TO_LOWER");
+        try (var raw = DriverManager.getConnection("jdbc:calcite:", props);
+             var calcite = raw.unwrap(CalciteConnection.class)) {
+            calcite.getRootSchema().add("dataset_view", table);
+            try (var stmt = calcite.createStatement();
+                 var rs = stmt.executeQuery("SELECT created_at, amount FROM dataset_view ORDER BY amount")) {
+                int count = 0;
+                while (rs.next()) {
+                    assertNotNull(rs.getTimestamp(1));
+                    count++;
+                }
+                assertEquals(2, count);
+            }
+        }
+    }
+
+    @Test
+    void sanitizesHostAndSecretsInBiDatasetExecutionErrors() throws Exception {
+        var dsStore = mock(DataSourceStore.class);
+        when(dsStore.find(1L)).thenReturn(Optional.of(
+                new DataSourceDefinition("prod-pg", "POSTGRESQL:16", "10.20.30.40", 5432, "analytics", "sa")));
+        var biStore = mock(BiDatasetStore.class);
+        var rootNode = new UnionNode("n1", 1L, "DB", null, "public", "orders", null, "orders", null, List.of(), List.of());
+        var fields = List.of(
+                new DatasetField(1L, "n1", "id", "id", "NUMBER", "MEASURE", false, null, true, 0));
+        when(biStore.find(7L)).thenReturn(Optional.of(new DatasetDetail(
+                7L, 10L, null, "ds", "desc", "SINGLE_SOURCE",
+                rootNode, List.of(), fields, Instant.now(), Instant.now())));
+        var biQueryEngine = new BiQueryEngine(dsStore, id -> {
+            throw new IllegalStateException("unused");
+        });
+        var resolver = new AskDataSchemaResolver(biStore, biQueryEngine, dsStore, null);
+        AskDataQueryExecutor.SqlRunner failingRunner = (sourceId, sql) -> {
+            throw new SQLException("Connection to jdbc:postgresql://10.20.30.40:5432/analytics failed with password=supersecret");
+        };
+        var executor = new AskDataQueryExecutor(resolver, failingRunner, biStore, biQueryEngine);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> executor.execute("BI_DATASET", 7L, "SELECT id FROM dataset_view", 10));
+        assertFalse(ex.getMessage().contains("10.20.30.40"));
+        assertFalse(ex.getMessage().contains("supersecret"));
+        assertTrue(ex.getMessage().contains("[host]"));
+        assertTrue(ex.getMessage().contains("password=******"));
     }
 }

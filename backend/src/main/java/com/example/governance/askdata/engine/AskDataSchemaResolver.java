@@ -67,6 +67,25 @@ public class AskDataSchemaResolver {
         return BiDialect.fromSourceType(def.type());
     }
 
+    /** Returns all referenced data source definitions for host/credential sanitization. */
+    public List<DataSourceDefinition> resolveSourceDefinitions(String targetType, long targetId) {
+        if ("DATA_SOURCE".equalsIgnoreCase(targetType)) {
+            return dataSourceStore.find(targetId).map(List::of).orElse(List.of());
+        }
+        if ("BI_DATASET".equalsIgnoreCase(targetType) && biDatasetStore != null) {
+            return biDatasetStore.find(targetId)
+                    .map(ds -> BiDatasetModels.flattenNodes(ds.union()).stream()
+                            .map(BiDatasetModels.UnionNode::sourceId)
+                            .filter(Objects::nonNull)
+                            .distinct()
+                            .map(id -> dataSourceStore.find(id).orElse(null))
+                            .filter(Objects::nonNull)
+                            .toList())
+                    .orElse(List.of());
+        }
+        return List.of();
+    }
+
     private ResolvedSchema resolveBiDataset(long datasetId) {
         if (biDatasetStore == null || biQueryEngine == null) {
             throw new IllegalStateException("BI 数据集解析组件未配置");

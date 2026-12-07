@@ -2,6 +2,7 @@ package com.example.governance.askdata.engine;
 
 import com.example.governance.askdata.engine.AskDataSchemaResolver.ResolvedSchema;
 import com.example.governance.askdata.engine.ChartRecommender.ColumnMeta;
+import com.example.governance.assets.DataSourceDefinition;
 import com.example.governance.assets.DataSourceStore;
 import com.example.governance.assets.ExecutionDataSourceProvider;
 import com.example.governance.bi.dataset.BiDatasetModels;
@@ -34,13 +35,18 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Time;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.Temporal;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
@@ -120,7 +126,8 @@ public class AskDataQueryExecutor {
     public QueryExecutionResult executeOnSource(long sourceId, BiDialect dialect, String sql, int maxRows) {
         int safeMaxRows = clampMaxRows(maxRows);
         String finalSql = AskDataSqlValidator.validateAndWrapLimit(sql, dialect, safeMaxRows);
-        return runOnSource(sourceId, finalSql, safeMaxRows);
+        List<DataSourceDefinition> defs = schemaResolver.resolveSourceDefinitions("DATA_SOURCE", sourceId);
+        return runOnSource(sourceId, finalSql, safeMaxRows, defs);
     }
 
     public QueryExecutionResult executeOnDataset(long datasetId, String sql, int maxRows) {
@@ -131,22 +138,42 @@ public class AskDataQueryExecutor {
         DatasetDetail dataset = biDatasetStore.find(datasetId)
                 .orElseThrow(() -> new IllegalArgumentException("数据集不存在: " + datasetId));
         ResolvedSchema schema = schemaResolver.resolve("BI_DATASET", datasetId, List.of());
+        List<DataSourceDefinition> defs = schemaResolver.resolveSourceDefinitions("BI_DATASET", datasetId);
 
         String cleanUserSql = AskDataSqlValidator.validateReadOnly(sql, schema.dialect());
         boolean hasLimit = AskDataSqlValidator.hasOuterRowLimit(cleanUserSql);
         if ("FEDERATED".equals(schema.mode())) {
-            String finalSql = hasLimit ? cleanUserSql : schema.dialect().wrapLimit(cleanUserSql, safeMaxRows);
-            return runFederatedDataset(dataset, datasetId, finalSql, safeMaxRows);
+            String candidateSql = hasLimit
+                    ? cleanUserSql
+                    : AskDataSqlValidator.wrapWithLimit(cleanUserSql, schema.dialect(), safeMaxRows);
+            String finalSql = AskDataSqlValidator.validateReadOnly(candidateSql, schema.dialect());
+            return runFederatedDataset(dataset, datasetId, finalSql, safeMaxRows, defs);
         }
-        String combinedSql = composeDatasetViewSql(datasetId, schema.virtualViewSql(), cleanUserSql);
-        String finalSql = hasLimit ? combinedSql : schema.dialect().wrapLimit(combinedSql, safeMaxRows);
+        String combinedSql = composeDatasetViewSql(datasetId, schema.virtualViewSql(), cleanUserSql, schema.dialect());
+        String candidateSql = hasLimit
+                ? combinedSql
+                : AskDataSqlValidator.wrapWithLimit(combinedSql, schema.dialect(), safeMaxRows);
+        String finalSql = AskDataSqlValidator.validateReadOnly(candidateSql, schema.dialect());
         long primarySourceId = dataset.union().sourceId();
-        return runOnSource(primarySourceId, finalSql, safeMaxRows);
+        return runOnSource(primarySourceId, finalSql, safeMaxRows, defs);
     }
 
-    static String composeDatasetViewSql(long datasetId, String virtualViewSql, String cleanUserSql) {
+    public List<DataSourceDefinition> resolveSourceDefinitions(String targetType, long targetId) {
+        return schemaResolver.resolveSourceDefinitions(targetType, targetId);
+    }
+
+    public static String composeDatasetViewSql(long datasetId, String virtualViewSql, String userSql) {
+        return composeDatasetViewSql(datasetId, virtualViewSql, userSql, BiDialect.MYSQL);
+    }
+
+    public static String composeDatasetViewSql(
+            long datasetId,
+            String virtualViewSql,
+            String userSql,
+            BiDialect dialect) {
+        String cleanUserSql = AskDataSqlValidator.stripMarkdownAndComments(userSql, dialect);
         String aliasName = "bi_ds_" + datasetId;
-        boolean usesAlias = cleanUserSql.toLowerCase(java.util.Locale.ROOT).contains(aliasName);
+        boolean usesAlias = cleanUserSql.toLowerCase(Locale.ROOT).contains(aliasName);
         StringBuilder cte = new StringBuilder();
         Matcher withMatcher = LEADING_WITH_PATTERN.matcher(cleanUserSql);
         if (withMatcher.find()) {
@@ -167,7 +194,29 @@ public class AskDataQueryExecutor {
         return cte.toString();
     }
 
-    private QueryExecutionResult runOnSource(long sourceId, String finalSql, int safeMaxRows) {
+    public static String sanitizeErrorMessage(String message, List<DataSourceDefinition> defs) {
+        if (message == null || message.isBlank()) {
+            return "SQL 执行失败";
+        }
+        String out = message
+                .replaceAll("(?i)(password|passwd|pass|pwd|secret|token)\\s*[:=]\\s*('[^']*'|\"[^\"]*\"|[^;&\\s,)]+)", "$1=******")
+                .replaceAll("://([^:/@\\s]+):([^/@\\s]+)@", "://$1:******@")
+                .replaceAll("(?i)(jdbc:[a-z0-9:]+//)([^:/@?\\s]+)", "$1[host]");
+        if (defs != null) {
+            for (DataSourceDefinition def : defs) {
+                if (def != null && def.host() != null && def.host().length() >= 4) {
+                    out = out.replace(def.host(), "[host]");
+                }
+            }
+        }
+        return out.length() > 400 ? out.substring(0, 400) : out;
+    }
+
+    private QueryExecutionResult runOnSource(
+            long sourceId,
+            String finalSql,
+            int safeMaxRows,
+            List<DataSourceDefinition> defs) {
         long start = System.currentTimeMillis();
         try {
             if (sqlRunner != null) {
@@ -189,7 +238,7 @@ public class AskDataQueryExecutor {
         } catch (SecurityException | IllegalArgumentException ex) {
             throw ex;
         } catch (SQLException | GeneralSecurityException ex) {
-            throw new IllegalStateException("查询执行失败: " + ex.getMessage(), ex);
+            throw new IllegalStateException("查询执行失败: " + sanitizeErrorMessage(ex.getMessage(), defs), ex);
         }
     }
 
@@ -197,17 +246,23 @@ public class AskDataQueryExecutor {
             DatasetDetail dataset,
             long datasetId,
             String finalSql,
-            int safeMaxRows) {
+            int safeMaxRows,
+            List<DataSourceDefinition> defs) {
         if (biQueryEngine == null) {
             throw new IllegalStateException("联邦查询引擎未配置");
         }
         long start = System.currentTimeMillis();
-        PreviewResult preview = biQueryEngine.preview(new PreviewRequest(
-                dataset.union(),
-                dataset.sqlParams(),
-                dataset.fields(),
-                Map.of(),
-                AskDataSqlValidator.DEFAULT_MAX_ROWS));
+        PreviewResult preview;
+        try {
+            preview = biQueryEngine.preview(new PreviewRequest(
+                    dataset.union(),
+                    dataset.sqlParams(),
+                    dataset.fields(),
+                    Map.of(),
+                    AskDataSqlValidator.DEFAULT_MAX_ROWS));
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException("联邦数据集查询执行失败: " + sanitizeErrorMessage(ex.getMessage(), defs), ex);
+        }
 
         Properties props = new Properties();
         props.setProperty("caseSensitive", "false");
@@ -215,13 +270,18 @@ public class AskDataQueryExecutor {
         props.setProperty("quoting", "BACK_TICK");
         try (Connection raw = DriverManager.getConnection("jdbc:calcite:", props);
              CalciteConnection calcite = raw.unwrap(CalciteConnection.class)) {
+            try {
+                calcite.setReadOnly(true);
+            } catch (SQLException ignored) {
+                // Best-effort read-only enforcement on Calcite connection.
+            }
             SchemaPlus root = calcite.getRootSchema();
             var viewTable = new MaterializedDatasetTable(preview.columns(), preview.rows());
             root.add("dataset_view", viewTable);
             root.add("bi_ds_" + datasetId, viewTable);
             return executeWithStatement(calcite, finalSql, safeMaxRows, start);
         } catch (SQLException ex) {
-            throw new IllegalStateException("联邦数据集查询执行失败: " + ex.getMessage(), ex);
+            throw new IllegalStateException("联邦数据集查询执行失败: " + sanitizeErrorMessage(ex.getMessage(), defs), ex);
         }
     }
 
@@ -291,11 +351,12 @@ public class AskDataQueryExecutor {
         return Math.min(AskDataSqlValidator.DEFAULT_MAX_ROWS, maxRows);
     }
 
-    private static final class MaterializedDatasetTable extends AbstractTable implements ScannableTable {
+    /** In-memory Calcite scannable table backing materialized federated dataset previews. */
+    public static final class MaterializedDatasetTable extends AbstractTable implements ScannableTable {
         private final List<PreviewColumn> columns;
         private final List<Object[]> materialized;
 
-        MaterializedDatasetTable(List<PreviewColumn> columns, List<Map<String, Object>> rows) {
+        public MaterializedDatasetTable(List<PreviewColumn> columns, List<Map<String, Object>> rows) {
             this.columns = columns == null ? List.of() : columns;
             List<Object[]> converted = new ArrayList<>(rows == null ? 0 : rows.size());
             if (rows != null) {
@@ -331,21 +392,52 @@ public class AskDataQueryExecutor {
             return Linq4j.asEnumerable(materialized);
         }
 
-        private static Object convertValue(Object value, String dataType) {
+        public static Object convertValue(Object value, String dataType) {
             if (value == null) return null;
             return switch (dataType == null ? "TEXT" : dataType) {
                 case "NUMBER" -> value instanceof BigDecimal bd ? bd : new BigDecimal(value.toString());
                 case "BOOLEAN" -> value instanceof Boolean b ? b : Boolean.valueOf(value.toString());
-                case "TIME" -> {
-                    if (value instanceof Timestamp ts) yield ts.getTime();
-                    if (value instanceof Time t) yield t.getTime();
-                    if (value instanceof Date d) yield d.getTime();
-                    if (value instanceof LocalDateTime ldt) yield Timestamp.valueOf(ldt).getTime();
-                    if (value instanceof LocalDate ld) yield Timestamp.valueOf(ld.atStartOfDay()).getTime();
-                    yield value.toString();
-                }
+                case "TIME" -> convertTimeToMillis(value);
                 default -> value.toString();
             };
+        }
+
+        private static Long convertTimeToMillis(Object value) {
+            if (value instanceof Timestamp ts) return ts.getTime();
+            if (value instanceof Time t) return t.getTime();
+            if (value instanceof Date d) return d.getTime();
+            if (value instanceof Instant inst) return inst.toEpochMilli();
+            if (value instanceof OffsetDateTime odt) return odt.toInstant().toEpochMilli();
+            if (value instanceof ZonedDateTime zdt) return zdt.toInstant().toEpochMilli();
+            if (value instanceof LocalDateTime ldt) return Timestamp.valueOf(ldt).getTime();
+            if (value instanceof LocalDate ld) return Timestamp.valueOf(ld.atStartOfDay()).getTime();
+            if (value instanceof Number n) return n.longValue();
+            if (value instanceof String s) return parseTimeString(s);
+            return null;
+        }
+
+        private static Long parseTimeString(String raw) {
+            String s = raw.trim();
+            if (s.isEmpty()) return null;
+            try {
+                return Instant.parse(s).toEpochMilli();
+            } catch (DateTimeParseException ignored) {}
+            try {
+                return OffsetDateTime.parse(s).toInstant().toEpochMilli();
+            } catch (DateTimeParseException ignored) {}
+            String iso = s.replace(' ', 'T');
+            try {
+                return Timestamp.valueOf(LocalDateTime.parse(iso)).getTime();
+            } catch (DateTimeParseException ignored) {}
+            try {
+                return Timestamp.valueOf(LocalDate.parse(s).atStartOfDay()).getTime();
+            } catch (DateTimeParseException ignored) {}
+            if (s.matches("-?\\d+")) {
+                try {
+                    return Long.parseLong(s);
+                } catch (NumberFormatException ignored) {}
+            }
+            return null;
         }
     }
 }
