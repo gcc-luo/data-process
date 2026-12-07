@@ -15,11 +15,11 @@ const ITEM_TYPE_META = Object.freeze({
 })
 
 const SAMPLE_QUESTIONS = [
-  '最近 30 天各业务维度核心指标趋势如何？',
-  '按分类汇总排名前 10 的明细及占比是多少？',
-  '本月与上月关键业务指标对比变化情况如何？',
-  '统计不同状态的数据分布数量与总金额',
-  '查看最新 20 条关键业务明细记录',
+  { icon: 'trend', text: '最近 30 天各业务维度核心指标趋势如何？' },
+  { icon: 'rank', text: '按分类汇总排名前 10 的明细及占比是多少？' },
+  { icon: 'compare', text: '本月与上月关键业务指标变化情况如何？' },
+  { icon: 'distribution', text: '统计不同状态的数据分布数量与总金额' },
+  { icon: 'table', text: '查看最新 20 条关键业务明细记录' },
 ]
 
 const sessions = ref([])
@@ -981,7 +981,7 @@ onBeforeUnmount(() => {
       </div>
     </aside>
 
-    <div class="chat-main">
+    <div class="chat-main" :class="{ 'is-empty': !messagesLoading && messages.length === 0 }">
       <header class="chat-context-bar">
         <div class="context-controls">
           <el-radio-group
@@ -1086,25 +1086,53 @@ onBeforeUnmount(() => {
 
       <div ref="messageStreamRef" v-loading="messagesLoading" class="message-stream">
         <div v-if="!messagesLoading && messages.length === 0" class="chat-empty-state">
-          <div class="empty-hero-badge">AI 智能问数工作台</div>
-          <h2>用自然语言探索业务数据</h2>
-          <p class="empty-target-desc">
-            当前分析范围：<strong>{{ currentTargetSummary }}</strong>
-          </p>
-          <p class="empty-sub-desc">
-            支持自动检索业务术语、口径规则与 SQL 样例，生成并执行只读 SQL，自动推荐可视化图表。
-          </p>
+          <div class="empty-hero-icon" aria-hidden="true">
+            <svg viewBox="0 0 48 48" class="hero-bot-svg">
+              <defs>
+                <linearGradient id="askdata-hero-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#38bdf8" />
+                  <stop offset="55%" stop-color="#2563eb" />
+                  <stop offset="100%" stop-color="#1d4ed8" />
+                </linearGradient>
+              </defs>
+              <rect x="4" y="6" width="38" height="38" rx="12" fill="url(#askdata-hero-grad)" />
+              <rect x="13" y="16" width="20" height="16" rx="6" fill="#ffffff" fill-opacity="0.22" />
+              <rect x="17.5" y="21" width="3.2" height="6" rx="1.6" fill="#ffffff" />
+              <rect x="25.3" y="21" width="3.2" height="6" rx="1.6" fill="#ffffff" />
+              <path d="M40 4l1.2 3.2L44.4 8.4l-3.2 1.2L40 12.8l-1.2-3.2-3.2-1.2 3.2-1.2L40 4Z" fill="#2dd4bf" />
+            </svg>
+          </div>
 
-          <div class="sample-questions">
-            <button
-              v-for="sample in SAMPLE_QUESTIONS"
-              :key="sample"
-              type="button"
-              class="sample-pill"
-              @click="handleSampleClick(sample)"
-            >
-              <span>{{ sample }}</span>
-            </button>
+          <h2 class="empty-hero-title">用自然语言探索业务数据</h2>
+          <p class="empty-sub-desc">用自然语言提问，快速获取数据洞察与可视化结果</p>
+          <div class="empty-target-pill">
+            <span>当前分析范围：</span><strong>{{ currentTargetSummary }}</strong>
+          </div>
+
+          <div class="sample-section">
+            <div class="sample-section-title">
+              <span class="sample-accent-bar" aria-hidden="true"></span>
+              <span>试试这样提问</span>
+            </div>
+            <div class="sample-grid">
+              <button
+                v-for="sample in SAMPLE_QUESTIONS"
+                :key="sample.text"
+                type="button"
+                class="sample-card"
+                @click="handleSampleClick(sample.text)"
+              >
+                <span class="sample-card-icon" aria-hidden="true">
+                  <svg v-if="sample.icon === 'trend'" viewBox="0 0 20 20"><path d="M3 14.5 7.5 10l3.2 3L17 6.5M13.5 6.5H17V10" /></svg>
+                  <svg v-else-if="sample.icon === 'rank'" viewBox="0 0 20 20"><path d="M4 5.5h12M4 10h8.5M4 14.5h10.5" /></svg>
+                  <svg v-else-if="sample.icon === 'compare'" viewBox="0 0 20 20"><rect x="3.5" y="4.5" width="13" height="12" rx="2" /><path d="M7 3v3M13 3v3M3.5 8.5h13" /></svg>
+                  <svg v-else-if="sample.icon === 'distribution'" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5" /><path d="M10 3.5V10h6.5" /></svg>
+                  <svg v-else viewBox="0 0 20 20"><rect x="3.5" y="4.5" width="13" height="11" rx="2" /><path d="M3.5 8.5h13M8.5 8.5v7" /></svg>
+                </span>
+                <span class="sample-card-text">{{ sample.text }}</span>
+                <span class="sample-card-arrow" aria-hidden="true">→</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1319,47 +1347,62 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <footer class="chat-composer">
-        <textarea
-          v-model="draftQuestion"
-          class="composer-textarea"
-          rows="3"
-          maxlength="2000"
-          :disabled="!canUseChat || streaming"
-          :placeholder="canUseChat ? '输入你的业务数据问题（Enter 发送，Shift+Enter 换行）' : '当前账号没有智能问数提问权限'"
-          @keydown="handleComposerKeydown"
-          @compositionstart="isComposing = true"
-          @compositionend="isComposing = false"
-        ></textarea>
+      <div class="chat-composer-shell" :class="{ 'is-empty': !messagesLoading && messages.length === 0 }">
+        <footer class="chat-composer">
+          <textarea
+            v-model="draftQuestion"
+            class="composer-textarea"
+            rows="2"
+            maxlength="2000"
+            :disabled="!canUseChat || streaming"
+            :placeholder="canUseChat ? '输入你的业务数据问题...' : '当前账号没有智能问数提问权限'"
+            @keydown="handleComposerKeydown"
+            @compositionstart="isComposing = true"
+            @compositionend="isComposing = false"
+          ></textarea>
 
-        <div class="composer-footer">
-          <div class="composer-hints">
-            <span>仅执行只读 SELECT / WITH 查询 · 自动限制最大返回行数</span>
-            <span v-if="latestUsageSummary" class="composer-usage">
-              最近一次：输入 {{ latestUsageSummary.promptTokens }} / 输出 {{ latestUsageSummary.completionTokens }} tokens · {{ latestUsageSummary.totalMs }}ms
-            </span>
-          </div>
+          <div class="composer-footer">
+            <div class="composer-hints">
+              <span class="composer-guard-hint">
+                <svg class="composer-shield-icon" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M8 1.5 13 3.6v3.8c0 3.1-2.1 5.7-5 7.1-2.9-1.4-5-4-5-7.1V3.6L8 1.5Z" />
+                  <path d="m5.8 7.8 1.5 1.5 3-3" />
+                </svg>
+                <span>仅用于企业数据分析，严格遵守数据安全与权限管理规范</span>
+              </span>
+              <span class="composer-divider" aria-hidden="true">|</span>
+              <span>Enter 发送，Shift + Enter 换行</span>
+              <span v-if="latestUsageSummary" class="composer-usage">
+                · {{ latestUsageSummary.promptTokens }}/{{ latestUsageSummary.completionTokens }} tokens · {{ latestUsageSummary.totalMs }}ms
+              </span>
+            </div>
 
-          <div class="composer-buttons">
-            <el-button
-              v-if="streaming"
-              type="danger"
-              plain
-              @click="stopStreaming"
-            >
-              停止生成
-            </el-button>
-            <el-button
-              v-else-if="canUseChat"
-              type="primary"
-              :disabled="!canSend"
-              @click="handleSend"
-            >
-              发送提问
-            </el-button>
+            <div class="composer-buttons">
+              <el-button
+                v-if="streaming"
+                type="danger"
+                plain
+                class="composer-action-btn"
+                @click="stopStreaming"
+              >
+                停止生成
+              </el-button>
+              <el-button
+                v-else-if="canUseChat"
+                type="primary"
+                class="composer-action-btn"
+                :disabled="!canSend"
+                @click="handleSend"
+              >
+                <svg class="send-btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M14.2 2.2 7.1 9.3M14.2 2.2l-4.2 12-2.9-4.9L2.2 6.4l12-4.2Z" />
+                </svg>
+                <span>发送提问</span>
+              </el-button>
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+      </div>
     </div>
   </section>
 </template>
@@ -1529,10 +1572,16 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  background: #f8fafd;
   border: 1px solid #e0e8f1;
-  border-radius: 5px;
+  border-radius: 6px;
   overflow: hidden;
+}
+
+.chat-main.is-empty {
+  background:
+    radial-gradient(65% 48% at 50% 6%, rgba(59, 130, 246, 0.085) 0%, transparent 72%),
+    linear-gradient(180deg, #fafcff 0%, #f1f6fe 100%);
 }
 
 .chat-context-bar {
@@ -1542,9 +1591,10 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid #edf1f6;
-  background: #fafcff;
+  padding: 10px 16px;
+  border-bottom: 1px solid #eaf0f7;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
 }
 
 .context-controls {
@@ -1596,73 +1646,157 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 18px 20px;
-  background: #f8fafd;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
 }
 
 .chat-empty-state {
-  max-width: 720px;
-  margin: 40px auto 0;
-  padding: 28px 24px;
+  width: 100%;
+  max-width: 780px;
+  margin: auto;
+  padding: 16px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
-  background: #ffffff;
-  border: 1px solid #e3ebf3;
-  border-radius: 10px;
 }
 
-.empty-hero-badge {
-  display: inline-block;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #ebf4ff;
-  color: #2563eb;
-  font-size: 12px;
-  font-weight: 600;
-  margin-bottom: 10px;
+.empty-hero-icon {
+  width: 58px;
+  height: 58px;
+  margin-bottom: 16px;
+  filter: drop-shadow(0 12px 24px rgba(37, 99, 235, 0.24));
 }
 
-.chat-empty-state h2 {
+.hero-bot-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.empty-hero-title {
   margin: 0 0 8px;
-  font-size: 20px;
-  color: #1e293b;
-}
-
-.empty-target-desc {
-  margin: 0 0 6px;
-  font-size: 13px;
-  color: #475569;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #14233b;
 }
 
 .empty-sub-desc {
-  margin: 0 0 18px;
-  font-size: 12px;
+  margin: 0 0 14px;
+  font-size: 13.5px;
   color: #64748b;
 }
 
-.sample-questions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-
-.sample-pill {
-  padding: 7px 13px;
-  border: 1px solid #d5e3f3;
+.empty-target-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 16px;
   border-radius: 999px;
-  background: #f5f9ff;
+  background: #e5f0ff;
   color: #2563eb;
-  font-size: 12px;
-  cursor: pointer;
-  transition: all 0.15s ease;
+  font-size: 13px;
+  margin-bottom: 28px;
 }
 
-.sample-pill:hover {
-  background: #e6f0ff;
+.empty-target-pill strong {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.sample-section {
+  width: 100%;
+  text-align: left;
+}
+
+.sample-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.sample-accent-bar {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: #2563eb;
+}
+
+.sample-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sample-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 16px;
+  border: 1px solid #e4ecf7;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #24344b;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(15, 35, 70, 0.03);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.sample-card:hover {
   border-color: #93c5fd;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.08);
+  transform: translateY(-1px);
+}
+
+.sample-card-icon {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  color: #3b82f6;
+}
+
+.sample-card-icon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sample-card-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+  color: #2c3e55;
+}
+
+.sample-card-arrow {
+  flex: 0 0 auto;
+  font-size: 14px;
+  color: #94a3b8;
+  transition: transform 0.16s ease, color 0.16s ease;
+}
+
+.sample-card:hover .sample-card-arrow {
+  color: #2563eb;
+  transform: translateX(3px);
 }
 
 .turns-container {
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -2035,38 +2169,59 @@ onBeforeUnmount(() => {
   color: #94a3b8;
 }
 
-.chat-composer {
+.chat-composer-shell {
   flex: 0 0 auto;
+  width: 100%;
+  padding: 10px 24px 16px;
+}
+
+.chat-composer-shell.is-empty {
+  padding: 6px 24px 36px;
+}
+
+.chat-composer {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 14px 12px;
-  border-top: 1px solid #e6edf5;
+  padding: 14px 18px 12px;
+  border: 1px solid #dfe8f5;
+  border-radius: 14px;
   background: #ffffff;
+  box-shadow: 0 8px 28px rgba(15, 35, 70, 0.06);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.chat-composer-shell.is-empty .chat-composer {
+  max-width: 780px;
+}
+
+.chat-composer:focus-within {
+  border-color: #60a5fa;
+  box-shadow: 0 10px 30px rgba(37, 99, 235, 0.1);
 }
 
 .composer-textarea {
   width: 100%;
   resize: none;
-  padding: 10px 12px;
-  border: 1px solid #d5e0ec;
-  border-radius: 8px;
-  background: #fafcff;
+  padding: 2px 0 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: #1e293b;
   font-family: inherit;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 13.5px;
+  line-height: 1.55;
   outline: none;
-  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.composer-textarea:focus {
-  border-color: #409eff;
-  background: #ffffff;
+.composer-textarea::placeholder {
+  color: #94a3b8;
 }
 
 .composer-textarea:disabled {
-  background: #f5f7fa;
   color: #94a3b8;
   cursor: not-allowed;
 }
@@ -2077,15 +2232,38 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #f1f5f9;
 }
 
 .composer-hints {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  font-size: 11px;
+  gap: 8px;
+  font-size: 11.5px;
   color: #8b99a8;
+}
+
+.composer-guard-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.composer-shield-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  fill: none;
+  stroke: #64748b;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.composer-divider {
+  color: #cbd5e1;
 }
 
 .composer-usage {
@@ -2099,6 +2277,23 @@ onBeforeUnmount(() => {
   margin-left: auto;
 }
 
+.composer-action-btn {
+  border-radius: 8px;
+  padding: 0 16px;
+  font-weight: 550;
+}
+
+.send-btn-icon {
+  width: 14px;
+  height: 14px;
+  margin-right: 5px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 @media (max-width: 820px) {
   .askdata-chat-page {
     flex-direction: column;
@@ -2109,6 +2304,15 @@ onBeforeUnmount(() => {
     flex: none;
     width: 100%;
     max-height: 240px;
+  }
+
+  .sample-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .chat-composer-shell,
+  .chat-composer-shell.is-empty {
+    padding: 10px 12px 16px;
   }
 
   .user-bubble {
