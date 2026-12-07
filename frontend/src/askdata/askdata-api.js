@@ -143,7 +143,7 @@ export async function askdataStream(path, payload, { onEvent, signal } = {}) {
       const { value, done } = await reader.read()
       if (value) {
         buffer += decoder.decode(value, { stream: true })
-        buffer = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+        buffer = buffer.replace(/\r\n/g, '\n').replace(/\r(?!$)/g, '\n')
         let sepIndex = buffer.indexOf('\n\n')
         while (sepIndex !== -1) {
           const block = buffer.slice(0, sepIndex)
