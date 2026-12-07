@@ -1,5 +1,7 @@
 package com.example.governance.askdata;
 
+import com.example.governance.askdata.knowledge.AskDataKnowledgeDirStore;
+import com.example.governance.askdata.knowledge.AskDataKnowledgeStore;
 import com.example.governance.askdata.model.AskDataModelClient;
 import com.example.governance.askdata.model.AskDataModelStore;
 import com.example.governance.assets.CredentialCipher;
@@ -24,5 +26,20 @@ public class AskDataConfiguration {
     @Bean
     AskDataModelClient askDataModelClient(ObjectMapper mapper) {
         return new AskDataModelClient(mapper);
+    }
+
+    @Bean
+    AskDataKnowledgeDirStore askDataKnowledgeDirStore(
+            JdbcTemplate jdbc,
+            PlatformTransactionManager txManager) {
+        return new AskDataKnowledgeDirStore(jdbc, txManager);
+    }
+
+    @Bean
+    AskDataKnowledgeStore askDataKnowledgeStore(
+            JdbcTemplate jdbc,
+            PlatformTransactionManager txManager,
+            ObjectMapper mapper) {
+        return new AskDataKnowledgeStore(jdbc, txManager, mapper);
     }
 }
