@@ -182,12 +182,17 @@ public class AskDataRagPipeline {
                 }
                 Set<Long> allowedIds = scopedChunks.stream().map(StoredChunk::id).collect(Collectors.toSet());
                 List<ScoredChunk> vecHits = vectorIndex.search(qVecs.get(0), embModel.id(), allowedIds, RECALL_TOP_K);
-                for (int i = 0; i < vecHits.size(); i++) {
-                    ScoredChunk hit = vecHits.get(i);
-                    long cid = hit.chunk().id();
-                    vectorScores.put(cid, hit.score());
-                    vectorRanks.put(cid, i + 1);
-                    chunkById.putIfAbsent(cid, hit.chunk());
+                if (vecHits.isEmpty()) {
+                    vectorDegraded = true;
+                    degradeReasons.add("向量索引缺失或维度与当前向量模型不匹配，已退回 BM25 词法检索");
+                } else {
+                    for (int i = 0; i < vecHits.size(); i++) {
+                        ScoredChunk hit = vecHits.get(i);
+                        long cid = hit.chunk().id();
+                        vectorScores.put(cid, hit.score());
+                        vectorRanks.put(cid, i + 1);
+                        chunkById.putIfAbsent(cid, hit.chunk());
+                    }
                 }
             } catch (Exception ex) {
                 vectorDegraded = true;
@@ -217,6 +222,9 @@ public class AskDataRagPipeline {
             try {
                 List<String> docs = fused.stream().map(c -> c.chunk().chunkText()).toList();
                 List<RerankScore> scores = modelClient.rerank(rerankModel, query, docs, docs.size());
+                if (scores == null || scores.isEmpty()) {
+                    throw new IllegalStateException("Rerank 模型返回空结果");
+                }
                 allCandidates = applyRerankScores(fused, scores, rerankModel.scoreThreshold(), effectiveTopN);
             } catch (Exception ex) {
                 rerankDegraded = true;

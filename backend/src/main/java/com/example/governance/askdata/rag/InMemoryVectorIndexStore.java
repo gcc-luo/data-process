@@ -11,13 +11,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
-/** Thread-safe in-memory cosine vector index backed by AskDataKnowledgeStore with lazy loading. */
+/** Thread-safe in-memory cosine vector index backed by atomic immutable snapshots and lazy loading. */
 public class InMemoryVectorIndexStore implements VectorIndexStore {
 
     private final AskDataKnowledgeStore kbStore;
-    private final ConcurrentHashMap<Long, List<StoredChunk>> chunksByItem = new ConcurrentHashMap<>();
+    private final Object writeLock = new Object();
+    private volatile Map<Long, List<StoredChunk>> indexSnapshot = Map.of();
     private volatile boolean initialized;
 
     public InMemoryVectorIndexStore(AskDataKnowledgeStore kbStore) {
@@ -30,7 +30,7 @@ public class InMemoryVectorIndexStore implements VectorIndexStore {
             Long embeddingModelId,
             Set<Long> allowedChunkIds,
             int topK) {
-        ensureLoaded();
+        Map<Long, List<StoredChunk>> snapshot = ensureLoaded();
         if (queryVector == null || queryVector.isEmpty() || topK <= 0
                 || allowedChunkIds == null || allowedChunkIds.isEmpty()) {
             return List.of();
@@ -41,7 +41,7 @@ public class InMemoryVectorIndexStore implements VectorIndexStore {
         }
 
         List<ScoredChunk> hits = new ArrayList<>();
-        for (List<StoredChunk> itemChunks : chunksByItem.values()) {
+        for (List<StoredChunk> itemChunks : snapshot.values()) {
             for (StoredChunk chunk : itemChunks) {
                 if (!allowedChunkIds.contains(chunk.id())) {
                     continue;
@@ -67,49 +67,72 @@ public class InMemoryVectorIndexStore implements VectorIndexStore {
 
     @Override
     public void upsertItem(long itemId, List<StoredChunk> chunks) {
-        ensureLoaded();
-        if (chunks == null || chunks.isEmpty()) {
-            chunksByItem.remove(itemId);
-            return;
+        synchronized (writeLock) {
+            if (!initialized) {
+                reloadAllLocked();
+            }
+            Map<Long, List<StoredChunk>> next = new HashMap<>(indexSnapshot);
+            if (chunks == null || chunks.isEmpty()) {
+                next.remove(itemId);
+            } else {
+                next.put(itemId, List.copyOf(chunks));
+            }
+            indexSnapshot = Map.copyOf(next);
         }
-        chunksByItem.put(itemId, List.copyOf(chunks));
     }
 
     @Override
     public void removeItems(Collection<Long> itemIds) {
-        ensureLoaded();
         if (itemIds == null || itemIds.isEmpty()) {
             return;
         }
-        for (Long itemId : itemIds) {
-            if (itemId != null) {
-                chunksByItem.remove(itemId);
+        synchronized (writeLock) {
+            if (!initialized) {
+                reloadAllLocked();
+            }
+            Map<Long, List<StoredChunk>> next = new HashMap<>(indexSnapshot);
+            boolean changed = false;
+            for (Long itemId : itemIds) {
+                if (itemId != null && next.remove(itemId) != null) {
+                    changed = true;
+                }
+            }
+            if (changed) {
+                indexSnapshot = Map.copyOf(next);
             }
         }
     }
 
     @Override
-    public synchronized void reloadAll() {
+    public void reloadAll() {
+        synchronized (writeLock) {
+            reloadAllLocked();
+        }
+    }
+
+    private Map<Long, List<StoredChunk>> ensureLoaded() {
+        if (!initialized) {
+            synchronized (writeLock) {
+                if (!initialized) {
+                    reloadAllLocked();
+                }
+            }
+        }
+        return indexSnapshot;
+    }
+
+    private void reloadAllLocked() {
         List<StoredChunk> all = kbStore.listAllStoredChunks();
         Map<Long, List<StoredChunk>> grouped = new HashMap<>();
         for (StoredChunk chunk : all) {
             grouped.computeIfAbsent(chunk.itemId(), k -> new ArrayList<>()).add(chunk);
         }
-        chunksByItem.clear();
+        Map<Long, List<StoredChunk>> next = new HashMap<>(grouped.size());
         for (Map.Entry<Long, List<StoredChunk>> entry : grouped.entrySet()) {
-            chunksByItem.put(entry.getKey(), List.copyOf(entry.getValue()));
+            next.put(entry.getKey(), List.copyOf(entry.getValue()));
         }
+        indexSnapshot = Map.copyOf(next);
         initialized = true;
-    }
-
-    private void ensureLoaded() {
-        if (!initialized) {
-            synchronized (this) {
-                if (!initialized) {
-                    reloadAll();
-                }
-            }
-        }
     }
 
     private static double l2Norm(List<Double> vector) {

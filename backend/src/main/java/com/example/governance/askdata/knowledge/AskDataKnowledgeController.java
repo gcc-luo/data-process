@@ -36,10 +36,15 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -225,11 +230,12 @@ public class AskDataKnowledgeController {
             throw new IllegalArgumentException("文档大小不能超过 2MB");
         }
         String filename = file.getOriginalFilename();
-        if (filename != null && !filename.isBlank()) {
-            String lower = filename.trim().toLowerCase(Locale.ROOT);
-            if (!lower.endsWith(".md") && !lower.endsWith(".markdown") && !lower.endsWith(".txt")) {
-                throw new IllegalArgumentException("仅支持导入 .md 或 .txt 文本文件");
-            }
+        if (filename == null || filename.isBlank()) {
+            throw new IllegalArgumentException("文档文件名不能为空，仅支持 .md 或 .txt 文本文件");
+        }
+        String lower = filename.trim().toLowerCase(Locale.ROOT);
+        if (!lower.endsWith(".md") && !lower.endsWith(".markdown") && !lower.endsWith(".txt")) {
+            throw new IllegalArgumentException("仅支持导入 .md 或 .txt 文本文件");
         }
         String content = readUtf8Content(file);
         if (content.isBlank()) {
@@ -313,49 +319,67 @@ public class AskDataKnowledgeController {
     }
 
     private SqlTestResult executeSqlPreview(long sourceId, String limitedSql) throws Exception {
-        try (Connection conn = dataSourceProvider.get(sourceId).getConnection();
-             Statement stmt = conn.createStatement()) {
-            stmt.setQueryTimeout(SQL_TEST_TIMEOUT_SECONDS);
-            stmt.setMaxRows(SQL_TEST_MAX_ROWS);
-            try (ResultSet rs = stmt.executeQuery(limitedSql)) {
-                ResultSetMetaData meta = rs.getMetaData();
-                int colCount = meta.getColumnCount();
-                List<String> columns = new ArrayList<>(colCount);
-                for (int i = 1; i <= colCount; i++) {
-                    String label = meta.getColumnLabel(i);
-                    columns.add(label == null || label.isBlank() ? meta.getColumnName(i) : label);
-                }
-                List<Map<String, Object>> rows = new ArrayList<>();
-                while (rs.next() && rows.size() < SQL_TEST_MAX_ROWS) {
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    for (int i = 0; i < colCount; i++) {
-                        row.put(columns.get(i), rs.getObject(i + 1));
+        try (Connection conn = dataSourceProvider.get(sourceId).getConnection()) {
+            try {
+                conn.setReadOnly(true);
+            } catch (SQLException ignored) {
+                // Ignore if the underlying driver or connection pool disallows toggling read-only.
+            }
+            try (Statement stmt = conn.createStatement()) {
+                stmt.setQueryTimeout(SQL_TEST_TIMEOUT_SECONDS);
+                stmt.setMaxRows(SQL_TEST_MAX_ROWS);
+                try (ResultSet rs = stmt.executeQuery(limitedSql)) {
+                    ResultSetMetaData meta = rs.getMetaData();
+                    int colCount = meta.getColumnCount();
+                    List<String> columns = new ArrayList<>(colCount);
+                    for (int i = 1; i <= colCount; i++) {
+                        String label = meta.getColumnLabel(i);
+                        columns.add(label == null || label.isBlank() ? meta.getColumnName(i) : label);
                     }
-                    rows.add(row);
+                    List<Map<String, Object>> rows = new ArrayList<>();
+                    while (rs.next() && rows.size() < SQL_TEST_MAX_ROWS) {
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        for (int i = 0; i < colCount; i++) {
+                            row.put(columns.get(i), rs.getObject(i + 1));
+                        }
+                        rows.add(row);
+                    }
+                    return new SqlTestResult(
+                            true,
+                            "SQL 校验及预览执行成功，返回 " + rows.size() + " 行",
+                            List.copyOf(columns),
+                            List.copyOf(rows));
                 }
-                return new SqlTestResult(
-                        true,
-                        "SQL 校验及预览执行成功，返回 " + rows.size() + " 行",
-                        List.copyOf(columns),
-                        List.copyOf(rows));
             }
         }
     }
 
     private static String readUtf8Content(MultipartFile file) {
+        byte[] bytes;
         try {
-            byte[] bytes = file.getBytes();
-            if (bytes.length > MAX_IMPORT_BYTES) {
-                throw new IllegalArgumentException("文档大小不能超过 2MB");
-            }
-            String text = new String(bytes, StandardCharsets.UTF_8);
-            if (!text.isEmpty() && text.charAt(0) == '\uFEFF') {
-                text = text.substring(1);
-            }
-            return text.trim();
+            bytes = file.getBytes();
         } catch (IOException ex) {
-            throw new IllegalStateException("读取导入文档失败", ex);
+            throw new IllegalArgumentException("读取导入文档失败: " + safeMessage(ex.getMessage(), "文件不可读"));
         }
+        if (bytes.length > MAX_IMPORT_BYTES) {
+            throw new IllegalArgumentException("文档大小不能超过 2MB");
+        }
+        String text;
+        try {
+            CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT);
+            text = decoder.decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException ex) {
+            throw new IllegalArgumentException("仅支持 UTF-8 编码的文本/Markdown 文件");
+        }
+        if (text.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException("文档包含非法空字符，仅支持纯文本/Markdown 文件");
+        }
+        if (!text.isEmpty() && text.charAt(0) == '\uFEFF') {
+            text = text.substring(1);
+        }
+        return text.trim();
     }
 
     private static String resolveDocumentTitle(String requestedTitle, String filename) {

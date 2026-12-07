@@ -39,6 +39,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
@@ -245,10 +246,19 @@ class AskDataRagPipelineTest {
         long docId = ((Number) importResp.getBody().get("id")).longValue();
         assertTrue(((Number) importResp.getBody().get("chunkCount")).intValue() >= 2);
 
-        // Invalid extension rejected
+        // Invalid extension, blank filename, NUL bytes, and invalid UTF-8 bytes rejected
         var badExt = new MockMultipartFile("file", "bad.pdf", "application/pdf", "hello".getBytes(StandardCharsets.UTF_8));
         assertThrows(IllegalArgumentException.class,
                 () -> controller.importDocument(badExt, dirB, null, "GLOBAL", null, null, null, null, auth));
+        var blankName = new MockMultipartFile("file", "   ", "text/plain", "hello".getBytes(StandardCharsets.UTF_8));
+        assertThrows(IllegalArgumentException.class,
+                () -> controller.importDocument(blankName, dirB, null, "GLOBAL", null, null, null, null, auth));
+        var nulFile = new MockMultipartFile("file", "nul.txt", "text/plain", "abc\0def".getBytes(StandardCharsets.UTF_8));
+        assertThrows(IllegalArgumentException.class,
+                () -> controller.importDocument(nulFile, dirB, null, "GLOBAL", null, null, null, null, auth));
+        var nonUtf8 = new MockMultipartFile("file", "gbk.txt", "text/plain", new byte[]{(byte) 0xFF, (byte) 0xFE, 0x41});
+        assertThrows(IllegalArgumentException.class,
+                () -> controller.importDocument(nonUtf8, dirB, null, "GLOBAL", null, null, null, null, auth));
 
         // SQL test: syntax-only & dangerous SQL rejection & DATA_SOURCE preview
         var validSyntax = controller.testSql(new TestSqlRequest("SELECT id, title FROM askdata_knowledge_items", "GLOBAL", null));
@@ -283,5 +293,67 @@ class AskDataRagPipelineTest {
         }
         assertNotEquals("askdata_knowledge", AuditCatalog.objectTypeLabel("askdata_knowledge"));
         assertNotEquals("askdata_knowledge_dir", AuditCatalog.objectTypeLabel("askdata_knowledge_dir"));
+    }
+
+    @Test
+    void degradesWhenVectorDimensionMismatchesOrRerankReturnsEmptyResults() throws Exception {
+        var embResp = new AtomicReference<>("{\"data\":[{\"index\":0,\"embedding\":[1.0,0.0]}]}");
+        var rerankResp = new AtomicReference<>("{\"results\":[]}");
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/embeddings", ex -> {
+            byte[] resp = embResp.get().getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, resp.length);
+            ex.getResponseBody().write(resp);
+            ex.close();
+        });
+        server.createContext("/v1/rerank", ex -> {
+            byte[] resp = rerankResp.get().getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, resp.length);
+            ex.getResponseBody().write(resp);
+            ex.close();
+        });
+        server.start();
+
+        try {
+            var db = createH2();
+            var jdbc = initDb(db);
+            var tx = new DataSourceTransactionManager(db);
+            var modelStore = new AskDataModelStore(jdbc, tx, testCipher());
+            var kbStore = new AskDataKnowledgeStore(jdbc, tx, new ObjectMapper());
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+
+            modelStore.create(new SaveModelRequest("emb", "EMBEDDING", "CUSTOM", base, "bge-m3", "", 2, 0.1, 1024, 15, 6, 0.35, true), 1L);
+            modelStore.create(new SaveModelRequest("rr", "RERANK", "CUSTOM", base, "bge-rr", "", null, 0.1, 1024, 15, 6, 0.35, true), 1L);
+
+            long gmvId = kbStore.create(new SaveKnowledgeRequest(
+                    null, "TERM", "有效成交额 GMV", "SUM(pay_amount)", List.of("销售额"),
+                    null, "GLOBAL", null, "全局通用", 500, 80, "MANUAL", true), 1L);
+
+            var vectorIndex = new InMemoryVectorIndexStore(kbStore);
+            var pipeline = new AskDataRagPipeline(kbStore, modelStore, new AskDataModelClient(new ObjectMapper()), vectorIndex);
+            pipeline.reindexItem(gmvId);
+
+            // 1. Stored vector is 2D, query embedding returns 3D -> dimension mismatch -> vectorDegraded=true
+            //    Rerank returns empty results -> rerankDegraded=true + RRF fallback keeps BM25 match
+            embResp.set("{\"data\":[{\"index\":0,\"embedding\":[1.0,0.0,0.0]}]}");
+            var res = pipeline.retrieve("统计销售额GMV", "GLOBAL", null, 6);
+            assertTrue(res.vectorDegraded());
+            assertTrue(res.rerankDegraded());
+            assertNotNull(res.degradeReason());
+            assertEquals(1, res.keptChunks().size());
+            assertEquals(gmvId, res.keptChunks().get(0).itemId());
+
+            // 2. Stored vector matches 2D query vector, only rerank returns empty -> vectorDegraded=false, rerankDegraded=true
+            embResp.set("{\"data\":[{\"index\":0,\"embedding\":[1.0,0.0]}]}");
+            var res2 = pipeline.retrieve("统计销售额GMV", "GLOBAL", null, 6);
+            assertFalse(res2.vectorDegraded());
+            assertTrue(res2.rerankDegraded());
+            assertEquals(1, res2.keptChunks().size());
+            assertEquals(gmvId, res2.keptChunks().get(0).itemId());
+        } finally {
+            server.stop(0);
+        }
     }
 }
