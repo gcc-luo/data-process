@@ -1,5 +1,8 @@
 package com.example.governance.askdata;
 
+import com.example.governance.askdata.engine.AskDataQueryExecutor;
+import com.example.governance.askdata.engine.AskDataSchemaResolver;
+import com.example.governance.askdata.engine.AskDataSqlValidator;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeDirStore;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeStore;
 import com.example.governance.askdata.model.AskDataModelClient;
@@ -8,6 +11,11 @@ import com.example.governance.askdata.rag.AskDataRagPipeline;
 import com.example.governance.askdata.rag.InMemoryVectorIndexStore;
 import com.example.governance.askdata.rag.VectorIndexStore;
 import com.example.governance.assets.CredentialCipher;
+import com.example.governance.assets.DataSourceStore;
+import com.example.governance.assets.DatabaseInspector;
+import com.example.governance.assets.ExecutionDataSourceProvider;
+import com.example.governance.bi.dataset.BiDatasetStore;
+import com.example.governance.bi.engine.BiQueryEngine;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -58,5 +66,28 @@ public class AskDataConfiguration {
             AskDataModelClient modelClient,
             VectorIndexStore vectorIndexStore) {
         return new AskDataRagPipeline(kbStore, modelStore, modelClient, vectorIndexStore);
+    }
+
+    @Bean
+    AskDataSqlValidator askDataSqlValidator() {
+        return new AskDataSqlValidator();
+    }
+
+    @Bean
+    AskDataSchemaResolver askDataSchemaResolver(
+            BiDatasetStore biDatasetStore,
+            BiQueryEngine biQueryEngine,
+            DataSourceStore dataSourceStore,
+            DatabaseInspector databaseInspector) {
+        return new AskDataSchemaResolver(biDatasetStore, biQueryEngine, dataSourceStore, databaseInspector);
+    }
+
+    @Bean
+    AskDataQueryExecutor askDataQueryExecutor(
+            AskDataSchemaResolver schemaResolver,
+            ExecutionDataSourceProvider dataSourceProvider,
+            BiDatasetStore biDatasetStore,
+            BiQueryEngine biQueryEngine) {
+        return new AskDataQueryExecutor(schemaResolver, dataSourceProvider, biDatasetStore, biQueryEngine);
     }
 }

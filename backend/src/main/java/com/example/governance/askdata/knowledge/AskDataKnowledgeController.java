@@ -1,5 +1,9 @@
 package com.example.governance.askdata.knowledge;
 
+import com.example.governance.askdata.engine.AskDataQueryExecutor;
+import com.example.governance.askdata.engine.AskDataQueryExecutor.QueryExecutionResult;
+import com.example.governance.askdata.engine.AskDataSqlValidator;
+import com.example.governance.askdata.engine.ChartRecommender;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeModels.DirSortItem;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeModels.Directory;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeModels.KnowledgeItem;
@@ -14,9 +18,9 @@ import com.example.governance.assets.DataSourceDefinition;
 import com.example.governance.assets.DataSourceStore;
 import com.example.governance.assets.ExecutionDataSourceProvider;
 import com.example.governance.bi.engine.BiDialect;
-import com.example.governance.bi.engine.BiSqlGuard;
 import com.example.governance.security.AccountPrincipal;
 import com.example.governance.security.AuditLog;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
@@ -41,13 +45,6 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
-import java.sql.ResultSet;
-import java.sql.ResultSetMetaData;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -60,7 +57,6 @@ public class AskDataKnowledgeController {
 
     private static final long MAX_IMPORT_BYTES = 2L * 1024L * 1024L;
     private static final int SQL_TEST_MAX_ROWS = 20;
-    private static final int SQL_TEST_TIMEOUT_SECONDS = 15;
 
     public record SaveDirRequest(String name, Long parentId) {}
 
@@ -81,8 +77,29 @@ public class AskDataKnowledgeController {
     private final AskDataRagPipeline ragPipeline;
     private final VectorIndexStore vectorIndex;
     private final DataSourceStore dataSourceStore;
-    private final ExecutionDataSourceProvider dataSourceProvider;
+    private final AskDataSqlValidator sqlValidator;
+    private final AskDataQueryExecutor queryExecutor;
     private final AuditLog audit;
+
+    @Autowired
+    public AskDataKnowledgeController(
+            AskDataKnowledgeDirStore dirStore,
+            AskDataKnowledgeStore kbStore,
+            AskDataRagPipeline ragPipeline,
+            VectorIndexStore vectorIndex,
+            DataSourceStore dataSourceStore,
+            AskDataSqlValidator sqlValidator,
+            AskDataQueryExecutor queryExecutor,
+            AuditLog audit) {
+        this.dirStore = dirStore;
+        this.kbStore = kbStore;
+        this.ragPipeline = ragPipeline;
+        this.vectorIndex = vectorIndex;
+        this.dataSourceStore = dataSourceStore;
+        this.sqlValidator = sqlValidator;
+        this.queryExecutor = queryExecutor;
+        this.audit = audit;
+    }
 
     public AskDataKnowledgeController(
             AskDataKnowledgeDirStore dirStore,
@@ -92,13 +109,15 @@ public class AskDataKnowledgeController {
             DataSourceStore dataSourceStore,
             ExecutionDataSourceProvider dataSourceProvider,
             AuditLog audit) {
-        this.dirStore = dirStore;
-        this.kbStore = kbStore;
-        this.ragPipeline = ragPipeline;
-        this.vectorIndex = vectorIndex;
-        this.dataSourceStore = dataSourceStore;
-        this.dataSourceProvider = dataSourceProvider;
-        this.audit = audit;
+        this(
+                dirStore,
+                kbStore,
+                ragPipeline,
+                vectorIndex,
+                dataSourceStore,
+                new AskDataSqlValidator(),
+                AskDataQueryExecutor.forDataSourceOnly(dataSourceStore, dataSourceProvider),
+                audit);
     }
 
     @GetMapping("/dirs")
@@ -288,24 +307,33 @@ public class AskDataKnowledgeController {
         if (req == null || req.sqlText() == null || req.sqlText().isBlank()) {
             return new SqlTestResult(false, "SQL 语句不能为空", List.of(), List.of());
         }
-        if ("DATA_SOURCE".equalsIgnoreCase(req.scopeType()) && req.scopeId() != null) {
-            DataSourceDefinition def = dataSourceStore.find(req.scopeId()).orElse(null);
-            if (def == null) {
-                return new SqlTestResult(false, "数据源不存在: " + req.scopeId(), List.of(), List.of());
-            }
-            BiDialect dialect = BiDialect.fromSourceType(def.type());
+        boolean hasExecutionScope = req.scopeId() != null
+                && ("DATA_SOURCE".equalsIgnoreCase(req.scopeType()) || "BI_DATASET".equalsIgnoreCase(req.scopeType()));
+        if (hasExecutionScope) {
             try {
-                String bound = BiSqlGuard.validateAndBindSql(req.sqlText(), dialect, List.of(), Map.of());
-                String limitedSql = dialect.wrapLimit(bound, SQL_TEST_MAX_ROWS);
-                return executeSqlPreview(req.scopeId(), limitedSql);
+                QueryExecutionResult result = queryExecutor.execute(
+                        req.scopeType(), req.scopeId(), req.sqlText(), SQL_TEST_MAX_ROWS);
+                List<String> columns = result.columns().stream()
+                        .map(ChartRecommender.ColumnMeta::name)
+                        .toList();
+                return new SqlTestResult(
+                        true,
+                        "SQL 校验及预览执行成功，返回 " + result.rowCount() + " 行",
+                        columns,
+                        result.rows());
+            } catch (SecurityException | IllegalArgumentException ex) {
+                return new SqlTestResult(false, safeMessage(ex.getMessage(), "SQL 只读校验失败"), List.of(), List.of());
             } catch (Exception ex) {
+                DataSourceDefinition def = "DATA_SOURCE".equalsIgnoreCase(req.scopeType())
+                        ? dataSourceStore.find(req.scopeId()).orElse(null)
+                        : null;
                 return new SqlTestResult(false, sanitizeSqlError(ex.getMessage(), def), List.of(), List.of());
             }
         }
         try {
-            BiSqlGuard.validateAndBindSql(req.sqlText(), BiDialect.MYSQL, List.of(), Map.of());
+            sqlValidator.validate(req.sqlText(), BiDialect.MYSQL, SQL_TEST_MAX_ROWS);
             return new SqlTestResult(true, "SQL 语法及只读校验通过", List.of(), List.of());
-        } catch (IllegalArgumentException ex) {
+        } catch (SecurityException | IllegalArgumentException ex) {
             return new SqlTestResult(false, safeMessage(ex.getMessage(), "SQL 只读校验失败"), List.of(), List.of());
         }
     }
@@ -316,42 +344,6 @@ public class AskDataKnowledgeController {
             throw new IllegalArgumentException("请输入检索测试问题");
         }
         return ragPipeline.retrieve(req.query().trim(), req.scopeType(), req.scopeId(), req.topN());
-    }
-
-    private SqlTestResult executeSqlPreview(long sourceId, String limitedSql) throws Exception {
-        try (Connection conn = dataSourceProvider.get(sourceId).getConnection()) {
-            try {
-                conn.setReadOnly(true);
-            } catch (SQLException ignored) {
-                // Ignore if the underlying driver or connection pool disallows toggling read-only.
-            }
-            try (Statement stmt = conn.createStatement()) {
-                stmt.setQueryTimeout(SQL_TEST_TIMEOUT_SECONDS);
-                stmt.setMaxRows(SQL_TEST_MAX_ROWS);
-                try (ResultSet rs = stmt.executeQuery(limitedSql)) {
-                    ResultSetMetaData meta = rs.getMetaData();
-                    int colCount = meta.getColumnCount();
-                    List<String> columns = new ArrayList<>(colCount);
-                    for (int i = 1; i <= colCount; i++) {
-                        String label = meta.getColumnLabel(i);
-                        columns.add(label == null || label.isBlank() ? meta.getColumnName(i) : label);
-                    }
-                    List<Map<String, Object>> rows = new ArrayList<>();
-                    while (rs.next() && rows.size() < SQL_TEST_MAX_ROWS) {
-                        Map<String, Object> row = new LinkedHashMap<>();
-                        for (int i = 0; i < colCount; i++) {
-                            row.put(columns.get(i), rs.getObject(i + 1));
-                        }
-                        rows.add(row);
-                    }
-                    return new SqlTestResult(
-                            true,
-                            "SQL 校验及预览执行成功，返回 " + rows.size() + " 行",
-                            List.copyOf(columns),
-                            List.copyOf(rows));
-                }
-            }
-        }
     }
 
     private static String readUtf8Content(MultipartFile file) {
