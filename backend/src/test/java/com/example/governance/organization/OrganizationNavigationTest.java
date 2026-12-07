@@ -40,10 +40,10 @@ class OrganizationNavigationTest {
         grantUser(f, 10, "admin", 10, true, PermissionCatalog.codes());
         var rows = f.org.navigation("admin");
         var roots = rows.stream().filter(menu -> menu.parentId() == null).map(OrganizationService.Menu::component).toList();
-        assertEquals(List.of("assets", "processing", "services", "bi", "system"), roots);
+        assertEquals(List.of("assets", "processing", "services", "bi", "askdata", "system"), roots);
         var components = components(f, "admin");
-        assertEquals(21, components.size());
-        assertTrue(components.containsAll(List.of("assets", "assets/sources", "assets/drivers", "assets/dictionary", "assets/objects", "processing", "processing/tasks", "services", "services/manage", "services/spaces", "bi", "bi/dashboards", "bi/datasets", "bi/screens", "system/departments", "system/roles", "system/users", "system/menus", "system/permissions", "system/audit")));
+        assertEquals(26, components.size());
+        assertTrue(components.containsAll(List.of("assets", "assets/sources", "assets/drivers", "assets/dictionary", "assets/objects", "processing", "processing/tasks", "services", "services/manage", "services/spaces", "bi", "bi/dashboards", "bi/datasets", "bi/screens", "askdata", "askdata/chat", "askdata/knowledge", "askdata/models", "askdata/logs", "system/departments", "system/roles", "system/users", "system/menus", "system/permissions", "system/audit")));
         assertFalse(components.contains("assets/datasets"));
     }
 
@@ -69,6 +69,14 @@ class OrganizationNavigationTest {
         var components = components(f, "task");
         assertEquals(2, components.size());
         assertTrue(components.containsAll(List.of("processing", "processing/tasks")));
+    }
+
+    @Test void askDataGrantOpensCorrespondingAskDataMenu() {
+        var f = fixture();
+        grantUser(f, 10, "ask_kb", 10, true, Set.of("askdata.knowledge.read"));
+        var components = components(f, "ask_kb");
+        assertEquals(2, components.size());
+        assertTrue(components.containsAll(List.of("askdata", "askdata/knowledge")));
     }
 
     @Test void legacyDatasetMenuAndPermissionsAreRemoved() {

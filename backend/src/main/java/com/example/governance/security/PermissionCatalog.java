@@ -42,6 +42,10 @@ public final class PermissionCatalog {
             case "bi", "bi/dashboards" -> "bi.dashboard";
             case "bi/screens" -> "bi.screen";
             case "bi/datasets" -> "bi.dataset";
+            case "askdata", "askdata/chat" -> "askdata.chat";
+            case "askdata/knowledge" -> "askdata.knowledge";
+            case "askdata/models" -> "askdata.model";
+            case "askdata/logs" -> "askdata.log";
             default -> null;
         };
     }
@@ -56,6 +60,7 @@ public final class PermissionCatalog {
             case "services/manage" -> Set.of("service.definition");
             case "services/spaces" -> Set.of("service.space");
             case "bi" -> Set.of("bi.dashboard", "bi.dataset", "bi.screen");
+            case "askdata" -> Set.of("askdata.chat", "askdata.knowledge", "askdata.model", "askdata.log");
             default -> {
                 String module = moduleForComponent(component);
                 yield module == null ? Set.of() : Set.of(module);
@@ -464,10 +469,12 @@ public final class PermissionCatalog {
         route(routes, "DELETE", "/api/askdata/models/*", "askdata.model.delete");
 
         route(routes, "GET", "/api/askdata/logs/stats", "askdata.log.read");
+        route(routes, "GET", "/api/askdata/logs/*", "askdata.log.read");
         route(routes, "POST", "/api/askdata/logs/*/promote", "askdata.log.promote");
         route(routes, "PUT", "/api/askdata/logs/*/feedback-status", "askdata.log.feedback");
         route(routes, "GET", "/api/askdata/logs", "askdata.log.read");
         route(routes, "POST", "/api/askdata/logs/batch-delete", "askdata.log.delete");
+        route(routes, "DELETE", "/api/askdata/logs", "askdata.log.delete");
         route(routes, "DELETE", "/api/askdata/logs/*", "askdata.log.delete");
         return List.copyOf(routes);
     }
