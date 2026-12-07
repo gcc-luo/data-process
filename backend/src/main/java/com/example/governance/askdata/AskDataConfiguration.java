@@ -121,7 +121,8 @@ public class AskDataConfiguration {
             PlatformTransactionManager txManager,
             ObjectMapper mapper,
             AskDataKnowledgeStore kbStore,
-            AskDataRagPipeline ragPipeline) {
-        return new AskDataLogStore(jdbc, txManager, mapper, kbStore, ragPipeline);
+            AskDataRagPipeline ragPipeline,
+            AskDataSchemaResolver schemaResolver) {
+        return new AskDataLogStore(jdbc, txManager, mapper, kbStore, ragPipeline, schemaResolver);
     }
 }

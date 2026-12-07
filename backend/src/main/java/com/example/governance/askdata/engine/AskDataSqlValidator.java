@@ -25,6 +25,7 @@ import java.util.stream.Collectors;
 public class AskDataSqlValidator {
 
     public static final int DEFAULT_MAX_ROWS = 1000;
+    public static final int MAX_EXPORT_ROWS = 5000;
 
     private static final Pattern FENCE_OPEN_PATTERN = Pattern.compile("^```(?:sql)?\\s*(?:\\r?\\n)?", Pattern.CASE_INSENSITIVE);
     private static final Pattern FENCE_CLOSE_PATTERN = Pattern.compile("(?:\\r?\\n)?\\s*```$");
@@ -84,9 +85,14 @@ public class AskDataSqlValidator {
 
     /** Validates read-only SQL, injects an outer row limit if missing, and re-validates the wrapped SQL. */
     public static String validateAndWrapLimit(String rawSql, BiDialect dialect, int maxRows) {
+        return validateAndWrapLimit(rawSql, dialect, maxRows, DEFAULT_MAX_ROWS);
+    }
+
+    /** Validates read-only SQL and injects an outer row limit capped at {@code maxCap}. */
+    public static String validateAndWrapLimit(String rawSql, BiDialect dialect, int maxRows, int maxCap) {
         BiDialect effectiveDialect = dialect != null ? dialect : BiDialect.POSTGRESQL;
         String clean = validateReadOnly(rawSql, effectiveDialect);
-        String wrapped = wrapWithLimit(clean, effectiveDialect, maxRows);
+        String wrapped = wrapWithLimit(clean, effectiveDialect, maxRows, maxCap);
         if (!wrapped.equals(clean)) {
             return validateReadOnly(wrapped, effectiveDialect);
         }
@@ -100,8 +106,14 @@ public class AskDataSqlValidator {
 
     /** Wraps a validated SQL statement with an outer row limit if none is present. */
     public static String wrapWithLimit(String cleanSql, BiDialect dialect, int maxRows) {
+        return wrapWithLimit(cleanSql, dialect, maxRows, DEFAULT_MAX_ROWS);
+    }
+
+    /** Wraps a validated SQL statement with an outer row limit capped at {@code maxCap}. */
+    public static String wrapWithLimit(String cleanSql, BiDialect dialect, int maxRows, int maxCap) {
         BiDialect effectiveDialect = dialect != null ? dialect : BiDialect.POSTGRESQL;
-        int safeMaxRows = maxRows > 0 ? Math.min(DEFAULT_MAX_ROWS, maxRows) : DEFAULT_MAX_ROWS;
+        int effectiveCap = maxCap > 0 ? maxCap : DEFAULT_MAX_ROWS;
+        int safeMaxRows = maxRows > 0 ? Math.min(effectiveCap, maxRows) : Math.min(effectiveCap, DEFAULT_MAX_ROWS);
         Select select = parseSingleReadOnlySelect(cleanSql, effectiveDialect);
         if (hasOuterRowLimit(select)) {
             return cleanSql;
@@ -111,7 +123,14 @@ public class AskDataSqlValidator {
                 && !select.getWithItemsList().isEmpty()) {
             return wrapSqlServerCteLimit(select, safeMaxRows);
         }
-        return effectiveDialect.wrapLimit(cleanSql, safeMaxRows);
+        if (safeMaxRows <= DEFAULT_MAX_ROWS) {
+            return effectiveDialect.wrapLimit(cleanSql, safeMaxRows);
+        }
+        return switch (effectiveDialect) {
+            case SQLSERVER -> "SELECT TOP " + safeMaxRows + " * FROM (" + cleanSql + ") _bi_lim";
+            case ORACLE -> "SELECT * FROM (" + cleanSql + ") _bi_lim WHERE ROWNUM <= " + safeMaxRows;
+            default -> "SELECT * FROM (" + cleanSql + ") _bi_lim LIMIT " + safeMaxRows;
+        };
     }
 
     /** Returns true if the outer query already specifies LIMIT, FETCH, or TOP. */

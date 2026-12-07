@@ -67,6 +67,27 @@ public class AskDataSchemaResolver {
         return BiDialect.fromSourceType(def.type());
     }
 
+    /** Resolves the effective SQL dialect for either a BI_DATASET or DATA_SOURCE target. */
+    public BiDialect resolveDialect(String targetType, long targetId) {
+        if ("DATA_SOURCE".equalsIgnoreCase(targetType)) {
+            return resolveDataSourceDialect(targetId);
+        }
+        if ("BI_DATASET".equalsIgnoreCase(targetType)) {
+            if (biDatasetStore == null || biQueryEngine == null) {
+                throw new IllegalStateException("BI 数据集解析组件未配置");
+            }
+            DatasetDetail dataset = biDatasetStore.find(targetId)
+                    .orElseThrow(() -> new IllegalArgumentException("数据集不存在: " + targetId));
+            String mode = BiDatasetModels.resolveMode(dataset.union());
+            if ("FEDERATED".equals(mode)) {
+                return BiDialect.CALCITE;
+            }
+            BiQueryEngine.SourceContext context = biQueryEngine.resolveSourceContext(dataset.union());
+            return context.dialects().getOrDefault(dataset.union().sourceId(), BiDialect.POSTGRESQL);
+        }
+        throw new IllegalArgumentException("不支持的查询目标类型: " + targetType);
+    }
+
     /** Returns all referenced data source definitions for host/credential sanitization. */
     public List<DataSourceDefinition> resolveSourceDefinitions(String targetType, long targetId) {
         if ("DATA_SOURCE".equalsIgnoreCase(targetType)) {

@@ -113,28 +113,50 @@ public class AskDataQueryExecutor {
     }
 
     public QueryExecutionResult execute(String targetType, long targetId, String sql, int maxRows) {
+        return executeWithCap(targetType, targetId, sql, maxRows, AskDataSqlValidator.DEFAULT_MAX_ROWS);
+    }
+
+    /** Executes a validated read-only query for export, supporting up to {@link AskDataSqlValidator#MAX_EXPORT_ROWS}. */
+    public QueryExecutionResult executeForExport(String targetType, long targetId, String sql, int maxRows) {
+        return executeWithCap(targetType, targetId, sql, maxRows, AskDataSqlValidator.MAX_EXPORT_ROWS);
+    }
+
+    public BiDialect resolveDialect(String targetType, long targetId) {
+        return schemaResolver.resolveDialect(targetType, targetId);
+    }
+
+    private QueryExecutionResult executeWithCap(String targetType, long targetId, String sql, int maxRows, int maxCap) {
         if ("BI_DATASET".equalsIgnoreCase(targetType)) {
-            return executeOnDataset(targetId, sql, maxRows);
+            return executeOnDatasetWithCap(targetId, sql, maxRows, maxCap);
         }
         if ("DATA_SOURCE".equalsIgnoreCase(targetType)) {
             BiDialect dialect = schemaResolver.resolveDataSourceDialect(targetId);
-            return executeOnSource(targetId, dialect, sql, maxRows);
+            return executeOnSourceWithCap(targetId, dialect, sql, maxRows, maxCap);
         }
         throw new IllegalArgumentException("不支持的查询目标类型: " + targetType);
     }
 
     public QueryExecutionResult executeOnSource(long sourceId, BiDialect dialect, String sql, int maxRows) {
-        int safeMaxRows = clampMaxRows(maxRows);
-        String finalSql = AskDataSqlValidator.validateAndWrapLimit(sql, dialect, safeMaxRows);
+        return executeOnSourceWithCap(sourceId, dialect, sql, maxRows, AskDataSqlValidator.DEFAULT_MAX_ROWS);
+    }
+
+    private QueryExecutionResult executeOnSourceWithCap(
+            long sourceId, BiDialect dialect, String sql, int maxRows, int maxCap) {
+        int safeMaxRows = clampMaxRows(maxRows, maxCap);
+        String finalSql = AskDataSqlValidator.validateAndWrapLimit(sql, dialect, safeMaxRows, maxCap);
         List<DataSourceDefinition> defs = schemaResolver.resolveSourceDefinitions("DATA_SOURCE", sourceId);
         return runOnSource(sourceId, finalSql, safeMaxRows, defs);
     }
 
     public QueryExecutionResult executeOnDataset(long datasetId, String sql, int maxRows) {
+        return executeOnDatasetWithCap(datasetId, sql, maxRows, AskDataSqlValidator.DEFAULT_MAX_ROWS);
+    }
+
+    private QueryExecutionResult executeOnDatasetWithCap(long datasetId, String sql, int maxRows, int maxCap) {
         if (biDatasetStore == null) {
             throw new IllegalStateException("BI 数据集查询组件未配置");
         }
-        int safeMaxRows = clampMaxRows(maxRows);
+        int safeMaxRows = clampMaxRows(maxRows, maxCap);
         DatasetDetail dataset = biDatasetStore.find(datasetId)
                 .orElseThrow(() -> new IllegalArgumentException("数据集不存在: " + datasetId));
         ResolvedSchema schema = schemaResolver.resolve("BI_DATASET", datasetId, List.of());
@@ -145,14 +167,14 @@ public class AskDataQueryExecutor {
         if ("FEDERATED".equals(schema.mode())) {
             String candidateSql = hasLimit
                     ? cleanUserSql
-                    : AskDataSqlValidator.wrapWithLimit(cleanUserSql, schema.dialect(), safeMaxRows);
+                    : AskDataSqlValidator.wrapWithLimit(cleanUserSql, schema.dialect(), safeMaxRows, maxCap);
             String finalSql = AskDataSqlValidator.validateReadOnly(candidateSql, schema.dialect());
             return runFederatedDataset(dataset, datasetId, finalSql, safeMaxRows, defs);
         }
         String combinedSql = composeDatasetViewSql(datasetId, schema.virtualViewSql(), cleanUserSql, schema.dialect());
         String candidateSql = hasLimit
                 ? combinedSql
-                : AskDataSqlValidator.wrapWithLimit(combinedSql, schema.dialect(), safeMaxRows);
+                : AskDataSqlValidator.wrapWithLimit(combinedSql, schema.dialect(), safeMaxRows, maxCap);
         String finalSql = AskDataSqlValidator.validateReadOnly(candidateSql, schema.dialect());
         long primarySourceId = dataset.union().sourceId();
         return runOnSource(primarySourceId, finalSql, safeMaxRows, defs);
@@ -259,7 +281,7 @@ public class AskDataQueryExecutor {
                     dataset.sqlParams(),
                     dataset.fields(),
                     Map.of(),
-                    AskDataSqlValidator.DEFAULT_MAX_ROWS));
+                    safeMaxRows));
         } catch (RuntimeException ex) {
             throw new IllegalStateException("联邦数据集查询执行失败: " + sanitizeErrorMessage(ex.getMessage(), defs), ex);
         }
@@ -344,11 +366,12 @@ public class AskDataQueryExecutor {
         return "TEXT";
     }
 
-    private static int clampMaxRows(int maxRows) {
+    private static int clampMaxRows(int maxRows, int maxCap) {
+        int cap = maxCap > 0 ? maxCap : AskDataSqlValidator.DEFAULT_MAX_ROWS;
         if (maxRows <= 0) {
-            return AskDataSqlValidator.DEFAULT_MAX_ROWS;
+            return Math.min(cap, AskDataSqlValidator.DEFAULT_MAX_ROWS);
         }
-        return Math.min(AskDataSqlValidator.DEFAULT_MAX_ROWS, maxRows);
+        return Math.min(cap, maxRows);
     }
 
     /** In-memory Calcite scannable table backing materialized federated dataset previews. */

@@ -14,6 +14,7 @@ import com.example.governance.assets.DataSourceStore;
 import com.example.governance.assets.DatabaseInspector;
 import com.example.governance.bi.dataset.BiDatasetGroupStore;
 import com.example.governance.bi.dataset.BiDatasetModels.TreeNode;
+import com.example.governance.bi.engine.BiDialect;
 import com.example.governance.security.AccountPrincipal;
 import com.example.governance.security.AuditLog;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -53,9 +54,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
@@ -65,7 +71,9 @@ import java.util.regex.Pattern;
 public class AskDataChatController {
 
     private static final long SSE_TIMEOUT_MS = 120_000L;
-    private static final int EXPORT_MAX_ROWS = 5000;
+    private static final int EXPORT_MAX_ROWS = AskDataSqlValidator.MAX_EXPORT_ROWS;
+    private static final int MAX_QUESTION_LENGTH = 2000;
+    private static final Set<String> VALID_TARGET_TYPES = Set.of("BI_DATASET", "DATA_SOURCE");
     private static final int MAX_COL_WIDTH = 44;
     private static final int MIN_COL_WIDTH = 10;
     private static final Pattern INVALID_FILE_CHARS = Pattern.compile("[\\\\/:*?\"<>|]");
@@ -122,11 +130,18 @@ public class AskDataChatController {
         this.databaseInspector = databaseInspector;
         this.mapper = mapper;
         this.audit = audit;
-        this.sseExecutor = Executors.newFixedThreadPool(16, runnable -> {
-            Thread t = new Thread(runnable, "askdata-sse");
-            t.setDaemon(true);
-            return t;
-        });
+        this.sseExecutor = new ThreadPoolExecutor(
+                4,
+                16,
+                60L,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(64),
+                runnable -> {
+                    Thread t = new Thread(runnable, "askdata-sse");
+                    t.setDaemon(true);
+                    return t;
+                },
+                new ThreadPoolExecutor.AbortPolicy());
     }
 
     @PreDestroy
@@ -227,6 +242,33 @@ public class AskDataChatController {
         if (req == null || req.question() == null || req.question().isBlank()) {
             throw new IllegalArgumentException("提问内容不能为空");
         }
+        if (req.question().trim().length() > MAX_QUESTION_LENGTH) {
+            throw new IllegalArgumentException("提问内容不能超过 " + MAX_QUESTION_LENGTH + " 个字符");
+        }
+        SessionView ownedSession = null;
+        if (req.sessionId() != null) {
+            if (req.sessionId() < 1) {
+                throw new IllegalArgumentException("会话 ID 无效");
+            }
+            ownedSession = sessionStore.findOwned(req.sessionId(), user.id())
+                    .orElseThrow(() -> new EmptyResultDataAccessException(1));
+        } else {
+            if (req.targetType() == null || req.targetType().isBlank()) {
+                throw new IllegalArgumentException("查询目标类型不能为空");
+            }
+            String normTarget = req.targetType().trim().toUpperCase(Locale.ROOT);
+            if (!VALID_TARGET_TYPES.contains(normTarget)) {
+                throw new IllegalArgumentException("不支持的查询目标类型: " + req.targetType());
+            }
+            if (req.targetId() == null || req.targetId() < 1) {
+                throw new IllegalArgumentException("查询目标 ID 无效");
+            }
+        }
+        final String effectiveTargetType = (req.targetType() != null && !req.targetType().isBlank())
+                ? req.targetType().trim().toUpperCase(Locale.ROOT)
+                : ownedSession.targetType();
+        final long effectiveTargetId = req.targetId() != null ? req.targetId() : ownedSession.targetId();
+
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         AtomicBoolean closed = new AtomicBoolean(false);
         emitter.onCompletion(() -> closed.set(true));
@@ -236,40 +278,45 @@ public class AskDataChatController {
         });
         emitter.onError(ex -> closed.set(true));
 
-        sseExecutor.execute(() -> {
-            try {
-                MessageView result = orchestrator.run(
-                        req,
-                        user.id(),
-                        user.getUsername(),
-                        (event, data) -> sendSse(emitter, closed, event, data));
-                if ("SUCCESS".equals(result.status())) {
-                    audit.success(auth, "askdata.chat.ask", "askdata_message", result.id());
-                } else {
-                    audit.failure(auth, "askdata.chat.ask", "askdata_message", Long.toString(result.id()), result.status());
-                }
-                if (!closed.get()) {
-                    emitter.complete();
-                }
-            } catch (Exception ex) {
-                audit.failure(
-                        auth,
-                        "askdata.chat.ask",
-                        "askdata_session",
-                        req.sessionId() == null ? "new" : Long.toString(req.sessionId()),
-                        safeMessage(ex.getMessage(), "问数执行失败"));
-                if (!closed.get()) {
-                    sendSse(emitter, closed, "error", Map.of(
-                            "code", "LLM_ERROR",
-                            "message", safeMessage(ex.getMessage(), "智能问数请求失败")));
-                    try {
+        try {
+            sseExecutor.execute(() -> {
+                try {
+                    MessageView result = orchestrator.run(
+                            req,
+                            user.id(),
+                            user.getUsername(),
+                            (event, data) -> sendSse(emitter, closed, event, data));
+                    if ("SUCCESS".equals(result.status())) {
+                        audit.success(auth, "askdata.chat.ask", "askdata_message", result.id());
+                    } else {
+                        audit.failure(auth, "askdata.chat.ask", "askdata_message", Long.toString(result.id()), result.status());
+                    }
+                    if (!closed.get()) {
                         emitter.complete();
-                    } catch (Exception ignored) {
-                        // Emitter already closed.
+                    }
+                } catch (Exception ex) {
+                    String safeErr = sanitizeAsyncError(ex, effectiveTargetType, effectiveTargetId);
+                    audit.failure(
+                            auth,
+                            "askdata.chat.ask",
+                            "askdata_session",
+                            req.sessionId() == null ? "new" : Long.toString(req.sessionId()),
+                            safeErr);
+                    if (!closed.get()) {
+                        sendSse(emitter, closed, "error", Map.of(
+                                "code", "LLM_ERROR",
+                                "message", safeErr));
+                        try {
+                            emitter.complete();
+                        } catch (Exception ignored) {
+                            // Emitter already closed.
+                        }
                     }
                 }
-            }
-        });
+            });
+        } catch (RejectedExecutionException ex) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "当前问数并发请求过多，请稍后重试");
+        }
         return emitter;
     }
 
@@ -298,8 +345,9 @@ public class AskDataChatController {
         String sql = msg.effectiveSql();
         if (sql != null && !sql.isBlank()) {
             try {
-                AskDataSqlValidator.validateReadOnly(sql, null);
-                QueryExecutionResult fresh = queryExecutor.execute(
+                BiDialect dialect = queryExecutor.resolveDialect(msg.targetType(), msg.targetId());
+                AskDataSqlValidator.validateReadOnly(sql, dialect);
+                QueryExecutionResult fresh = queryExecutor.executeForExport(
                         msg.targetType(), msg.targetId(), sql, EXPORT_MAX_ROWS);
                 columns = fresh.columns();
                 rows = fresh.rows();
@@ -415,12 +463,36 @@ public class AskDataChatController {
             cell.setCellValue(b);
             return 5;
         }
-        String text = String.valueOf(val);
+        String text = neutralizeFormula(String.valueOf(val));
         if (text.length() > 32767) {
             text = text.substring(0, 32767);
         }
         cell.setCellValue(text);
         return displayLength(text);
+    }
+
+    private static String neutralizeFormula(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        char first = text.charAt(0);
+        if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+            return "'" + text;
+        }
+        return text;
+    }
+
+    private String sanitizeAsyncError(Exception ex, String targetType, long targetId) {
+        if (ex instanceof IllegalArgumentException || ex instanceof IllegalStateException) {
+            List<DataSourceDefinition> defs = List.of();
+            try {
+                defs = queryExecutor.resolveSourceDefinitions(targetType, targetId);
+            } catch (RuntimeException ignored) {
+                // Best-effort source definition resolution for sanitization.
+            }
+            return AskDataQueryExecutor.sanitizeErrorMessage(ex.getMessage(), defs);
+        }
+        return "智能问数请求处理失败";
     }
 
     private static int displayLength(String text) {

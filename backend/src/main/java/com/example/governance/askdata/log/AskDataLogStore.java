@@ -2,11 +2,13 @@ package com.example.governance.askdata.log;
 
 import com.example.governance.askdata.chat.AskDataSessionStore;
 import com.example.governance.askdata.chat.AskDataSessionStore.MessageView;
+import com.example.governance.askdata.engine.AskDataSchemaResolver;
 import com.example.governance.askdata.engine.AskDataSqlValidator;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeModels.SaveKnowledgeRequest;
 import com.example.governance.askdata.knowledge.AskDataKnowledgeStore;
 import com.example.governance.askdata.model.AskDataModelModels;
 import com.example.governance.askdata.rag.AskDataRagPipeline;
+import com.example.governance.bi.engine.BiDialect;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -55,6 +57,7 @@ public class AskDataLogStore {
     private final ObjectMapper mapper;
     private final AskDataKnowledgeStore kbStore;
     private final AskDataRagPipeline ragPipeline;
+    private final AskDataSchemaResolver schemaResolver;
 
     public AskDataLogStore(
             JdbcTemplate jdbc,
@@ -62,11 +65,22 @@ public class AskDataLogStore {
             ObjectMapper mapper,
             AskDataKnowledgeStore kbStore,
             AskDataRagPipeline ragPipeline) {
+        this(jdbc, txManager, mapper, kbStore, ragPipeline, null);
+    }
+
+    public AskDataLogStore(
+            JdbcTemplate jdbc,
+            PlatformTransactionManager txManager,
+            ObjectMapper mapper,
+            AskDataKnowledgeStore kbStore,
+            AskDataRagPipeline ragPipeline,
+            AskDataSchemaResolver schemaResolver) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.tx = new TransactionTemplate(Objects.requireNonNull(txManager, "txManager"));
         this.mapper = Objects.requireNonNull(mapper, "mapper");
         this.kbStore = Objects.requireNonNull(kbStore, "kbStore");
         this.ragPipeline = Objects.requireNonNull(ragPipeline, "ragPipeline");
+        this.schemaResolver = schemaResolver;
     }
 
     public LogStats stats() {
@@ -184,7 +198,6 @@ public class AskDataLogStore {
         if (candidateSql == null || candidateSql.isBlank()) {
             throw new IllegalArgumentException("该日志缺少可沉淀的 SQL 语句");
         }
-        String validatedSql = AskDataSqlValidator.validateReadOnly(candidateSql, null);
 
         String effectiveTitle = (title != null && !title.isBlank())
                 ? AskDataModelModels.truncate(title.trim(), 255)
@@ -203,6 +216,9 @@ public class AskDataLogStore {
                     ? scopeName.trim()
                     : log.targetName();
         }
+
+        BiDialect dialect = resolveTargetDialect(effectiveScopeType, effectiveScopeId);
+        String validatedSql = AskDataSqlValidator.validateReadOnly(candidateSql, dialect);
 
         long kbId = kbStore.create(new SaveKnowledgeRequest(
                 null,
@@ -263,6 +279,29 @@ public class AskDataLogStore {
                     cleanIds.toArray());
         });
         return deleted == null ? 0 : deleted;
+    }
+
+    private BiDialect resolveTargetDialect(String scopeType, Long scopeId) {
+        if (scopeId == null || "GLOBAL".equalsIgnoreCase(scopeType)) {
+            return null;
+        }
+        if (schemaResolver != null) {
+            try {
+                return schemaResolver.resolveDialect(scopeType, scopeId);
+            } catch (RuntimeException ignored) {
+                // Fall back to direct lookup or default dialect below.
+            }
+        }
+        if ("DATA_SOURCE".equalsIgnoreCase(scopeType)) {
+            return jdbc.query(
+                    "SELECT source_type FROM data_sources WHERE id=?",
+                    (rs, row) -> BiDialect.fromSourceType(rs.getString(1)),
+                    scopeId)
+                    .stream()
+                    .findFirst()
+                    .orElse(null);
+        }
+        return null;
     }
 
     private static String normalizeEnum(String value, Set<String> allowed, String errorMsg) {

@@ -387,12 +387,15 @@ public class AskDataChatOrchestrator {
         List<ChatMessage> messages = new ArrayList<>();
         messages.add(new ChatMessage("system", sys.toString()));
         for (MessageView turn : history) {
-            messages.add(new ChatMessage("user", turn.question()));
+            if (!"SUCCESS".equals(turn.status())) {
+                continue;
+            }
             String sql = turn.effectiveSql();
-            String assistantText = (sql != null && !sql.isBlank())
-                    ? "{\"sql\":" + toJsonString(sql) + ",\"followup\":[]}"
-                    : nonBlankOr(turn.answerSummary(), "");
-            messages.add(new ChatMessage("assistant", assistantText));
+            if (sql == null || sql.isBlank()) {
+                continue;
+            }
+            messages.add(new ChatMessage("user", turn.question()));
+            messages.add(new ChatMessage("assistant", "{\"sql\":" + toJsonString(sql) + ",\"followup\":[]}"));
         }
         messages.add(new ChatMessage("user", question));
         return messages;
@@ -571,11 +574,13 @@ public class AskDataChatOrchestrator {
         if (history == null || history.isEmpty()) {
             return question;
         }
-        MessageView last = history.get(history.size() - 1);
-        if (last.question() == null || last.question().isBlank()) {
-            return question;
+        for (int i = history.size() - 1; i >= 0; i--) {
+            MessageView turn = history.get(i);
+            if ("SUCCESS".equals(turn.status()) && turn.question() != null && !turn.question().isBlank()) {
+                return AskDataModelModels.truncate(turn.question().trim(), 120) + " -> " + question;
+            }
         }
-        return AskDataModelModels.truncate(last.question().trim(), 120) + " -> " + question;
+        return question;
     }
 
     private String toJsonString(String value) {

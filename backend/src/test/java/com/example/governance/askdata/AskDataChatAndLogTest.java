@@ -339,4 +339,158 @@ class AskDataChatAndLogTest {
         assertTrue(promoteResp.getBody().knowledgeId() > 0);
         assertEquals(1, logController.batchDeletePost(new AskDataLogController.BatchDeleteRequest(List.of(m.id())), auth).get("deleted"));
     }
+
+    @Test
+    void blocksUnsafeRetriedSqlRejectsUnownedSseSynchronouslyAndNeutralizesExcelFormulas() throws Exception {
+        var capturedBodies = new ArrayList<String>();
+        var chatCalls = new AtomicInteger(0);
+        var mapper = new ObjectMapper();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", ex -> {
+            int call = chatCalls.incrementAndGet();
+            String reqBody = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            capturedBodies.add(reqBody);
+            String reply;
+            if (call == 1) {
+                reply = "{\"sql\":\"SELECT bad_col FROM users\",\"followup\":[]}";
+            } else if (call == 2) {
+                // Retry returns unsafe DROP statement
+                reply = "{\"sql\":\"DROP TABLE users\",\"followup\":[]}";
+            } else if (call == 3) {
+                reply = "{\"sql\":\"SELECT username FROM users\",\"followup\":[]}";
+            } else {
+                reply = "ok";
+            }
+            String json = "{\"choices\":[{\"message\":{\"content\":" + mapper.writeValueAsString(reply) + "}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}";
+            byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, bytes.length);
+            ex.getResponseBody().write(bytes);
+            ex.close();
+        });
+        server.start();
+
+        try {
+            var db = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+            Flyway.configure().locations("classpath:db/migration").dataSource(db).load().migrate();
+            var jdbc = new JdbcTemplate(db);
+            jdbc.update("INSERT INTO departments(id,name) VALUES (1,'d')");
+            jdbc.update("INSERT INTO users(id,username,password_hash,department_id,enabled,security_version) VALUES (1,'alice','h',1,TRUE,'v'),(2,'bob','h',1,TRUE,'v')");
+            var tx = new DataSourceTransactionManager(db);
+            var cipher = new CredentialCipher(Base64.getEncoder().encodeToString("01234567890123456789012345678901".getBytes(StandardCharsets.UTF_8)));
+
+            var dsStore = new DataSourceStore(jdbc, cipher);
+            long dsId = dsStore.create(new DataSourceDefinition("demo-ds", "MYSQL:8.0", "127.0.0.1", 3306, "testdb", "sa"), "secret");
+            var inspector = mock(DatabaseInspector.class);
+            when(inspector.tables(any(), eq("secret"), isNull(), isNull()))
+                    .thenReturn(List.of(new DatabaseInspector.Table(null, null, "users", "TABLE")));
+
+            var modelStore = new AskDataModelStore(jdbc, tx, cipher);
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            long chatId = modelStore.create(new SaveModelRequest("chat", "CHAT", "CUSTOM", base, "deepseek-chat", "", null, 0.1, 2048, 15, 6, 0.35, true), 1L);
+
+            var kbStore = new AskDataKnowledgeStore(jdbc, tx, mapper);
+            var rag = new AskDataRagPipeline(kbStore, modelStore, new AskDataModelClient(mapper), new InMemoryVectorIndexStore(kbStore));
+            var sessionStore = new AskDataSessionStore(jdbc, tx, mapper);
+            var schemaResolver = new AskDataSchemaResolver(null, null, dsStore, inspector);
+            AskDataQueryExecutor.SqlRunner runner = (sourceId, sql) -> {
+                try (var conn = db.getConnection();
+                     var stmt = conn.createStatement();
+                     var rs = stmt.executeQuery(sql)) {
+                    var meta = rs.getMetaData();
+                    int cols = meta.getColumnCount();
+                    var rows = new ArrayList<Map<String, Object>>();
+                    while (rs.next()) {
+                        var row = new java.util.LinkedHashMap<String, Object>();
+                        for (int i = 1; i <= cols; i++) {
+                            row.put(meta.getColumnLabel(i), rs.getObject(i));
+                        }
+                        rows.add(row);
+                    }
+                    return rows;
+                }
+            };
+            var queryExecutor = new AskDataQueryExecutor(schemaResolver, runner, null, null);
+            var orchestrator = new AskDataChatOrchestrator(sessionStore, modelStore, new AskDataModelClient(mapper), rag, schemaResolver, queryExecutor, mapper);
+            var chatController = new AskDataChatController(
+                    sessionStore, orchestrator, queryExecutor, modelStore, new BiDatasetGroupStore(jdbc, tx), dsStore, inspector, mapper, new AuditLog(jdbc));
+
+            // 1. Retried SQL containing DROP TABLE must be blocked
+            SessionView s1 = sessionStore.create(1L, "重试拦截测试", "DATA_SOURCE", dsId, List.of("users"), chatId);
+            MessageView blockedRetry = orchestrator.run(
+                    new ChatRequest(s1.id(), "查询用户", null, null, null, null),
+                    1L,
+                    "alice",
+                    (ev, data) -> {});
+            assertEquals("BLOCKED", blockedRetry.status());
+            assertTrue(blockedRetry.retriedSql().contains("DROP TABLE"));
+
+            // Next turn in same session must NOT include the BLOCKED turn's SQL in prompt history
+            MessageView nextSuccess = orchestrator.run(
+                    new ChatRequest(s1.id(), "再次查询用户", null, null, null, null),
+                    1L,
+                    "alice",
+                    (ev, data) -> {});
+            assertEquals("SUCCESS", nextSuccess.status());
+            String thirdCallBody = capturedBodies.get(2);
+            assertFalse(thirdCallBody.contains("DROP TABLE"));
+            assertFalse(thirdCallBody.contains("bad_col"));
+
+            // 2. chatStream synchronously rejects unowned sessionId & invalid new target
+            var bobPrincipal = new AccountPrincipal(2L, "v", "bob", "h", true, List.of());
+            var bobAuth = new UsernamePasswordAuthenticationToken(bobPrincipal, null, List.of());
+            assertThrows(EmptyResultDataAccessException.class, () -> chatController.chatStream(
+                    new ChatRequest(s1.id(), "偷看会话", null, null, null, null), bobAuth));
+            assertThrows(IllegalArgumentException.class, () -> chatController.chatStream(
+                    new ChatRequest(null, "缺少目标", "INVALID_TYPE", dsId, null, null), bobAuth));
+            assertThrows(IllegalArgumentException.class, () -> chatController.chatStream(
+                    new ChatRequest(null, "目标ID无效", "DATA_SOURCE", 0L, null, null), bobAuth));
+
+            // 3. Export neutralizes Excel formula injection (=, +, -, @, \t, \r) while keeping real numbers numeric
+            var formulaRow = new java.util.LinkedHashMap<String, Object>();
+            formulaRow.put("f1", "=1+1");
+            formulaRow.put("f2", "+SUM(A1:A2)");
+            formulaRow.put("f3", "-cmd|'/C calc'!A0");
+            formulaRow.put("f4", "@SUM(1,2)");
+            formulaRow.put("f5", "\t=2+2");
+            formulaRow.put("f6", "\r=3+3");
+            formulaRow.put("num", -42);
+
+            var formulaExecutor = new AskDataQueryExecutor(schemaResolver, (sourceId, sql) -> List.of(formulaRow), null, null);
+            var formulaController = new AskDataChatController(
+                    sessionStore, orchestrator, formulaExecutor, modelStore, new BiDatasetGroupStore(jdbc, tx), dsStore, inspector, mapper, new AuditLog(jdbc));
+
+            MessageView exportMsg = sessionStore.saveMessage(new AskDataSessionStore.MessageSaveDraft(
+                    s1.id(), 1L, "alice", "DATA_SOURCE", dsId, "demo-ds", "deepseek-chat",
+                    "导出安全测试", "导出安全测试", List.of(), "SELECT 1",
+                    null, null, null, "ok", List.of(), 1, 1, 1, 1, 3, 1, 1, "SUCCESS", null));
+
+            var alicePrincipal = new AccountPrincipal(1L, "v", "alice", "h", true, List.of());
+            var aliceAuth = new UsernamePasswordAuthenticationToken(alicePrincipal, null, List.of());
+            var xlsxResp = formulaController.exportMessageExcel(exportMsg.id(), aliceAuth);
+            try (var wb = new XSSFWorkbook(new ByteArrayInputStream(xlsxResp.getBody()))) {
+                var row = wb.getSheetAt(0).getRow(1);
+                assertEquals("'=1+1", row.getCell(0).getStringCellValue());
+                assertEquals("'+SUM(A1:A2)", row.getCell(1).getStringCellValue());
+                assertEquals("'-cmd|'/C calc'!A0", row.getCell(2).getStringCellValue());
+                assertEquals("'@SUM(1,2)", row.getCell(3).getStringCellValue());
+                assertEquals("'\t=2+2", row.getCell(4).getStringCellValue());
+                assertEquals("'\r=3+3", row.getCell(5).getStringCellValue());
+                assertEquals(-42.0, row.getCell(6).getNumericCellValue());
+            }
+
+            // 4. execute stays capped at 1000 while executeForExport allows up to 5000
+            var capturedExportSql = new java.util.concurrent.atomic.AtomicReference<String>();
+            var capExecutor = new AskDataQueryExecutor(schemaResolver, (sourceId, sql) -> {
+                capturedExportSql.set(sql);
+                return List.of(Map.of("ok", 1));
+            }, null, null);
+            capExecutor.execute("DATA_SOURCE", dsId, "SELECT 1", 5000);
+            assertTrue(capturedExportSql.get().contains("LIMIT 1000"));
+            capExecutor.executeForExport("DATA_SOURCE", dsId, "SELECT 1", 5000);
+            assertTrue(capturedExportSql.get().contains("LIMIT 5000"));
+        } finally {
+            server.stop(0);
+        }
+    }
 }
