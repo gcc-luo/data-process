@@ -512,6 +512,10 @@ function handleModelChange(nextModelId) {
 
 async function handleRenameSession(session) {
   if (!canUseChat.value) return
+  if (streaming.value) {
+    ElMessage.warning('正在生成回答，请先停止生成后再操作会话')
+    return
+  }
   let result
   try {
     result = await ElMessageBox.prompt('请输入新的会话名称', '重命名会话', {
@@ -531,7 +535,10 @@ async function handleRenameSession(session) {
   const title = result?.value?.trim()
   if (!title) return
   try {
-    const updated = await askdataChatApi.updateSession(session.id, { title })
+    const updated = await askdataChatApi.updateSession(session.id, {
+      title,
+      modelId: session.modelId ?? null,
+    })
     const idx = sessions.value.findIndex(s => s.id === session.id)
     if (idx >= 0 && updated) {
       sessions.value.splice(idx, 1, updated)
@@ -544,6 +551,10 @@ async function handleRenameSession(session) {
 
 async function handleDeleteSession(session) {
   if (!canUseChat.value) return
+  if (streaming.value) {
+    ElMessage.warning('正在生成回答，请先停止生成后再操作会话')
+    return
+  }
   try {
     await ElMessageBox.confirm(
       `确定删除会话「${session.title}」吗？删除后该会话下的历史问答记录也将一并清除。`,
@@ -943,6 +954,7 @@ onBeforeUnmount(() => {
                   class="session-action-btn"
                   title="重命名"
                   aria-label="重命名会话"
+                  :disabled="streaming"
                   @click="handleRenameSession(session)"
                 >
                   <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -955,6 +967,7 @@ onBeforeUnmount(() => {
                   class="session-action-btn danger"
                   title="删除"
                   aria-label="删除会话"
+                  :disabled="streaming"
                   @click="handleDeleteSession(session)"
                 >
                   <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -1495,14 +1508,19 @@ onBeforeUnmount(() => {
   stroke-linejoin: round;
 }
 
-.session-action-btn:hover {
+.session-action-btn:hover:not(:disabled) {
   background: #e1ecf8;
   color: #246cae;
 }
 
-.session-action-btn.danger:hover {
+.session-action-btn.danger:hover:not(:disabled) {
   background: #fdecec;
   color: #c75454;
+}
+
+.session-action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .chat-main {
