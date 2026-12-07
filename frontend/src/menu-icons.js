@@ -27,6 +27,11 @@ export const menuIconPaths = Object.freeze({
   biDataset: 'M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 16h7M16.5 13v6',
   biScreen: 'M3 5h18v12H3zM8 21h8M12 17v4',
   biDashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
+  askdata: 'M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3Zm6 11l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9L18 14ZM5 15l.7 1.6L7.3 17l-1.6.7L5 19.3l-.7-1.6L2.7 17l1.6-.7L5 15Z',
+  askdataChat: 'M4 5h16v11H8l-4 4V5Zm4 4h8m-8 4h5',
+  askdataKnowledge: 'M5 4.5A2.5 2.5 0 0 1 7.5 2H19v17H7.5A2.5 2.5 0 0 0 5 21Zm0 16V4.5M9 7h6M9 11h7M9 15h5',
+  askdataModel: 'M9 4h6v4H9zM5 10h14v9H5zM9 14h.01M15 14h.01M12 8v2',
+  askdataLog: 'M6 4h12v16H6zM9 8h6M9 12h6M9 16h4',
 })
 
 const labels = {
@@ -58,6 +63,11 @@ const labels = {
   biDataset: '数据集',
   biScreen: '数据大屏',
   biDashboard: '仪表板',
+  askdata: '智能问数',
+  askdataChat: '智能问数',
+  askdataKnowledge: '知识库',
+  askdataModel: '模型管理',
+  askdataLog: '问答日志',
 }
 
 export const menuIconOptions = Object.entries(menuIconPaths).map(([key, path]) => ({ key, path, label: labels[key] || key }))
