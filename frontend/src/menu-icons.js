@@ -59,7 +59,7 @@ const labels = {
   processing: '数据处理',
   service: '服务管理',
   key: '服务空间',
-  bi: 'BI报表',
+  bi: '数据大屏',
   biDataset: '数据集',
   biScreen: '数据大屏',
   biDashboard: '仪表板',

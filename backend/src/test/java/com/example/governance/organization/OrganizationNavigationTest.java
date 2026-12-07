@@ -41,6 +41,8 @@ class OrganizationNavigationTest {
         var rows = f.org.navigation("admin");
         var roots = rows.stream().filter(menu -> menu.parentId() == null).map(OrganizationService.Menu::component).toList();
         assertEquals(List.of("assets", "processing", "services", "bi", "askdata", "system"), roots);
+        var biRoot = rows.stream().filter(menu -> menu.parentId() == null && "bi".equals(menu.component())).findFirst().orElseThrow();
+        assertEquals("数据大屏", biRoot.name());
         var components = components(f, "admin");
         assertEquals(26, components.size());
         assertTrue(components.containsAll(List.of("assets", "assets/sources", "assets/drivers", "assets/dictionary", "assets/objects", "processing", "processing/tasks", "services", "services/manage", "services/spaces", "bi", "bi/dashboards", "bi/datasets", "bi/screens", "askdata", "askdata/chat", "askdata/knowledge", "askdata/models", "askdata/logs", "system/departments", "system/roles", "system/users", "system/menus", "system/permissions", "system/audit")));
