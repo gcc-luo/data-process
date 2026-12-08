@@ -64,7 +64,7 @@
 
 ## 演示图
 
-以下截图取自本地开发环境（1600×900），使用演示数据展示主要功能界面；任务编排画布、BI 报表与智能问数仍处于开发完善阶段，暂未收录。
+以下截图取自本地开发环境，使用演示数据展示各模块的主要界面。
 
 ### 登录与数据资产
 
@@ -93,6 +93,21 @@
     <tr>
         <td><img src="docs/images/15-realtime.png" alt="实时同步"/><p align="center">实时同步</p></td>
         <td><img src="docs/images/16-services.png" alt="数据服务"/><p align="center">数据服务</p></td>
+    </tr>
+    <tr>
+        <td colspan="2"><img src="docs/images/19-task-studio.png" alt="任务编排画布"/><p align="center">任务编排画布</p></td>
+    </tr>
+</table>
+
+### 分析与智能
+
+<table>
+    <tr>
+        <td><img src="docs/images/17-bi-screens.png" alt="数据大屏"/><p align="center">数据大屏</p></td>
+        <td><img src="docs/images/18-askdata.png" alt="智能问数"/><p align="center">智能问数</p></td>
+    </tr>
+    <tr>
+        <td colspan="2"><img src="docs/images/20-bi-dashboard.png" alt="BI 仪表板"/><p align="center">BI 仪表板</p></td>
     </tr>
 </table>
 
