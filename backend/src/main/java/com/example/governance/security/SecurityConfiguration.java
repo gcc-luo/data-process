@@ -62,6 +62,7 @@ public class SecurityConfiguration {
     }
     @Bean @Order(3) SecurityFilterChain securityFilterChain(HttpSecurity http, UserDetailsService userDetailsService, AuditLog audit, PermissionAuthorizationManager permissions, JdbcTemplate jdbc, SessionRegistry sessionRegistry, OnlineSessions onlineSessions) throws Exception {
         return http.authorizeHttpRequests(auth -> auth
+                .requestMatchers("/", "/index.html", "/favicon.svg", "/favicon.ico", "/assets/**", "/images/**").permitAll()
                 .requestMatchers("/api/health", "/api/csrf", "/api/login", "/api/captcha").permitAll()
                 .requestMatchers("/api/session", "/api/session/**", "/api/navigation", "/api/logout").authenticated()
                 .requestMatchers("/api/**").access(permissions)

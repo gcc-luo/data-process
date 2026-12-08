@@ -136,6 +136,19 @@
 - Node.js（20.19+ 或 22.12+，Vite 7 要求）、npm
 - MySQL 元数据库（8.0.33 已通过基础迁移验证）
 
+### 一键打包（推荐）
+
+构建机执行一条命令即可生成可分发压缩包（前端页面内置到 jar）：
+
+```sh
+# Windows
+powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
+# Linux / macOS
+bash scripts/build-release.sh
+```
+
+产物位于 `release/data-governance-<version>/`，包含 `app.jar`、`config/application.properties`、`drivers/` 和启动脚本。目标机只需 Java 17 与 MySQL 8：解压后修改数据库配置，执行 `start.sh` 或 `start.ps1`，浏览器访问 `http://服务器IP:8080`，使用 `admin / admin` 登录并修改密码。完整步骤见 [部署运维说明书 6.2](docs/delivery/08-部署运维说明书.md)。
+
 ### 准备元数据库和密钥
 
 先在 MySQL 中创建 `governance` 空数据库，并为应用账号授予该库的建表、变更结构及读写权限。Flyway 首次启动时创建表结构；使用已有数据库前请先备份。
@@ -143,8 +156,9 @@
 生成一次 32 字节随机密钥并保存其 Base64 值，例如 PowerShell：
 
 ```powershell
-$keyBytes = [byte[]]::new(32)
-[System.Security.Cryptography.RandomNumberGenerator]::Fill($keyBytes)
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$keyBytes = New-Object byte[] 32
+$rng.GetBytes($keyBytes)
 [Convert]::ToBase64String($keyBytes)
 ```
 
