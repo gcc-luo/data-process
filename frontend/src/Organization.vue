@@ -1,6 +1,6 @@
 <script setup>
 import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { authorizedRequest, sessionExpired } from './auth.js'
 import { allowedDepartmentParents, departmentName } from './organization.js'
 import { menuIconOptions, menuIconPath } from './menu-icons.js'
@@ -65,6 +65,55 @@ const auditActor = ref('')
 const auditResult = ref('')
 const auditFrom = ref('')
 const auditTo = ref('')
+const auditTone = computed(() => auditDetail.value?.result === 'SUCCESS' ? 'success' : auditDetail.value?.result === 'FAILURE' ? 'danger' : 'neutral')
+const auditTimeText = computed(() => auditDetail.value?.occurredAtText || timeText(auditDetail.value?.occurredAt))
+const auditObjectText = computed(() => {
+  const row = auditDetail.value
+  if (!row) return '—'
+  const type = row.objectTypeLabel || row.objectType
+  return [type, row.objectId].filter(value => value !== null && value !== undefined && value !== '').join(' · ') || '—'
+})
+const auditIcons = {
+  actor: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20a7.5 7.5 0 0 1 15 0',
+  ip: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18M12 3c2.5 2.4 3.8 5.5 3.8 9S14.5 18.6 12 21c-2.5-2.4-3.8-5.5-3.8-9S9.5 5.4 12 3Z',
+  object: 'M12 3.5 20 8v8l-8 4.5L4 16V8l8-4.5ZM4 8l8 4.5L20 8M12 12.5v8',
+  agent: 'M4.5 5.5h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1ZM7.5 10l2.4 2.4-2.4 2.4M12.8 15h3.9',
+  note: 'M7 4h7l4 4v12H7ZM14 4v4h4M10 12.5h5M10 16h5',
+  lock: 'M7.5 10.5V8a4.5 4.5 0 0 1 9 0v2.5M6 10.5h12v9H6z'
+}
+function auditDetailText() {
+  const row = auditDetail.value
+  if (!row) return ''
+  return [
+    '审计详情' + (row.id != null ? ' #' + row.id : ''),
+    '时间：' + auditTimeText.value,
+    '操作者：' + (row.username || '系统或未知账号'),
+    '操作：' + (row.actionLabel || row.action || '—'),
+    '对象：' + auditObjectText.value,
+    '结果：' + (row.resultLabel || row.result || '—'),
+    'IP：' + (row.ip || '—'),
+    '终端：' + (row.userAgent || '—'),
+    '说明：' + (row.message || '—')
+  ].join('\n')
+}
+async function copyAuditText(value, label) {
+  if (!value) return
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value)
+    else {
+      const textarea = document.createElement('textarea')
+      textarea.value = value
+      textarea.setAttribute('readonly', '')
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.select()
+      document.execCommand('copy')
+      textarea.remove()
+    }
+    ElMessage.success(label + '已复制')
+  } catch { ElMessage.error('复制失败，请手动选择文本') }
+}
 const importDialog = ref(false)
 const importFile = ref(null)
 const importResult = ref(null)
@@ -596,17 +645,62 @@ onMounted(load)
       <template #footer><el-button @click="menuDialog = false">取消</el-button><el-button type="primary" @click="saveMenu">保存</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="auditDetailOpen" title="审计详情" width="min(560px, 95vw)">
-      <el-descriptions :column="1" border>
-        <el-descriptions-item label="时间">{{ auditDetail?.occurredAtText }}</el-descriptions-item>
-        <el-descriptions-item label="操作者">{{ auditDetail?.username || '系统或未知账号' }}</el-descriptions-item>
-        <el-descriptions-item label="操作">{{ auditDetail?.actionLabel }}</el-descriptions-item>
-        <el-descriptions-item label="对象">{{ auditDetail?.objectTypeLabel }} · {{ auditDetail?.objectId }}</el-descriptions-item>
-        <el-descriptions-item label="结果">{{ auditDetail?.resultLabel }}</el-descriptions-item>
-        <el-descriptions-item label="IP">{{ auditDetail?.ip || '—' }}</el-descriptions-item>
-        <el-descriptions-item label="终端">{{ auditDetail?.userAgent || '—' }}</el-descriptions-item>
-        <el-descriptions-item label="说明">{{ auditDetail?.message || '—' }}</el-descriptions-item>
-      </el-descriptions>
+    <el-dialog v-model="auditDetailOpen" class="audit-detail-dialog" title="审计详情" width="min(640px, 95vw)">
+      <template #header>
+        <div class="audit-detail-heading">
+          <span class="audit-detail-mark" :class="'is-' + auditTone">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 19 6v6c0 4.2-2.9 7.4-7 8.5-4.1-1.1-7-4.3-7-8.5V6l7-2.5Z" /><path v-if="auditTone === 'danger'" d="M12 9.2v4.2M12 16.3v.2" /><path v-else d="m8.9 12.1 2.1 2.1 4.1-4.4" /></svg>
+          </span>
+          <div class="audit-detail-head">
+            <div class="audit-detail-title-row">
+              <h2>审计详情</h2>
+              <span class="audit-detail-result" :class="'is-' + auditTone"><i aria-hidden="true" />{{ auditDetail?.resultLabel || auditDetail?.result || '未知结果' }}</span>
+            </div>
+            <p><template v-if="auditDetail?.id != null">记录 #{{ auditDetail.id }} · </template>系统操作留痕</p>
+          </div>
+        </div>
+      </template>
+      <div v-if="auditDetail" class="audit-detail-body">
+        <dl class="audit-sheet">
+          <div class="audit-sheet-cell">
+            <dt>操作时间</dt>
+            <dd>{{ auditTimeText }}</dd>
+          </div>
+          <div class="audit-sheet-cell">
+            <dt>操作类型</dt>
+            <dd>{{ auditDetail.actionLabel || auditDetail.action || '—' }}</dd>
+          </div>
+          <div class="audit-sheet-cell">
+            <dt>操作者</dt>
+            <dd>{{ auditDetail.username || '系统或未知账号' }}</dd>
+          </div>
+          <div class="audit-sheet-cell">
+            <dt>来源 IP</dt>
+            <dd class="audit-value-mono">{{ auditDetail.ip || '—' }}<el-button v-if="auditDetail.ip" link type="primary" class="audit-copy" title="复制 IP" aria-label="复制 IP" @click="copyAuditText(auditDetail.ip, 'IP')">复制</el-button></dd>
+          </div>
+          <div class="audit-sheet-cell audit-sheet-wide">
+            <dt>操作对象</dt>
+            <dd>{{ auditObjectText }}</dd>
+          </div>
+          <div class="audit-sheet-cell audit-sheet-wide">
+            <dt>终端</dt>
+            <dd class="audit-value-mono audit-value-agent">{{ auditDetail.userAgent || '—' }}<el-button v-if="auditDetail.userAgent" link type="primary" class="audit-copy" title="复制终端信息" aria-label="复制终端信息" @click="copyAuditText(auditDetail.userAgent, '终端信息')">复制</el-button></dd>
+          </div>
+        </dl>
+        <section class="audit-detail-note" :class="'is-' + auditTone">
+          <svg class="audit-note-icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="auditIcons.note" /></svg>
+          <div class="audit-note-body"><span class="audit-note-label">说明</span><p :class="{ 'is-empty': !auditDetail.message }">{{ auditDetail.message || '无补充说明' }}</p></div>
+        </section>
+      </div>
+      <template #footer>
+        <div class="audit-detail-footer">
+          <span class="audit-detail-readonly"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="auditIcons.lock" /></svg>只读记录 · 不支持修改</span>
+          <div class="audit-detail-actions">
+            <el-button @click="copyAuditText(auditDetailText(), '详情')">复制详情</el-button>
+            <el-button type="primary" @click="auditDetailOpen = false">关闭</el-button>
+          </div>
+        </div>
+      </template>
     </el-dialog>
 
     <el-dialog v-model="importDialog" title="导入用户" width="min(560px, 95vw)">
@@ -672,6 +766,56 @@ onMounted(load)
 @media(max-width:900px){.organization-users-page{min-height:0}.organization-users-page .users-layout{flex:initial;min-height:0}.organization-users-page .users-table{flex:initial;min-height:auto}.organization-users-page .users-main .pagination{margin-top:14px}.users-layout{flex-direction:column}.dept-tree-card{width:100%}.dept-tree-scroll{max-height:220px}}
 @media(min-width:1440px){.toolbar{gap:clamp(10px,.65vw,16px)}.toolbar .el-input{width:clamp(340px,23vw,480px)}.pane{padding:clamp(12px,.8vw,20px)}}
 @media(max-width:720px){.toolbar{flex-wrap:wrap}.toolbar .el-input{width:100%}.toolbar .el-select{flex:1;min-width:135px}.form-grid{grid-template-columns:1fr}.form-grid .full-row{grid-column:auto}.check-grid{grid-template-columns:1fr}.menu-icon-picker{align-items:flex-start;flex-direction:column}.menu-icon-select{width:100%;max-width:none}}
+:global(.audit-detail-dialog.el-dialog){display:flex;flex-direction:column;max-height:calc(100dvh - 48px);overflow:hidden;border:1px solid #dfe7f1;border-radius:12px;box-shadow:0 22px 64px rgba(25,44,72,.2)}
+:global(.audit-detail-dialog .el-dialog__header){flex:none;margin:0;padding:20px 26px 16px;border-bottom:1px solid #edf1f6}
+:global(.audit-detail-dialog .el-dialog__headerbtn){top:18px;right:20px;width:32px;height:32px;border-radius:7px;color:#8291a4}
+:global(.audit-detail-dialog .el-dialog__headerbtn:hover){background:#f1f5fa;color:#3d536e}
+:global(.audit-detail-dialog .el-dialog__body){flex:1 1 auto;min-height:0;overflow:auto;padding:0}
+:global(.audit-detail-dialog .el-dialog__footer){flex:none;margin:0;padding:0;border-top:1px solid #e8edf3}
+.audit-detail-heading{display:flex;align-items:flex-start;gap:12px;padding-right:30px}
+.audit-detail-mark{width:38px;height:38px;display:grid;place-items:center;flex:none;border:1px solid #dbe8f8;border-radius:10px;background:#eef4fc;color:#3578c4}
+.audit-detail-mark svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.audit-detail-mark.is-success{border-color:#d2ebde;background:#eef8f2;color:#2c8a63}
+.audit-detail-mark.is-danger{border-color:#f3dad5;background:#fdf1ef;color:#c2554a}
+.audit-detail-head{min-width:0}
+.audit-detail-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.audit-detail-head h2{margin:0;color:#26384f;font-size:19px;font-weight:650;letter-spacing:.01em}
+.audit-detail-head>p{margin:7px 0 0;color:#718198;font-size:12px;line-height:1.5}
+.audit-detail-result{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border:1px solid #d8e7fa;border-radius:999px;background:#f5f9ff;color:#3975bd;font-size:11.5px;font-weight:600}
+.audit-detail-result i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.audit-detail-result.is-success{border-color:#cfeadd;background:#f2fbf6;color:#2c8a63}
+.audit-detail-result.is-danger{border-color:#f3d8d2;background:#fdf4f2;color:#c2554a}
+.audit-sheet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0;border-bottom:1px solid #eef3f9;background:#eef3f9}
+.audit-sheet-cell{display:grid;grid-template-columns:68px minmax(0,1fr);align-items:baseline;gap:10px;min-width:0;padding:13px 26px;background:#fff;transition:background .16s ease}
+.audit-sheet-wide{grid-column:1/-1}
+.audit-sheet-cell:hover{background:#fbfdff}
+.audit-sheet dt{color:#8a99ac;font-size:11.5px;font-weight:600;letter-spacing:.06em}
+.audit-sheet dd{margin:0;color:#2c4056;font-size:13px;line-height:1.6;word-break:break-word}
+.audit-sheet dd.audit-value-mono{color:#31465e;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:12.5px;letter-spacing:-.01em}
+.audit-sheet dd.audit-value-agent{max-height:104px;overflow:auto;padding-right:6px}
+.audit-copy{margin-left:6px;padding:0;height:auto;min-height:0;vertical-align:baseline;opacity:0;transition:opacity .16s ease}
+.audit-sheet-cell:hover .audit-copy,.audit-copy:focus-visible{opacity:1}
+@media(hover:none){.audit-copy{opacity:1}}
+.audit-detail-note{display:flex;gap:12px;margin:18px 26px 20px;padding:14px 16px;border:1px solid #e6edf6;border-radius:10px;background:#f8fafd}
+.audit-detail-note.is-success{border-color:#dcf0e5;background:#f7fcf9}
+.audit-detail-note.is-danger{border-color:#f3ddd8;background:#fdf7f5}
+.audit-note-icon{width:17px;height:17px;flex:none;margin-top:1px;fill:none;stroke:#8fa1b5;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.audit-detail-note.is-success .audit-note-icon{stroke:#3d9a72}
+.audit-detail-note.is-danger .audit-note-icon{stroke:#c96a5d}
+.audit-note-body{min-width:0}
+.audit-note-label{color:#8595a8;font-size:11.5px;font-weight:600;letter-spacing:.06em}
+.audit-note-body p{margin:5px 0 0;color:#3c5068;font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.audit-note-body p.is-empty{color:#93a2b5}
+.audit-detail-footer{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 26px}
+.audit-detail-readonly{display:inline-flex;align-items:center;gap:7px;color:#8b9aad;font-size:11.5px}
+.audit-detail-readonly svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.audit-detail-actions{display:flex;gap:9px}
+.audit-detail-actions :deep(.el-button){margin:0}
+@keyframes audit-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.audit-sheet,.audit-detail-note{animation:audit-rise .34s cubic-bezier(.22,.9,.24,1) both}
+.audit-sheet{animation-delay:.04s}.audit-detail-note{animation-delay:.08s}
+@media(prefers-reduced-motion:reduce){.audit-sheet,.audit-detail-note{animation:none}}
+@media(max-width:700px){:global(.audit-detail-dialog.el-dialog){max-height:calc(100dvh - 24px);margin-top:12px!important;border-radius:9px}:global(.audit-detail-dialog .el-dialog__header){padding:16px 16px 13px}.audit-sheet{grid-template-columns:1fr}.audit-sheet-cell{grid-template-columns:64px minmax(0,1fr);gap:9px;padding:11px 16px}.audit-detail-note{margin:14px 16px 18px}.audit-detail-footer{align-items:flex-start;flex-direction:column;padding:11px 16px}.audit-detail-actions{align-self:flex-end}}
 :global(.role-menu-dialog.el-dialog){display:flex;flex-direction:column;max-height:calc(100dvh - 48px);overflow:hidden;border:1px solid #dde6f0;border-radius:12px;box-shadow:0 22px 64px rgba(25,44,72,.2)}
 :global(.role-menu-dialog .el-dialog__header){flex:none;margin:0;padding:0;border-bottom:1px solid #edf1f6}
 :global(.role-menu-dialog .el-dialog__headerbtn){top:19px;right:20px;width:32px;height:32px;border-radius:7px;color:#8291a4}
