@@ -64,7 +64,9 @@
 
 ## 演示图
 
-以下截图取自本地开发环境（1600×900），展示数据资产与系统管理两组已接入模块；任务编排、数据查询、实时同步、数据服务、数据报表等模块的菜单尚未在演示库中创建，故未列出。
+以下截图取自本地开发环境（1600×900），使用演示数据展示主要功能界面；任务编排画布、BI 报表与智能问数仍处于开发完善阶段，暂未收录。
+
+### 登录与数据资产
 
 <table>
     <tr>
@@ -75,6 +77,28 @@
         <td><img src="docs/images/03-datasets.png" alt="数据集管理"/><p align="center">数据集管理</p></td>
         <td><img src="docs/images/04-drivers.png" alt="驱动管理"/><p align="center">驱动管理</p></td>
     </tr>
+</table>
+
+### 数据治理
+
+<table>
+    <tr>
+        <td><img src="docs/images/11-dictionary.png" alt="数据字典"/><p align="center">数据字典</p></td>
+        <td><img src="docs/images/12-data-objects.png" alt="数据对象"/><p align="center">数据对象</p></td>
+    </tr>
+    <tr>
+        <td><img src="docs/images/13-master-data.png" alt="主数据"/><p align="center">主数据</p></td>
+        <td><img src="docs/images/14-processing-tasks.png" alt="处理任务"/><p align="center">处理任务</p></td>
+    </tr>
+    <tr>
+        <td><img src="docs/images/15-realtime.png" alt="实时同步"/><p align="center">实时同步</p></td>
+        <td><img src="docs/images/16-services.png" alt="数据服务"/><p align="center">数据服务</p></td>
+    </tr>
+</table>
+
+### 系统管理
+
+<table>
     <tr>
         <td><img src="docs/images/05-departments.png" alt="部门管理"/><p align="center">部门管理</p></td>
         <td><img src="docs/images/06-roles.png" alt="角色管理"/><p align="center">角色管理</p></td>
@@ -84,7 +108,7 @@
         <td><img src="docs/images/08-menus.png" alt="菜单管理"/><p align="center">菜单管理</p></td>
     </tr>
     <tr>
-        <td><img src="docs/images/09-audit.png" alt="审计记录"/><p align="center">审计记录</p></td>
+        <td><img src="docs/images/09-audit.png" alt="审计记录与详情"/><p align="center">审计记录与详情</p></td>
         <td><img src="docs/images/10-permissions.png" alt="权限管理"/><p align="center">权限管理</p></td>
     </tr>
 </table>
