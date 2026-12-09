@@ -1,8 +1,31 @@
-# 数据治理平台
+<p align="center">
+  <img src="frontend/public/favicon.svg" alt="数据治理平台图标" width="112" height="112">
+</p>
 
-基于 Spring Boot、Apache Camel 和 Vue 3 的单节点数据治理平台，覆盖数据资产、任务编排、数据服务、BI 分析和智能问数。
+<h1 align="center">数据治理平台 · Data Governance Platform</h1>
 
-[快速开始](#快速开始) · [系统截图](#系统截图) · [Docker 部署手册](docker/README.md) · [交付文档](docs/delivery/00-文档总目录.md)
+<p align="center">
+  <strong>面向企业内部的数据治理与集成平台</strong><br>
+  统一管理数据资产、编排数据处理任务、发布数据 API，并通过 BI 仪表板、数据大屏和智能问数使用数据。
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/版本-v0.1.0--SNAPSHOT-blue" alt="版本 v0.1.0-SNAPSHOT">
+  <img src="https://img.shields.io/badge/阶段-开发版-yellow" alt="开发版">
+  <img src="https://img.shields.io/badge/Java-17-orange" alt="Java 17">
+  <img src="https://img.shields.io/badge/Spring%20Boot-3.5.8-6DB33F?logo=springboot&amp;logoColor=white" alt="Spring Boot 3.5.8">
+  <img src="https://img.shields.io/badge/Apache%20Camel-4.18.5-E97826" alt="Apache Camel 4.18.5">
+  <img src="https://img.shields.io/badge/Vue-3.5-42B883?logo=vuedotjs&amp;logoColor=white" alt="Vue 3.5">
+  <a href="docker/README.md"><img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&amp;logoColor=white" alt="Docker Compose"></a>
+</p>
+
+<p align="center">
+  <strong><a href="#快速开始">快速开始</a> · <a href="#系统截图">系统截图</a> · <a href="docker/README.md">Docker 部署</a> · <a href="docs/delivery/00-文档总目录.md">交付文档</a></strong>
+</p>
+
+<p align="center">
+  <a href="#系统截图"><img src="docs/images/20-bi-dashboard.png" alt="数据治理平台 BI 仪表板界面" width="100%"></a>
+</p>
 
 > 当前为 v0.1.0 开发版本，请勿用于生产。数据库与业务功能验证范围见[数据库验证记录](docs/verification/database-matrix.md)。
 
