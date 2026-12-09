@@ -1,68 +1,27 @@
-<h1 align="center" style="margin: 30px 0 30px; font-weight: bold;">数据治理平台 v0.1.0</h1>
-<h4 align="center">基于 Spring Boot + Apache Camel + Vue 3 的单节点数据治理平台</h4>
-<p align="center">
-	<img src="https://img.shields.io/badge/阶段-开发版本-yellow.svg" alt="开发版本">
-	<img src="https://img.shields.io/badge/版本-v0.1.0-brightgreen.svg" alt="版本">
-	<img src="https://img.shields.io/badge/Java-17-orange.svg" alt="Java 17">
-	<img src="https://img.shields.io/badge/Spring%20Boot-3.5.8-6db33f.svg" alt="Spring Boot 3.5.8">
-	<img src="https://img.shields.io/badge/Vue-3.5-42b883.svg" alt="Vue 3.5">
-</p>
+# 数据治理平台
 
-> **⚠️ 开发版本，请勿用于生产。** 尚有设计要求未完成，也没有完成真实数据库兼容性及生产环境验证。剩余工作以 [子系统计划](docs/superpowers/plans/2026-11-15-subsystems.md)、[功能进度清单](docs/superpowers/plans/progress-checklist.md) 和 [数据库验证记录](docs/verification/database-matrix.md) 为准。
+基于 Spring Boot、Apache Camel 和 Vue 3 的单节点数据治理平台，覆盖数据资产、任务编排、数据服务、BI 分析和智能问数。
 
-## 平台简介
+[快速开始](#快速开始) · [系统截图](#系统截图) · [Docker 部署手册](docker/README.md) · [交付文档](docs/delivery/00-文档总目录.md)
 
-数据治理平台是一套面向单个客户企业的单节点数据治理系统，提供统一界面，涵盖组织权限、数据资产、数据处理、数据服务、数据报表和系统管理。首期支持 MySQL、PostgreSQL、Oracle、SQL Server 数据源档案，支持批处理及数据库增量轮询形成的持续同步；Kafka、Flink 留作后续扩展。
+> 当前为 v0.1.0 开发版本，请勿用于生产。数据库与业务功能验证范围见[数据库验证记录](docs/verification/database-matrix.md)。
 
-* 前端采用 Vue 3、Element Plus，工作流画布基于 Vue Flow，报表图表基于 ECharts。
-* 后端采用 Spring Boot 3.5（Java 17）、Spring Security、Apache Camel 4.18 与 Flyway，首期不拆分微服务。
-* Apache Camel 作为统一集成与路由层，负责数据库读写、字段映射、过滤和 SQL 加工；SQL 在所选数据库内执行。
-* 权限认证使用会话与按需验证码，支持按权限动态加载菜单，数据访问规则可细化到部门和字段。
-* 平台元数据保存在 MySQL 元数据库，业务数据保留在配置的业务数据库中；数据源连接凭据加密保存，密钥与数据分开管理。
-* 单节点部署不具备节点高可用，进程或主机故障会中断任务；平台元数据和执行记录需持久化并纳入备份恢复。
+## 项目简介
 
-## 技术栈
+面向企业内部的数据治理和集成场景。从登记业务数据源、发现物理表开始，可编排数据处理任务并将结果用于数据 API、仪表板或大屏。平台元数据存放在 MySQL，业务读写在配置的源库和目标库进行，数据源凭据加密保存。
 
-| 分类 | 技术 | 说明 |
-| :--- | :--- | :--- |
-| 前端框架 | Vue 3.5 / Element Plus 2.14 | 统一前端界面 |
-| 画布与图表 | Vue Flow 1.48 / ECharts 6 | 工作流编排、报表看板 |
-| 代码编辑 | Monaco Editor 0.52 | SQL 脚本编辑（懒加载） |
-| 前端构建 | Vite 7 | 开发服务器将 `/api` 代理至后端 8080 端口 |
-| 后端框架 | Spring Boot 3.5.8（Java 17） | 模块化单体后端 |
-| 集成路由 | Apache Camel 4.18 | 数据库读写、字段映射、SQL 加工 |
-| 安全 | Spring Security | 会话认证、权限控制、凭据加密 |
-| 元数据迁移 | Flyway | 启动时自动执行 MySQL 专用脚本并记录版本 |
-| 元数据库 | MySQL 8.0 | 8.0.33 已通过基础迁移验证 |
-| 业务源/目标库 | MySQL 5.x / 8.x、PostgreSQL、Oracle 11g / 12c+、SQL Server | 按“类型+大版本”档案连接，完整兼容性仍待验证 |
+## 功能模块
 
-## 内置功能
+| 模块 | 主要能力 |
+| --- | --- |
+| 系统管理 | 部门、用户、角色、菜单、登录安全、在线会话和审计 |
+| 数据资产 | 数据源与 JDBC 驱动管理、数据字典、数据对象和主数据 |
+| 数据处理 | DAG 任务编排与工作流、SQL 加工、字段映射、定时调度、重试、补跑和数据库增量轮询 |
+| 数据服务 | 发布单对象或同源只读 SQL API，支持草稿调试、服务空间、密钥轮换、限流与调用统计 |
+| BI 分析 | BI 数据集、仪表板、数据大屏和公开分享 |
+| 智能问数 | 对话、知识配置、模型管理和问答日志，模型服务由部署环境配置 |
 
-1.  部门管理：配置系统组织机构树，支持部门移动与删除，数据权限按部门划分。
-2.  用户管理：用户创建、编辑、启停、密码重置与角色分配，支持用户导入导出。
-3.  角色管理：角色维护与功能权限分配，按部门和字段配置数据访问规则。
-4.  菜单管理：配置平台导航菜单与图标，按权限动态加载。
-5.  数据源管理：数据库连接登记、修改、删除与批量删除，保存前连接测试、表字段发现；按“类型+大版本”档案连接（MySQL 5.x/8.x、PostgreSQL、Oracle 11g/12c+、SQL Server），连接参数仅限档案白名单，Oracle 支持 SID/服务名切换。
-6.  驱动管理：内置常用 JDBC 驱动，启动时自动释放注册；管理员可上传驱动 jar，隔离类加载、多版本共存，上传驱动持久保存。
-7.  数据集管理：数据集登记、查看、删除及仅新增字段的重新采集，按角色配置行（部门范围）列（字段访问）权限，预览、分析与服务由后端统一执行规则。
-8.  数据查询：受权限约束的数据集预览、多条件筛选、分组、聚合和排序。
-9.  任务编排（DataCraft 式组件化 DAG）：左侧组件库拖拽来源/处理/目的/控制组件，中央 Vue Flow 画布连线，右侧动态配置面板（基础/高级/重试/日志四页签，Monaco SQL 编辑、命名参数绑定、字段映射表），底部运行控制台（运行日志/节点状态/数据预览）。草稿 revision 乐观锁保存、后端校验定位节点、发布冻结不可变版本、手动运行与运行测试（dry-run）、逐节点状态/重试、增量水位、条件分支/数据清洗/UNION 汇聚、HTTP 来源/推送（SSRF 守卫）、任务级 Cron 定时。组件注册表驱动，未实现组件（Kafka/Python/存储过程/Flink 等）标“即将支持”禁用。详见 [架构决策](docs/workflow/ARCHITECTURE_DECISIONS.md)。
-10. 工作流：DAG 画布拖动连线、顺序及有限并行分支、固定任务版本与节点布局；手动、定时触发，执行记录、有限次数的安全重试和按业务日期补跑，进程重启后中断实例可恢复。
-11. 实时同步：基于单调递增水位及主键复合游标的数据库轮询同步，支持启停及停止状态下调整间隔和批次。不能捕获删除和迟到数据，不等同于 CDC。
-12. 数据服务与服务空间：基于已登记物理数据对象发布数据 API，四步配置向导（基本信息 / 单对象或同源只读 SQL 查询 / 在线草稿调试 / 不可变版本发布确认）、直接复用数据源管理连接并在只读事务模式下查询、企业服务空间（多密钥创建与平滑轮换、服务授权与每分钟限流、调用统计），支持无状态外部调用 `GET/POST /api/data-service/{path}`（Bearer Token 鉴权）及仅针对已发布版本的无 Cookie 外部验证弹窗。
-13. 数据报表：个人报表与看板管理，运行时重新校验数据权限。
-14. 审计日志：关键操作事件记录与查询，按操作、操作人、结果、时间筛选，支持导出。
-15. 在线用户：当前活跃会话监控，支持强制下线。
-16. 登录安全：按需图形验证码（单次使用、两分钟过期），首次登录或密码重置后强制修改密码，个人中心。
-17. 资源控制：受控查询、报表及数据服务共用并发、超时与行数上限；批处理任务及工作流节点共用执行并发上限。
-
-
-18. 数据字典：按目录维护字典条目，支持模板下载和导入。
-19. 数据对象与主数据：发现并登记物理表，管理对象结构；对主数据记录进行查询、维护、导入导出与历史查询。
-20. BI 分析：提供 BI 数据集、看板和大屏相关功能，支持分享；具体能力和验证范围参见 [BI 数据集设计](docs/superpowers/specs/2026-12-03-bi-phase1-datasets-design.md) 与 [看板设计](docs/superpowers/specs/2026-12-03-bi-phase2-dashboard-design.md)。
-21. 智能问数：提供对话、知识配置、模型配置及日志页面；接入模型和业务数据前需按实际环境配置并验证。参见 [智能问数设计](docs/superpowers/specs/2026-12-07-askdata-module-design.md)。
-
-## 演示图
+## 系统截图
 
 以下截图取自本地开发环境，使用演示数据展示各模块的主要界面。
 
@@ -128,66 +87,55 @@
     </tr>
 </table>
 
+## 系统架构
+
+浏览器通过同一端口访问 Vue 页面和 API。Spring Boot 管理权限、调度和业务接口，通过 Apache Camel 访问配置的业务数据库或 HTTP 服务，通过 Flyway 维护 MySQL 元数据库。部署应用为单实例，两次启动之间保留元数据库、驱动和凭据密钥。
+
 ## 快速开始
 
-### 环境要求
+### 方式一 · Docker Compose（推荐）
 
-- JDK 17、Maven
-- Node.js（20.19+ 或 22.12+，Vite 7 要求）、npm
-- MySQL 元数据库（8.0.33 已通过基础迁移验证）
-
-### 一键打包（推荐）
-
-构建机执行一条命令即可生成可分发压缩包（前端页面内置到 jar）：
+安装 Docker 和 Compose v2。从 [Releases](https://github.com/gcc-luo/data-process/releases) 下载附有 `data-governance-docker-<版本>.zip` 的版本，解压并进入 `docker/`。复制 `.env.example` 为 `.env`，填写数据库密码和凭据密钥，启动应用及内置 MySQL：
 
 ```sh
-# Windows
-powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
-# Linux / macOS
-bash scripts/build-release.sh
+cp .env.example .env
+# 编辑 .env 后启动
+docker compose -f compose.yaml -f compose.standalone.yaml up -d --wait
 ```
 
-产物位于 `release/data-governance-<version>/`，包含 `app.jar`、`config/application.properties`、`drivers/` 和启动脚本。目标机只需 Java 17 与 MySQL 8：解压后修改数据库配置，执行 `start.sh` 或 `start.ps1`，浏览器访问 `http://服务器IP:8080`，使用 `admin / admin` 登录并修改密码。完整步骤见 [部署运维说明书 6.2](docs/delivery/08-部署运维说明书.md)。
+Windows PowerShell 中使用 `Copy-Item .env.example .env`。默认访问 `http://127.0.0.1:8080`，首次登录使用 `admin / admin` 并按提示修改密码。使用已有 MySQL 时填写容器可达的 JDBC 地址并运行 `docker compose up -d --wait`。
 
-### 准备元数据库和密钥
+尚无预构建包或需要验证定制代码时，在源码的 `docker/` 中填写同样的配置，使用下述命令构建并启动：
 
-先在 MySQL 中创建 `governance` 空数据库，并为应用账号授予该库的建表、变更结构及读写权限。Flyway 首次启动时创建表结构；使用已有数据库前请先备份。
-
-生成一次 32 字节随机密钥并保存其 Base64 值，例如 PowerShell：
-
-```powershell
-$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-$keyBytes = New-Object byte[] 32
-$rng.GetBytes($keyBytes)
-[Convert]::ToBase64String($keyBytes)
+```sh
+docker compose -f compose.yaml -f compose.standalone.yaml -f compose.build.yaml up -d --build --wait
 ```
 
-### 启动后端
+密钥生成、已有环境切换、驱动迁移和备份恢复见 [Docker 部署手册](docker/README.md)。
+
+### 方式二 · 源码运行
+
+准备 Java 17、Maven、Node.js 20.19+ 或 22.12+、npm 和 MySQL 8。先创建 `governance` 数据库并授权应用账号，在当前终端配置下列变量，然后启动后端。以下为 Bash 示例，PowerShell 使用 `$env:变量名 = "值"`。
 
 ```sh
 export GOVERNANCE_DB_URL=jdbc:mysql://localhost:3306/governance
 export GOVERNANCE_DB_USER=your_database_user
 export GOVERNANCE_DB_PASSWORD=your_database_password
 export GOVERNANCE_CREDENTIAL_KEY=your_base64_encoded_32_byte_key
-cd backend
-mvn spring-boot:run
+mvn -f backend/pom.xml spring-boot:run
 ```
 
-以上为 Bash 示例。Windows PowerShell 使用 `$env:GOVERNANCE_DB_URL = "jdbc:mysql://localhost:3306/governance"`，其余三个变量同样以 `$env:变量名 = "值"` 设置，再运行 `cd backend` 和 `mvn spring-boot:run`。这些环境变量只作用于当前终端会话。
-
-后端启动时 Flyway 自动执行元数据库迁移。`GOVERNANCE_CREDENTIAL_KEY` 是 32 字节随机密钥的 Base64 编码，需跨重启保持一致并妥善备份；丢失后无法解密已保存的数据源密码。
-
-### 启动前端
-
-另开终端：
+后端启动时执行 Flyway 迁移。另开终端启动前端，访问 `http://localhost:5173`。Vite 将 `/api` 代理到后端 8080 端口。
 
 ```sh
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-访问 Vite 开发服务器（默认 `http://localhost:5173`），开发服务器将 `/api` 代理至本机 8080 端口。
+### 方式三 · Java 单机部署
+
+在构建机执行 `bash scripts/build-release.sh`，或在 Windows 执行 `powershell -File scripts/build-release.ps1`。解压 `release/` 下的发布包，在目标机准备 Java 17 和 MySQL 8，填写包内的 `config/application.properties`，运行对应平台的启动脚本。详见 [部署运维说明书](docs/delivery/08-部署运维说明书.md)。
 
 ### 验证命令
 
@@ -197,21 +145,20 @@ node --test frontend/tests/*.test.js
 npm --prefix frontend run build
 ```
 
-自动化单元及接口测试主要使用 H2；MySQL 8.0.33 已验证元数据库迁移和基础工作流持久化，业务源/目标数据库的完整兼容性仍待验证。
+## 技术栈
 
-### 任务编排端到端演示
-
-本地已验证的真实闭环（MySQL 3307）：在“数据处理 · 任务编排”新增任务 → 拖入 `MySQL 来源 → 字段映射 → MySQL 写入(UPSERT)` → 保存草稿 → 校验 → 发布 → 运行；运行控制台显示逐节点状态与日志，目标表可查到映射后的数据，重跑不产生重复（UPSERT 幂等）。
-
-接口调用需要先登录并处理会话与 CSRF；任务 ID、草稿 revision 和定义应使用实际返回值。具体接口及请求结构参见 [接口设计说明书](docs/delivery/05-接口设计说明书.md) 和后端控制器。
-
-相关配置：`governance.orch.max-artifact-rows`（节点内存交接行数上限，默认 50000）、`governance.http.allowed-hosts`（HTTP 来源/推送主机白名单，默认拒绝内部网络）。
-
-## 默认管理员
-
-MySQL 迁移 `V47__default_admin.sql` 会确保内置管理员 `admin / admin` 存在，并绑定平台管理员角色与全部权限。这是当前开发环境的硬性要求；登录后请通过个人中心修改密码。
-
-`BootstrapCommand` 仍保留用于自定义管理员的空库初始化，但要求 `users` 表为空；由于 V47 会写入默认管理员，正常启动后无需再执行该命令。
+| 分类 | 技术 | 说明 |
+| :--- | :--- | :--- |
+| 前端框架 | Vue 3.5 / Element Plus 2.14 | 统一前端界面 |
+| 画布与图表 | Vue Flow 1.48 / ECharts 6 | 工作流编排、报表看板 |
+| 代码编辑 | Monaco Editor 0.52 | SQL 脚本编辑（懒加载） |
+| 前端构建 | Vite 7 | 开发服务器将 `/api` 代理至后端 8080 端口 |
+| 后端框架 | Spring Boot 3.5.8（Java 17） | 模块化单体后端 |
+| 集成路由 | Apache Camel 4.18 | 数据库读写、字段映射、SQL 加工 |
+| 安全 | Spring Security | 会话认证、权限控制、凭据加密 |
+| 元数据迁移 | Flyway | 启动时自动执行 MySQL 专用脚本并记录版本 |
+| 元数据库 | MySQL 8.0 | 8.0.33 已通过基础迁移验证 |
+| 业务源/目标库 | MySQL 5.x / 8.x、PostgreSQL、Oracle 11g / 12c+、SQL Server | 按“类型+大版本”档案连接，完整兼容性仍待验证 |
 
 ## 配置说明
 
@@ -249,6 +196,8 @@ data-process
 ├── frontend                        -- 前端（Vue 3 + Element Plus）
 │   ├── src                         -- 页面与组件（数据源、查询、任务、画布、报表等）
 │   └── tests                       -- 前端单元测试
+├── docker                          -- Dockerfile、Compose 配置与部署手册
+├── scripts                         -- Java 单机打包与启动模板
 └── docs                            -- 设计规格、实施计划与验证记录
 ```
 
