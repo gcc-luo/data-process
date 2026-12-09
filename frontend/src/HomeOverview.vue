@@ -912,9 +912,9 @@ onBeforeUnmount(() => {
                 <tr v-for="row in (data?.system?.recentAudits || [])" :key="row.id">
                   <td>{{ row.occurredAt || '—' }}</td>
                   <td>{{ row.username }}</td>
-                  <td>{{ row.objectType }}</td>
-                  <td class="left-cell">{{ row.action }}</td>
-                  <td><el-tag size="small" :type="auditResultType(row.result)">{{ auditResultLabel(row.result) }}</el-tag></td>
+                  <td>{{ row.objectTypeLabel || row.objectType }}</td>
+                  <td class="left-cell">{{ row.actionLabel || row.action }}</td>
+                  <td><el-tag size="small" :type="auditResultType(row.result)">{{ row.resultLabel || auditResultLabel(row.result) }}</el-tag></td>
                 </tr>
                 <tr v-if="!(data?.system?.recentAudits || []).length">
                   <td colspan="5" class="empty-cell">暂无审计记录</td>

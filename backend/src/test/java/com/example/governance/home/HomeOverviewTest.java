@@ -149,7 +149,7 @@ class HomeOverviewTest {
         f.jdbc.update("INSERT INTO askdata_messages(id,session_id,user_id,username,target_type,target_id,target_name,question,status) VALUES (1,1,10,'admin_user','BI_DATASET',1,'订单数据集','昨日订单数','SUCCESS')");
 
         // Seed audit event
-        f.jdbc.update("INSERT INTO audit_events(id,actor_id,occurred_at,action,object_type,object_id,result) VALUES (1,10,?,'service.publish','object_service','1','SUCCESS')", now);
+        f.jdbc.update("INSERT INTO audit_events(id,actor_id,occurred_at,action,object_type,object_id,result) VALUES (1,10,?,'service.publish','service','1','SUCCESS')", now);
 
         var adminView = f.home.overview("admin_user", 7);
         assertEquals(2L, adminView.assets().dataSources());
@@ -166,6 +166,9 @@ class HomeOverviewTest {
         assertEquals(1L, adminView.askdata().pendingKnowledgeItems());
         assertTrue(adminView.system().canReadAudit());
         assertEquals(1, adminView.system().recentAudits().size());
+        assertEquals("发布数据服务", adminView.system().recentAudits().get(0).actionLabel());
+        assertEquals("数据服务", adminView.system().recentAudits().get(0).objectTypeLabel());
+        assertEquals("成功", adminView.system().recentAudits().get(0).resultLabel());
         assertTrue(adminView.attentionItems().size() >= 4);
 
         // Restricted BI user sees only BI module

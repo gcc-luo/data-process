@@ -1,5 +1,6 @@
 package com.example.governance.home;
 
+import com.example.governance.security.AuditCatalog;
 import com.example.governance.security.PermissionCatalog;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -123,9 +124,12 @@ public class HomeOverviewService {
             String occurredAt,
             String username,
             String action,
+            String actionLabel,
             String objectType,
+            String objectTypeLabel,
             String objectId,
-            String result) {}
+            String result,
+            String resultLabel) {}
 
     public record SystemSummary(
             long users,
@@ -656,14 +660,22 @@ public class HomeOverviewService {
                                 + "FROM audit_events ae "
                                 + "LEFT JOIN users u ON u.id = ae.actor_id "
                                 + "ORDER BY ae.id DESC LIMIT 8",
-                        (rs, row) -> new RecentAuditItem(
-                                rs.getLong("id"),
-                                formatTimestamp(rs.getTimestamp("occurred_at")),
-                                rs.getString("username") == null ? "系统" : rs.getString("username"),
-                                rs.getString("action"),
-                                rs.getString("object_type"),
-                                rs.getString("object_id"),
-                                rs.getString("result")))
+                        (rs, row) -> {
+                            String action = rs.getString("action");
+                            String objectType = rs.getString("object_type");
+                            String result = rs.getString("result");
+                            return new RecentAuditItem(
+                                    rs.getLong("id"),
+                                    formatTimestamp(rs.getTimestamp("occurred_at")),
+                                    rs.getString("username") == null ? "系统" : rs.getString("username"),
+                                    action,
+                                    AuditCatalog.actionLabel(action),
+                                    objectType,
+                                    AuditCatalog.objectTypeLabel(objectType),
+                                    rs.getString("object_id"),
+                                    result,
+                                    AuditCatalog.resultLabel(result));
+                        })
                 : List.of();
         return new SystemSummary(users, departments, roles, canReadAudit, audits);
     }
