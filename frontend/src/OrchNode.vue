@@ -4,7 +4,8 @@ import { Handle, Position } from '@vue-flow/core'
 import { iconPaths } from './orch-icons.js'
 import { activeOutputPorts } from './orch-graph.js'
 
-const props = defineProps({ data: Object })
+const props = defineProps({ data: Object, selected: Boolean })
+const isSelected = computed(() => Boolean(props.selected || props.data?.selected))
 const node = computed(() => props.data.node)
 const component = computed(() => props.data.component)
 const category = computed(() => props.data.category)
@@ -34,7 +35,17 @@ const status = computed(() => {
 </script>
 
 <template>
-  <div class="orch-node" :class="[meta.cls, { selected: data.selected, disabled: !data.enabled, failed: data.state === 'FAILED', running: data.state === 'RUNNING' }]">
+  <div class="orch-node" :class="[meta.cls, { selected: isSelected, disabled: !data.enabled, failed: data.state === 'FAILED', running: data.state === 'RUNNING' }]">
+    <div v-if="isSelected" class="selection-frame" aria-hidden="true">
+      <span class="sel-handle tl" />
+      <span class="sel-handle tc" />
+      <span class="sel-handle tr" />
+      <span class="sel-handle ml" />
+      <span class="sel-handle mr" />
+      <span class="sel-handle bl" />
+      <span class="sel-handle bc" />
+      <span class="sel-handle br" />
+    </div>
     <Handle v-for="(p, i) in inPorts" :key="'in-' + p.id" :id="p.id" type="target" :position="Position.Left"
             :style="{ top: inPorts.length > 1 ? `${20 + i * 22}px` : '50%' }" class="orch-handle" :class="{ control: p.kind === 'CONTROL' }" />
     <div class="node-head">
@@ -71,7 +82,17 @@ const status = computed(() => {
 
 <style scoped>
 .orch-node{position:relative;width:212px;border-radius:8px;border:1px solid var(--el-border-color-lighter);background:#fff;padding:10px 12px;box-shadow:0 1px 3px rgba(20,40,70,.06);font-size:12px;transition:box-shadow .15s,border-color .15s}
-.orch-node.selected{border-color:var(--el-color-primary);box-shadow:0 0 0 2px rgba(64,158,255,.25),0 4px 14px rgba(20,40,70,.12)}
+.orch-node.selected{border-color:var(--el-color-primary);box-shadow:0 0 0 2px rgba(64,158,255,.2),0 4px 14px rgba(20,40,70,.12)}
+.selection-frame{position:absolute;inset:-5px;border:1px dashed #3b93ff;border-radius:10px;pointer-events:none}
+.sel-handle{position:absolute;width:6px;height:6px;background:#fff;border:1.5px solid #3b93ff}
+.sel-handle.tl{top:-3.5px;left:-3.5px}
+.sel-handle.tc{top:-3.5px;left:50%;transform:translateX(-50%)}
+.sel-handle.tr{top:-3.5px;right:-3.5px}
+.sel-handle.ml{top:50%;left:-3.5px;transform:translateY(-50%)}
+.sel-handle.mr{top:50%;right:-3.5px;transform:translateY(-50%)}
+.sel-handle.bl{bottom:-3.5px;left:-3.5px}
+.sel-handle.bc{bottom:-3.5px;left:50%;transform:translateX(-50%)}
+.sel-handle.br{bottom:-3.5px;right:-3.5px}
 .orch-node.disabled{opacity:.6}
 .orch-node.failed{border-color:var(--el-color-danger)}
 .orch-node.running{border-color:var(--el-color-primary)}
@@ -91,7 +112,7 @@ const status = computed(() => {
 .node-type{font-size:11px;color:#8a94a6}
 .node-status{flex:none;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center}
 .node-status svg{width:12px;height:12px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.node-delete{position:absolute;z-index:2;top:-9px;right:-9px;width:22px;height:22px;padding:0;display:flex;align-items:center;justify-content:center;border:2px solid #fff;border-radius:50%;background:#f04438;color:#fff;cursor:pointer;opacity:0;pointer-events:none;transform:scale(.86);box-shadow:0 1px 4px rgba(130,30,30,.28);transition:opacity .14s,transform .14s,background-color .14s}
+.node-delete{position:absolute;z-index:4;top:-9px;right:-9px;width:22px;height:22px;padding:0;display:flex;align-items:center;justify-content:center;border:2px solid #fff;border-radius:50%;background:#f04438;color:#fff;cursor:pointer;opacity:0;pointer-events:none;transform:scale(.86);box-shadow:0 1px 4px rgba(130,30,30,.28);transition:opacity .14s,transform .14s,background-color .14s}
 .node-delete svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round}
 .orch-node:hover .node-delete,.orch-node:focus-within .node-delete{opacity:1;pointer-events:auto;transform:scale(1);animation:node-delete-pulse 1.35s ease-in-out infinite}
 .node-delete:hover{background:#d9363e}

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { VueFlow, useVueFlow } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
 import '@vue-flow/core/dist/style.css'
@@ -7,6 +7,7 @@ import '@vue-flow/core/dist/theme-default.css'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import OrchPalette from './OrchPalette.vue'
 import OrchNode from './OrchNode.vue'
+import OrchFlowEdge from './OrchFlowEdge.vue'
 import OrchInspector from './OrchInspector.vue'
 import OrchConsole from './OrchConsole.vue'
 import OrchScheduleDialog from './OrchScheduleDialog.vue'
@@ -14,7 +15,7 @@ import * as api from './orch-api.js'
 import { describeExecutionEngine, routeConnections, visibleNodeShift } from './orch-workbench.js'
 import { startOrchGuide, guideDismissed } from './orch-guide.js'
 import { describeScheduleBadge } from './schedule-cron.js'
-import { indexComponents, newNode, normalizeNode, canConnect, edgeKind, newEdgeId, autoLayout, toVueNodes, toVueEdges, applyNodePositionChanges, createHistory, clientValidate, configSummary } from './orch-graph.js'
+import { indexComponents, newNode, normalizeNode, canConnect, edgeKind, newEdgeId, autoLayout, toVueNodes, toVueEdges, applyNodePositionChanges, createHistory, clientValidate, configSummary, downstreamFlow, computeSnapAlignment } from './orch-graph.js'
 
 const props = defineProps({ taskId: [Number, String], sources: Array })
 const emit = defineEmits(['back', 'saved'])
@@ -41,6 +42,24 @@ const history = createHistory(30)
 const canvasFullscreen = ref(false)
 const consoleOpen = ref(false)
 const nodeTypes = { orchNode: OrchNode }
+const edgeTypes = { orchEdge: OrchFlowEdge }
+
+const flowClock = reactive({ elapsed: 0 })
+provide('orchFlowClock', flowClock)
+let flowRafId = null
+let flowStartAt = 0
+
+function stopFlowClock() {
+  if (flowRafId != null) {
+    cancelAnimationFrame(flowRafId)
+    flowRafId = null
+  }
+}
+
+function tickFlowClock(now) {
+  flowClock.elapsed = now - flowStartAt
+  flowRafId = requestAnimationFrame(tickFlowClock)
+}
 
 // ---- runtime state ----
 const mode = ref('idle')
@@ -83,8 +102,27 @@ const selectedComponent = computed(() => selectedNode.value ? byType.value.get(s
 const sourceFields = ref([]), targetFields = ref([]), tables = ref([]), tablesLoading = ref(false), tablesSourceId = ref(null)
 
 const vueNodes = computed(() => toVueNodes(definition, byType.value, { nodeStates: nodeStatesMap.value, selectedId: selectedId.value, issueIds: issueIds.value, running: readonly.value, canDelete: canEdit.value, onDeleteNode: removeNode }))
-const vueEdges = computed(() => toVueEdges(definition, { selectedEdgeId: selectedEdgeId.value }))
+const vueEdges = computed(() => toVueEdges(definition, { selectedEdgeId: selectedEdgeId.value, selectedNodeId: selectedId.value }))
 const zoomPercent = ref(100)
+const viewportTick = ref(0)
+const activeGuides = ref([])
+
+const hasDownstreamFlow = computed(() => downstreamFlow(definition.edges, selectedId.value).maxDepth >= 0)
+watch(hasDownstreamFlow, active => {
+  if (active) {
+    flowStartAt = performance.now()
+    flowClock.elapsed = 0
+    if (flowRafId == null) flowRafId = requestAnimationFrame(tickFlowClock)
+  } else {
+    stopFlowClock()
+  }
+}, { immediate: true })
+watch(selectedId, () => {
+  if (hasDownstreamFlow.value) {
+    flowStartAt = performance.now()
+    flowClock.elapsed = 0
+  }
+})
 const consoleStatusText = computed(() => {
   if (runDetail.value) {
     const state = runDetail.value.state
@@ -113,7 +151,7 @@ const consoleDot = computed(() => {
   return 'idle'
 })
 
-const { onConnect, onNodeClick, onEdgeClick, onPaneClick, onNodesChange, onEdgesChange, onViewportChange, screenToFlowCoordinate, findNode, fitView, zoomIn, zoomOut, getViewport, setViewport } = useVueFlow(FLOW_ID)
+const { onConnect, onNodeClick, onNodeDrag, onNodeDragStop, onEdgeClick, onPaneClick, onNodesChange, onEdgesChange, onViewportChange, screenToFlowCoordinate, findNode, fitView, zoomIn, zoomOut, getViewport, setViewport } = useVueFlow(FLOW_ID)
 
 function snapshot() { return JSON.parse(JSON.stringify({ nodes: definition.nodes, edges: definition.edges, variables: definition.variables })) }
 function restore(snap) { definition.nodes = snap.nodes; definition.edges = snap.edges; definition.variables = snap.variables }
@@ -183,8 +221,61 @@ function ensureSelectedVisible(id) {
   setViewport({ ...viewport, x: viewport.x + shift.x, y: viewport.y + shift.y }, { duration: 150 })
 }
 onEdgeClick(({ edge }) => { selectedEdgeId.value = edge.id; selectedId.value = null })
-onPaneClick(() => { selectedId.value = null; selectedEdgeId.value = null })
-onViewportChange(({ zoom }) => { zoomPercent.value = Math.round(zoom * 100) })
+onPaneClick(() => { selectedId.value = null; selectedEdgeId.value = null; activeGuides.value = [] })
+onViewportChange(({ zoom }) => { zoomPercent.value = Math.round(zoom * 100); viewportTick.value++ })
+
+onNodeDrag(({ node }) => {
+  if (!canEdit.value || !node) return
+  const liveNodes = definition.nodes.map(n => ({
+    id: n.id,
+    position: findNode(n.id)?.position || n.position
+  }))
+  const aligned = computeSnapAlignment(liveNodes, node.id, node.position, {
+    getSize: id => {
+      const fn = findNode(id)
+      return {
+        width: fn?.dimensions?.width || 212,
+        height: fn?.dimensions?.height || 78
+      }
+    }
+  })
+  node.position.x = aligned.x
+  node.position.y = aligned.y
+  activeGuides.value = aligned.guides
+})
+
+onNodeDragStop(() => { activeGuides.value = [] })
+
+const screenGuides = computed(() => {
+  void viewportTick.value
+  const list = activeGuides.value
+  if (!list.length) return []
+  const vp = getViewport()
+  const zoom = vp?.zoom || 1
+  const vx = vp?.x || 0
+  const vy = vp?.y || 0
+  return list.map(g => {
+    const labelW = Math.max(46, g.label.length * 7.6 + 14)
+    if (g.axis === 'x') {
+      const sx = g.pos * zoom + vx
+      const sy1 = g.start * zoom + vy
+      const sy2 = g.end * zoom + vy
+      const gs1 = g.gapStart != null ? g.gapStart * zoom + vy : null
+      const gs2 = g.gapEnd != null ? g.gapEnd * zoom + vy : null
+      const badgeX = sx + 8
+      const badgeY = g.badgePos * zoom + vy
+      return { axis: 'x', sx1: sx, sy1, sx2: sx, sy2, gs1, gs2, label: g.label, labelW, badgeX, badgeY }
+    }
+    const sy = g.pos * zoom + vy
+    const sx1 = g.start * zoom + vx
+    const sx2 = g.end * zoom + vx
+    const gs1 = g.gapStart != null ? g.gapStart * zoom + vx : null
+    const gs2 = g.gapEnd != null ? g.gapEnd * zoom + vx : null
+    const badgeX = g.badgePos * zoom + vx
+    const badgeY = sy - 16
+    return { axis: 'y', sx1, sy1: sy, sx2, sy2: sy, gs1, gs2, label: g.label, labelW, badgeX, badgeY }
+  })
+})
 
 function addNodeAt(type, position) {
   if (!canEdit.value) return
@@ -514,6 +605,7 @@ onMounted(() => {
   window.addEventListener('beforeunload', onBeforeUnload)
 })
 onBeforeUnmount(() => {
+  stopFlowClock()
   stopPolling()
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
@@ -671,12 +763,34 @@ onBeforeUnmount(() => {
         </div>
         <div ref="canvasEl" class="canvas" @drop="onDrop" @dragover.prevent>
           <!-- 不使用 fit-view-on-init：它会在首个节点落入画布时自动 fitView 改变缩放；默认视口即 100% -->
-          <VueFlow :id="FLOW_ID" :nodes="vueNodes" :edges="vueEdges" :node-types="nodeTypes" :default-viewport="{ zoom: 1 }"
+          <VueFlow :id="FLOW_ID" :nodes="vueNodes" :edges="vueEdges" :node-types="nodeTypes" :edge-types="edgeTypes" :default-viewport="{ zoom: 1 }"
                    :min-zoom="0.4" :max-zoom="1.5" :nodes-draggable="canEdit" :nodes-connectable="canEdit" :edges-updatable="canEdit"
                    :delete-key-code="null">
             <Background :gap="20" :size="1" pattern-color="#d6e0ea" />
             <div v-if="!vueNodes.length" class="canvas-empty">从左侧组件库拖拽或点击组件开始编排</div>
           </VueFlow>
+          <svg v-if="screenGuides.length" class="orch-guides-overlay" aria-hidden="true">
+            <g v-for="(g, idx) in screenGuides" :key="idx">
+              <line class="guide-line" :x1="g.sx1" :y1="g.sy1" :x2="g.sx2" :y2="g.sy2" />
+              <line v-if="g.gs1 != null && g.axis === 'x'" class="guide-span-line" :x1="g.sx1" :y1="g.gs1" :x2="g.sx1" :y2="g.gs2" />
+              <line v-if="g.gs1 != null && g.axis === 'y'" class="guide-span-line" :x1="g.gs1" :y1="g.sy1" :x2="g.gs2" :y2="g.sy1" />
+              <rect
+                class="guide-badge-rect"
+                :x="g.axis === 'x' ? g.badgeX : g.badgeX - g.labelW / 2"
+                :y="g.badgeY - 9"
+                :width="g.labelW"
+                height="18"
+                rx="3"
+              />
+              <text
+                class="guide-badge-text"
+                :x="g.axis === 'x' ? g.badgeX + g.labelW / 2 : g.badgeX"
+                :y="g.badgeY"
+                text-anchor="middle"
+                dominant-baseline="central"
+              >{{ g.label }}</text>
+            </g>
+          </svg>
         </div>
       </div>
       <aside v-if="selectedNode" class="inspector-panel">
@@ -739,7 +853,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="version-preview-body">
           <div class="version-canvas">
-            <VueFlow id="orch-version-preview" :nodes="previewNodes" :edges="previewEdges" :node-types="nodeTypes"
+            <VueFlow id="orch-version-preview" :nodes="previewNodes" :edges="previewEdges" :node-types="nodeTypes" :edge-types="edgeTypes"
                      :nodes-draggable="false" :nodes-connectable="false" :edges-updatable="false" :delete-key-code="null"
                      :zoom-on-scroll="false" fit-view-on-init :default-viewport="{ zoom: 0.8 }">
               <Background :gap="20" :size="1" pattern-color="#d6e0ea" />
@@ -849,6 +963,11 @@ onBeforeUnmount(() => {
 .tb-group button:disabled{opacity:.45;cursor:not-allowed}
 .zoom{font-size:12px;color:#8a94a6;min-width:42px;text-align:center}
 .canvas{flex:1;min-height:0;position:relative;background:#f8fafc}
+.orch-guides-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:12;overflow:hidden}
+.guide-line{fill:none;stroke:#2575e6;stroke-width:1.25;stroke-dasharray:4 3}
+.guide-span-line{fill:none;stroke:#2575e6;stroke-width:1;opacity:.72}
+.guide-badge-rect{fill:#2575e6}
+.guide-badge-text{font-size:10.5px;font-weight:600;fill:#fff}
 .canvas-empty{position:absolute;top:45%;left:0;right:0;text-align:center;color:#9aa4b2;pointer-events:none;font-size:13px}
 .console-dot{width:7px;height:7px;border-radius:50%;flex:none;background:#c3c9d1}
 .console-dot.running{background:#2f7fd1;animation:console-pulse 1.2s ease-in-out infinite}

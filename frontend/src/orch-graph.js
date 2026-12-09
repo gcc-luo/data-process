@@ -257,6 +257,7 @@ export function toVueNodes(definition, byType, { nodeStates = new Map(), selecte
       position: n.position || { x: 0, y: 0 },
       selected: n.id === selectedId,
       data: {
+        selected: n.id === selectedId,
         node: n, component,
         category: component?.category || 'TRANSFORM',
         summary: configSummary(component, n.config),
@@ -286,20 +287,181 @@ export function applyNodePositionChanges(definition, changes, livePositionOf = (
   return changed
 }
 
-export function toVueEdges(definition, { selectedEdgeId = null } = {}) {
-  return (definition.edges || []).map(e => ({
-    id: e.id,
-    source: e.from,
-    target: e.to,
-    sourceHandle: e.fromPort,
-    targetHandle: e.toPort,
-    type: 'smoothstep',
-    animated: e.kind === 'DATA',
-    style: { stroke: e.kind === 'CONTROL' ? '#e6a23c' : '#7aa7d6', strokeWidth: 1.6, strokeDasharray: e.kind === 'CONTROL' ? '5 4' : undefined },
-    markerEnd: { type: 'arrowclosed', color: e.kind === 'CONTROL' ? '#e6a23c' : '#7aa7d6' },
-    label: e.kind === 'CONTROL' ? '依赖' : undefined,
-    selected: e.id === selectedEdgeId
-  }))
+/** 计算从指定起点沿有向出边可达的下游节点与边跳数（BFS）。 */
+export function downstreamFlow(edges, startNodeId) {
+  const nodeDepth = new Map()
+  const edgeDepth = new Map()
+  if (!startNodeId) return { nodeDepth, edgeDepth, maxDepth: -1 }
+
+  const list = edges || []
+  nodeDepth.set(startNodeId, 0)
+  const queue = [startNodeId]
+  let maxDepth = -1
+
+  while (queue.length) {
+    const cur = queue.shift()
+    const curDepth = nodeDepth.get(cur)
+    for (const e of list) {
+      if (e.from !== cur) continue
+      edgeDepth.set(e.id, curDepth)
+      if (curDepth > maxDepth) maxDepth = curDepth
+      if (!nodeDepth.has(e.to)) {
+        nodeDepth.set(e.to, curDepth + 1)
+        queue.push(e.to)
+      }
+    }
+  }
+
+  return { nodeDepth, edgeDepth, maxDepth }
+}
+
+/** 拖拽校对辅助线与磁吸对齐：比对左/中/右与顶/中/底 6 条基准线，返回修正坐标与逻辑坐标参考线。 */
+export function computeSnapAlignment(nodes, dragId, rawPos, { getSize = null, threshold = 6 } = {}) {
+  const sizeOf = id => {
+    const s = getSize ? getSize(id) : null
+    return {
+      width: s?.width > 0 ? s.width : 212,
+      height: s?.height > 0 ? s.height : 78
+    }
+  }
+
+  const rawX = rawPos?.x ?? 0
+  const rawY = rawPos?.y ?? 0
+  const dragSize = sizeOf(dragId)
+
+  const xAnchors = [
+    { key: 'left', label: '左对齐', offset: 0 },
+    { key: 'centerX', label: '水平居中', offset: dragSize.width / 2 },
+    { key: 'right', label: '右对齐', offset: dragSize.width }
+  ]
+  const yAnchors = [
+    { key: 'top', label: '顶对齐', offset: 0 },
+    { key: 'centerY', label: '垂直居中', offset: dragSize.height / 2 },
+    { key: 'bottom', label: '底对齐', offset: dragSize.height }
+  ]
+
+  let bestX = null
+  let bestY = null
+
+  for (const other of nodes || []) {
+    if (!other || other.id === dragId) continue
+    const ox = other.position?.x ?? 0
+    const oy = other.position?.y ?? 0
+    const oSize = sizeOf(other.id)
+
+    const otherXs = [ox, ox + oSize.width / 2, ox + oSize.width]
+    const otherYs = [oy, oy + oSize.height / 2, oy + oSize.height]
+
+    for (const a of xAnchors) {
+      const val = rawX + a.offset
+      for (let i = 0; i < otherXs.length; i++) {
+        const diff = Math.abs(val - otherXs[i])
+        if (diff <= threshold && (!bestX || diff < bestX.diff)) {
+          bestX = {
+            diff,
+            snapped: otherXs[i] - a.offset,
+            linePos: otherXs[i],
+            label: a.key === 'centerX' && i === 1 ? '水平居中' : a.label,
+            ox, oy, oSize
+          }
+        }
+      }
+    }
+
+    for (const a of yAnchors) {
+      const val = rawY + a.offset
+      for (let i = 0; i < otherYs.length; i++) {
+        const diff = Math.abs(val - otherYs[i])
+        if (diff <= threshold && (!bestY || diff < bestY.diff)) {
+          bestY = {
+            diff,
+            snapped: otherYs[i] - a.offset,
+            linePos: otherYs[i],
+            label: a.key === 'centerY' && i === 1 ? '垂直居中' : a.label,
+            ox, oy, oSize
+          }
+        }
+      }
+    }
+  }
+
+  const finalX = bestX ? bestX.snapped : rawX
+  const finalY = bestY ? bestY.snapped : rawY
+  const guides = []
+
+  if (bestX) {
+    const minY = Math.min(finalY, bestX.oy) - 24
+    const maxY = Math.max(finalY + dragSize.height, bestX.oy + bestX.oSize.height) + 24
+    const gap = Math.max(0, Math.round(Math.max(finalY - (bestX.oy + bestX.oSize.height), bestX.oy - (finalY + dragSize.height))))
+    const gapStart = gap > 0 ? Math.min(finalY + dragSize.height, bestX.oy + bestX.oSize.height) : null
+    const gapEnd = gap > 0 ? Math.max(finalY, bestX.oy) : null
+    const badgePos = gap > 0 ? (gapStart + gapEnd) / 2 : minY + 12
+    guides.push({
+      axis: 'x',
+      pos: bestX.linePos,
+      start: minY,
+      end: maxY,
+      label: gap > 0 ? `${bestX.label} · ${gap}px` : bestX.label,
+      gapStart,
+      gapEnd,
+      badgePos
+    })
+  }
+
+  if (bestY) {
+    const minX = Math.min(finalX, bestY.ox) - 24
+    const maxX = Math.max(finalX + dragSize.width, bestY.ox + bestY.oSize.width) + 24
+    const gap = Math.max(0, Math.round(Math.max(finalX - (bestY.ox + bestY.oSize.width), bestY.ox - (finalX + dragSize.width))))
+    const gapStart = gap > 0 ? Math.min(finalX + dragSize.width, bestY.ox + bestY.oSize.width) : null
+    const gapEnd = gap > 0 ? Math.max(finalX, bestY.ox) : null
+    const badgePos = gap > 0 ? (gapStart + gapEnd) / 2 : minX + 42
+    guides.push({
+      axis: 'y',
+      pos: bestY.linePos,
+      start: minX,
+      end: maxX,
+      label: gap > 0 ? `${bestY.label} · ${gap}px` : bestY.label,
+      gapStart,
+      gapEnd,
+      badgePos
+    })
+  }
+
+  return { x: finalX, y: finalY, guides }
+}
+
+export function toVueEdges(definition, { selectedEdgeId = null, selectedNodeId = null } = {}) {
+  const edges = definition.edges || []
+  const flow = downstreamFlow(edges, selectedNodeId)
+  return edges.map(e => {
+    const isControl = e.kind === 'CONTROL'
+    const isDownstream = flow.edgeDepth.has(e.id)
+    const depth = isDownstream ? flow.edgeDepth.get(e.id) : -1
+    const strokeColor = isControl ? '#e6a23c' : (isDownstream ? '#409eff' : '#7aa7d6')
+    return {
+      id: e.id,
+      source: e.from,
+      target: e.to,
+      sourceHandle: e.fromPort,
+      targetHandle: e.toPort,
+      type: 'orchEdge',
+      style: {
+        stroke: strokeColor,
+        strokeWidth: isDownstream ? 2 : 1.6,
+        strokeDasharray: isControl ? '5 4' : undefined
+      },
+      markerEnd: { type: 'arrowclosed', color: strokeColor },
+      label: isControl ? '依赖' : undefined,
+      selected: e.id === selectedEdgeId,
+      data: {
+        kind: e.kind,
+        downstream: isDownstream,
+        depth,
+        maxDepth: flow.maxDepth,
+        label: isControl ? '依赖' : ''
+      }
+    }
+  })
 }
 
 /** 预览转表格：列 prop 用索引避免重名覆盖。 */
