@@ -2,6 +2,7 @@
 import { computed, onMounted, provide, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { login, authorizedRequest } from './auth.js'
+import HomeOverview from './HomeOverview.vue'
 import DataSources from './DataSources.vue'
 import DataDictionary from './DataDictionary.vue'
 import DataObjects from './DataObjects.vue'
@@ -201,6 +202,21 @@ async function navigateChild(parent, child) {
   expandedGroups.value[parent.component] = true
   mobileNavigationOpen.value = false
 }
+async function navigateToTarget(payload) {
+  const targetSection = payload?.section
+  const targetChild = payload?.child
+  if (!targetSection) return
+  const targetMenu = menu.value.find(item => item.component === targetSection)
+  if (!targetMenu) return
+  if (targetMenu.children && targetChild) {
+    const childItem = targetMenu.children.find(ch => pageKey(ch.component) === targetChild)
+    if (childItem) {
+      await navigateChild(targetMenu, childItem)
+      return
+    }
+  }
+  await navigate(targetMenu)
+}
 onMounted(async () => {
   if (shareToken.value) {
     sessionLoading.value = false
@@ -270,7 +286,8 @@ onMounted(async () => {
           <button class="logout-button" type="button" @click="signOut"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4H4.8A1.8 1.8 0 0 0 3 5.8v8.4A1.8 1.8 0 0 0 4.8 16H8m3-9 4 3-4 3m4-3H7" /></svg><span>退出</span></button>
         </div>
       </header>
-      <div v-if="section === 'assets'" class="content"><DataDictionary v-if="groupPages.assets === 'dictionary'" /><DataObjects v-else-if="groupPages.assets === 'objects'" /><MasterData v-else-if="groupPages.assets === 'master-data'" /><DataSources v-else :view="groupPages.assets || 'sources'" /></div>
+      <div v-if="section === 'home'" class="content"><HomeOverview @navigate="navigateToTarget" /></div>
+      <div v-else-if="section === 'assets'" class="content"><DataDictionary v-if="groupPages.assets === 'dictionary'" /><DataObjects v-else-if="groupPages.assets === 'objects'" /><MasterData v-else-if="groupPages.assets === 'master-data'" /><DataSources v-else :view="groupPages.assets || 'sources'" /></div>
       <div v-else-if="section === 'processing'" class="content"><ProcessingTasks ref="processingTasks" :view="groupPages.processing || 'tasks'" /></div>
       <div v-else-if="section === 'tasks'" class="content"><TaskStudio ref="taskStudio" /></div>
       <div v-else-if="section === 'system'" class="content"><Organization :view="groupPages.system || 'departments'" @navigation-updated="loadSession" /></div>

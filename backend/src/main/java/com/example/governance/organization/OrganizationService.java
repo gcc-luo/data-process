@@ -366,6 +366,10 @@ public class OrganizationService {
         for (Menu menu : all) {
             if (!menu.enabled() || !menu.visible() || "F".equals(menu.menuType())) continue;
             if ("D".equals(menu.menuType())) continue;
+            if ("home".equals(menu.component())) {
+                if (!granted.isEmpty()) permitted.add(menu.id());
+                continue;
+            }
             Set<String> modules = PermissionCatalog.modulesForComponent(menu.component());
             if (granted.stream().anyMatch(code -> modules.stream().anyMatch(module -> code.startsWith(module + ".")))) permitted.add(menu.id());
         }

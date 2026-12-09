@@ -40,12 +40,12 @@ class OrganizationNavigationTest {
         grantUser(f, 10, "admin", 10, true, PermissionCatalog.codes());
         var rows = f.org.navigation("admin");
         var roots = rows.stream().filter(menu -> menu.parentId() == null).map(OrganizationService.Menu::component).toList();
-        assertEquals(List.of("assets", "processing", "services", "bi", "askdata", "system"), roots);
+        assertEquals(List.of("home", "assets", "processing", "services", "bi", "askdata", "system"), roots);
         var biRoot = rows.stream().filter(menu -> menu.parentId() == null && "bi".equals(menu.component())).findFirst().orElseThrow();
         assertEquals("数据大屏", biRoot.name());
         var components = components(f, "admin");
-        assertEquals(26, components.size());
-        assertTrue(components.containsAll(List.of("assets", "assets/sources", "assets/drivers", "assets/dictionary", "assets/objects", "processing", "processing/tasks", "services", "services/manage", "services/spaces", "bi", "bi/dashboards", "bi/datasets", "bi/screens", "askdata", "askdata/chat", "askdata/knowledge", "askdata/models", "askdata/logs", "system/departments", "system/roles", "system/users", "system/menus", "system/permissions", "system/audit")));
+        assertEquals(27, components.size());
+        assertTrue(components.containsAll(List.of("home", "assets", "assets/sources", "assets/drivers", "assets/dictionary", "assets/objects", "processing", "processing/tasks", "services", "services/manage", "services/spaces", "bi", "bi/dashboards", "bi/datasets", "bi/screens", "askdata", "askdata/chat", "askdata/knowledge", "askdata/models", "askdata/logs", "system/departments", "system/roles", "system/users", "system/menus", "system/permissions", "system/audit")));
         assertFalse(components.contains("assets/datasets"));
     }
 
@@ -53,32 +53,32 @@ class OrganizationNavigationTest {
         var f = fixture();
         grantUser(f, 10, "dept", 10, true, Set.of("system.department.read"));
         var components = components(f, "dept");
-        assertEquals(2, components.size());
-        assertTrue(components.containsAll(List.of("system", "system/departments")));
+        assertEquals(3, components.size());
+        assertTrue(components.containsAll(List.of("home", "system", "system/departments")));
     }
 
     @Test void platformGrantsOpenMatchingAssetPages() {
         var f = fixture();
         grantUser(f, 10, "operator", 10, true, Set.of("datasource.source.create", "workflow.task.execute"));
         var components = components(f, "operator");
-        assertEquals(4, components.size());
-        assertTrue(components.containsAll(List.of("assets", "assets/sources", "processing", "processing/tasks")));
+        assertEquals(5, components.size());
+        assertTrue(components.containsAll(List.of("home", "assets", "assets/sources", "processing", "processing/tasks")));
     }
 
     @Test void taskGrantOpensProcessingPageOnly() {
         var f = fixture();
         grantUser(f, 10, "task", 10, true, Set.of("workflow.task.read"));
         var components = components(f, "task");
-        assertEquals(2, components.size());
-        assertTrue(components.containsAll(List.of("processing", "processing/tasks")));
+        assertEquals(3, components.size());
+        assertTrue(components.containsAll(List.of("home", "processing", "processing/tasks")));
     }
 
     @Test void askDataGrantOpensCorrespondingAskDataMenu() {
         var f = fixture();
         grantUser(f, 10, "ask_kb", 10, true, Set.of("askdata.knowledge.read"));
         var components = components(f, "ask_kb");
-        assertEquals(2, components.size());
-        assertTrue(components.containsAll(List.of("askdata", "askdata/knowledge")));
+        assertEquals(3, components.size());
+        assertTrue(components.containsAll(List.of("home", "askdata", "askdata/knowledge")));
     }
 
     @Test void legacyDatasetMenuAndPermissionsAreRemoved() {

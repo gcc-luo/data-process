@@ -64,7 +64,7 @@ public class SecurityConfiguration {
         return http.authorizeHttpRequests(auth -> auth
                 .requestMatchers("/", "/index.html", "/favicon.svg", "/favicon.ico", "/assets/**", "/images/**").permitAll()
                 .requestMatchers("/api/health", "/api/csrf", "/api/login", "/api/captcha").permitAll()
-                .requestMatchers("/api/session", "/api/session/**", "/api/navigation", "/api/logout").authenticated()
+                .requestMatchers("/api/session", "/api/session/**", "/api/navigation", "/api/home/**", "/api/logout").authenticated()
                 .requestMatchers("/api/**").access(permissions)
                 .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
