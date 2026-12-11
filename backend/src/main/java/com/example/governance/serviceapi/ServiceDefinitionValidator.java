@@ -58,6 +58,7 @@ public final class ServiceDefinitionValidator {
             case "POSTGRESQL" -> ServiceQueryCompiler.Engine.POSTGRESQL;
             case "ORACLE" -> ServiceQueryCompiler.Engine.ORACLE;
             case "SQLSERVER" -> ServiceQueryCompiler.Engine.SQLSERVER;
+            case "DAMENG" -> ServiceQueryCompiler.Engine.DAMENG;
             default -> throw new IllegalArgumentException("不支持的数据源类型: " + sourceType);
         };
     }

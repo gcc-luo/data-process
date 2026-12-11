@@ -6,11 +6,12 @@ const profiles = [
   { id: 'MYSQL:5.x', type: 'MYSQL', displayName: 'MySQL 5.x', defaultPort: 3306, extraFields: [], extraParams: [] },
   { id: 'MYSQL:8.x', type: 'MYSQL', displayName: 'MySQL 8.x', defaultPort: 3306, extraFields: [], extraParams: [{ key: 'serverTimezone' }] },
   { id: 'ORACLE:11g', type: 'ORACLE', displayName: 'Oracle 11g', defaultPort: 1521, extraFields: [{ key: 'connectType', label: '连接方式', options: ['SID', 'SERVICE'], defaultValue: 'SID' }], extraParams: [] },
-  { id: 'ORACLE:12c+', type: 'ORACLE', displayName: 'Oracle 12c 及以上', defaultPort: 1521, extraFields: [{ key: 'connectType', label: '连接方式', options: ['SID', 'SERVICE'], defaultValue: 'SERVICE' }], extraParams: [] }
+  { id: 'ORACLE:12c+', type: 'ORACLE', displayName: 'Oracle 12c 及以上', defaultPort: 1521, extraFields: [{ key: 'connectType', label: '连接方式', options: ['SID', 'SERVICE'], defaultValue: 'SERVICE' }], extraParams: [] },
+  { id: 'DAMENG:general', type: 'DAMENG', displayName: '达梦 DM8', defaultPort: 5236, extraFields: [], extraParams: [] }
 ]
 
 test('profileTypes deduplicates with labels', () => {
-  assert.deepEqual(profileTypes(profiles), [{ value: 'MYSQL', label: 'MySQL' }, { value: 'ORACLE', label: 'Oracle' }])
+  assert.deepEqual(profileTypes(profiles), [{ value: 'MYSQL', label: 'MySQL' }, { value: 'ORACLE', label: 'Oracle' }, { value: 'DAMENG', label: '达梦 DM8' }])
   assert.deepEqual(profileTypes([]), [])
   assert.deepEqual(profileTypes(null), [])
 })
@@ -22,10 +23,11 @@ test('defaultForm carries port and extra field defaults', () => {
   assert.deepEqual(defaultForm(profiles[2]), { profileId: 'ORACLE:11g', port: 1521, options: { connectType: 'SID' } })
   assert.deepEqual(defaultForm(profiles[0]), { profileId: 'MYSQL:5.x', port: 3306, options: {} })
 })
-test('databaseLabel follows oracle connect type', () => {
+test('databaseLabel follows oracle connect type and dameng schema', () => {
   assert.equal(databaseLabel(profiles[2], {}), 'SID')
   assert.equal(databaseLabel(profiles[3], { connectType: 'SID' }), 'SID')
   assert.equal(databaseLabel(profiles[3], {}), '服务名')
+  assert.equal(databaseLabel(profiles[4], {}), '模式')
   assert.equal(databaseLabel(profiles[0], {}), '数据库')
 })
 test('driversForType filters by dbType', () => {

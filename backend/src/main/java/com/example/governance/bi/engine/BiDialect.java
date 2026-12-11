@@ -29,7 +29,7 @@ public enum BiDialect {
         if (sourceType == null) return POSTGRESQL;
         return switch (sourceType.toUpperCase(Locale.ROOT)) {
             case "MYSQL", "MARIADB", "DORIS", "STARROCKS" -> MYSQL;
-            case "POSTGRESQL", "PG", "KINGBASE", "DM" -> POSTGRESQL;
+            case "POSTGRESQL", "PG", "KINGBASE", "DM", "DAMENG" -> POSTGRESQL;
             case "ORACLE" -> ORACLE;
             case "SQLSERVER", "MSSQL" -> SQLSERVER;
             case "H2" -> H2;

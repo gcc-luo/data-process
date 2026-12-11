@@ -14,7 +14,7 @@ interface PreviewPagination {
         String product = metadata.getDatabaseProductName().toLowerCase(Locale.ROOT);
         if (product.contains("microsoft sql server")) return SqlServerPagination.INSTANCE;
         if (product.contains("oracle")) return OraclePagination.INSTANCE;
-        if (product.contains("mysql") || product.contains("postgresql") || product.equals("h2")) return LimitOffsetPagination.INSTANCE;
+        if (product.contains("mysql") || product.contains("postgresql") || product.equals("h2") || product.contains("dm dbms") || product.contains("dameng")) return LimitOffsetPagination.INSTANCE;
         throw new SQLException("不支持的数据预览分页数据库类型: " + metadata.getDatabaseProductName());
     }
 

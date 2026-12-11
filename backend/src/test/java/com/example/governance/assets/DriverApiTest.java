@@ -62,8 +62,8 @@ class DriverApiTest {
         mvc.perform(get("/api/drivers").session(session)).andExpect(status().isForbidden());
         grant("datasource.driver.read");
         mvc.perform(get("/api/drivers").session(session)).andExpect(status().isOk())
-            .andExpect(jsonPath("$.length()").value(6))
-            .andExpect(jsonPath("$[?(@.builtin==true)]", org.hamcrest.Matchers.hasSize(6)));
+            .andExpect(jsonPath("$.length()").value(7))
+            .andExpect(jsonPath("$[?(@.builtin==true)]", org.hamcrest.Matchers.hasSize(7)));
     }
     @Test void uploadListAndDeleteUploadedDriverWithAudit() throws Exception {
         grant("datasource.driver.read", "datasource.driver.upload", "datasource.driver.delete");
@@ -73,9 +73,9 @@ class DriverApiTest {
             .andExpect(status().isCreated()).andExpect(jsonPath("$.id").isNumber()).andReturn();
         long id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(created.getResponse().getContentAsString()).get("id").asLong();
         mvc.perform(get("/api/drivers").session(session)).andExpect(status().isOk())
-            .andExpect(jsonPath("$[6].name").value("H2 测试驱动"))
-            .andExpect(jsonPath("$[6].builtin").value(false))
-            .andExpect(jsonPath("$[6].uploadedBy").value(10));
+            .andExpect(jsonPath("$[7].name").value("H2 测试驱动"))
+            .andExpect(jsonPath("$[7].builtin").value(false))
+            .andExpect(jsonPath("$[7].uploadedBy").value(10));
         org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='driver.upload' AND actor_id=10", Integer.class));
         mvc.perform(delete("/api/drivers/" + id).session(session).with(csrf())).andExpect(status().isNoContent());
         org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='driver.delete' AND actor_id=10", Integer.class));
@@ -122,11 +122,12 @@ class DriverApiTest {
         mvc.perform(get("/api/data-sources/profiles").session(session)).andExpect(status().isForbidden());
         grant("datasource.source.read");
         mvc.perform(get("/api/data-sources/profiles").session(session)).andExpect(status().isOk())
-            .andExpect(jsonPath("$.length()").value(6))
-            .andExpect(jsonPath("$[1].id").value("MYSQL:8.x"))
-            .andExpect(jsonPath("$[1].extraParams[?(@.key=='allowPublicKeyRetrieval')]").exists())
-            .andExpect(jsonPath("$[2].id").value("ORACLE:11g"))
-            .andExpect(jsonPath("$[2].extraFields[0].defaultValue").value("SID"));
+            .andExpect(jsonPath("$.length()").value(7))
+            .andExpect(jsonPath("$[0].id").value("DAMENG:general"))
+            .andExpect(jsonPath("$[2].id").value("MYSQL:8.x"))
+            .andExpect(jsonPath("$[2].extraParams[?(@.key=='allowPublicKeyRetrieval')]").exists())
+            .andExpect(jsonPath("$[3].id").value("ORACLE:11g"))
+            .andExpect(jsonPath("$[3].extraFields[0].defaultValue").value("SID"));
     }
     @Test void createWithProfileAndOptionsPersistsAndValidates() throws Exception {
         grant("datasource.source.read", "datasource.source.create");

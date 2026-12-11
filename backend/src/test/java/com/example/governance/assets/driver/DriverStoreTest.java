@@ -30,10 +30,11 @@ class DriverStoreTest {
         var f = fixture(dir);
         f.drivers.registerBuiltins();
         f.drivers.registerBuiltins();
-        assertEquals(6, f.jdbc.queryForObject("SELECT COUNT(*) FROM jdbc_drivers", Integer.class));
-        assertEquals(6, f.jdbc.queryForObject("SELECT COUNT(*) FROM jdbc_drivers WHERE builtin=TRUE", Integer.class));
+        assertEquals(7, f.jdbc.queryForObject("SELECT COUNT(*) FROM jdbc_drivers", Integer.class));
+        assertEquals(7, f.jdbc.queryForObject("SELECT COUNT(*) FROM jdbc_drivers WHERE builtin=TRUE", Integer.class));
         assertEquals(0, f.jdbc.queryForObject("SELECT COUNT(*) FROM jdbc_drivers WHERE version_label IS NULL", Integer.class));
         assertTrue(Files.exists(dir.resolve("builtin/builtin-mysql-5.jar")));
+        assertTrue(Files.exists(dir.resolve("builtin/builtin-dameng.jar")));
     }
     @Test void uploadDeduplicatesByShaAndValidatesInput(@TempDir Path dir) throws Exception {
         var f = fixture(dir);

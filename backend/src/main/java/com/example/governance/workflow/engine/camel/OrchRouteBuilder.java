@@ -272,7 +272,7 @@ public class OrchRouteBuilder extends RouteBuilder {
         String component = source.component();
 
         return switch (component) {
-            case "source.mysql", "source.postgresql", "source.oracle", "source.sqlserver" -> {
+            case "source.mysql", "source.postgresql", "source.oracle", "source.sqlserver", "source.dameng" -> {
                 yield applySqlRead(route, source, buildSourceSql(cfg), cfg.path("sourceId").asLong(),
                     cfg.path("fetchSize").asInt(500), true);
             }
@@ -530,7 +530,7 @@ public class OrchRouteBuilder extends RouteBuilder {
         if (dryRun) return route;
 
         return switch (component) {
-            case "sink.mysql", "sink.postgresql", "sink.oracle", "sink.sqlserver" -> {
+            case "sink.mysql", "sink.postgresql", "sink.oracle", "sink.sqlserver", "sink.dameng" -> {
                 long sourceId = cfg.path("sourceId").asLong();
                 DataSource ds = dataSources.get(sourceId);
                 if (ds == null) {

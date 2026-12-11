@@ -32,7 +32,8 @@ public final class DriverStore {
         new Builtin("builtin-sqlserver", "Microsoft JDBC Driver for SQL Server", "SQLSERVER", "com.microsoft.sqlserver.jdbc.SQLServerDriver", "/drivers-builtin/builtin-sqlserver.jar"),
         new Builtin("builtin-postgresql", "PostgreSQL JDBC", "POSTGRESQL", "org.postgresql.Driver", "/drivers-builtin/builtin-postgresql.jar"),
         new Builtin("builtin-ojdbc8", "Oracle JDBC (ojdbc8)", "ORACLE", "oracle.jdbc.OracleDriver", "/drivers-builtin/builtin-ojdbc8.jar"),
-        new Builtin("builtin-ojdbc11", "Oracle JDBC (ojdbc11)", "ORACLE", "oracle.jdbc.OracleDriver", "/drivers-builtin/builtin-ojdbc11.jar"));
+        new Builtin("builtin-ojdbc11", "Oracle JDBC (ojdbc11)", "ORACLE", "oracle.jdbc.OracleDriver", "/drivers-builtin/builtin-ojdbc11.jar"),
+        new Builtin("builtin-dameng", "Dameng JDBC (DM8)", "DAMENG", "dm.jdbc.driver.DmDriver", "/drivers-builtin/builtin-dameng.jar"));
     public static final long MAX_JAR_BYTES = 50L * 1024 * 1024;
 
     public static final class DriverInUseException extends RuntimeException {

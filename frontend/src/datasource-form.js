@@ -1,4 +1,4 @@
-export const typeLabels = { MYSQL: 'MySQL', POSTGRESQL: 'PostgreSQL', ORACLE: 'Oracle', SQLSERVER: 'SQL Server' }
+export const typeLabels = { MYSQL: 'MySQL', POSTGRESQL: 'PostgreSQL', ORACLE: 'Oracle', SQLSERVER: 'SQL Server', DAMENG: '达梦 DM8' }
 
 export function profileTypes(profiles) {
   const seen = new Map()
@@ -13,6 +13,7 @@ export function defaultForm(profile) {
 }
 
 export function databaseLabel(profile, options) {
+  if (profile?.type === 'DAMENG') return '模式'
   if (profile?.type !== 'ORACLE') return '数据库'
   const fallback = (profile?.extraFields || []).find(f => f.key === 'connectType')?.defaultValue
   return (options?.connectType || fallback) === 'SID' ? 'SID' : '服务名'
