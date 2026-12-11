@@ -1,4 +1,4 @@
-export const typeLabels = { MYSQL: 'MySQL', POSTGRESQL: 'PostgreSQL', ORACLE: 'Oracle', SQLSERVER: 'SQL Server', DAMENG: '达梦 DM8' }
+export const typeLabels = { MYSQL: 'MySQL', POSTGRESQL: 'PostgreSQL', ORACLE: 'Oracle', SQLSERVER: 'SQL Server', DAMENG: '达梦 DM8', KINGBASE: '人大金仓' }
 
 export function profileTypes(profiles) {
   const seen = new Map()

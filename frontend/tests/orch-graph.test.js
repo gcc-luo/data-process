@@ -27,7 +27,9 @@ const COMPONENTS = [
     fields: [{ key: 'sourceId', type: 'source', required: true, tab: 'basic', dbType: 'MYSQL' }, { key: 'table', type: 'table', required: true, tab: 'basic' }, { key: 'writeMode', type: 'select', required: true, tab: 'basic', default: 'APPEND' }] },
   { type: 'sink.kafka', name: 'Kafka 输出', category: 'SINK', icon: 'kafka', color: 'green', enabled: false, inputPorts: [], outputPorts: [], fields: [] },
   { type: 'source.dameng', name: '达梦 DM8', category: 'SOURCE', icon: 'dameng', color: 'blue', enabled: true, inputPorts: [], outputPorts: [{ id: 'out', kind: 'DATA', maxConnections: -1 }], fields: [] },
-  { type: 'sink.dameng', name: '达梦 DM8 写入', category: 'SINK', icon: 'dameng', color: 'green', enabled: true, inputPorts: [{ id: 'in', kind: 'DATA', maxConnections: 1 }], outputPorts: [], fields: [] }
+  { type: 'sink.dameng', name: '达梦 DM8 写入', category: 'SINK', icon: 'dameng', color: 'green', enabled: true, inputPorts: [{ id: 'in', kind: 'DATA', maxConnections: 1 }], outputPorts: [], fields: [] },
+  { type: 'source.kingbase', name: '人大金仓', category: 'SOURCE', icon: 'kingbase', color: 'blue', enabled: true, inputPorts: [], outputPorts: [{ id: 'out', kind: 'DATA', maxConnections: -1 }], fields: [] },
+  { type: 'sink.kingbase', name: '人大金仓写入', category: 'SINK', icon: 'kingbase', color: 'green', enabled: true, inputPorts: [{ id: 'in', kind: 'DATA', maxConnections: 1 }], outputPorts: [], fields: [] }
 ]
 const byType = indexComponents(COMPONENTS)
 
@@ -108,6 +110,8 @@ test('configSummary produces readable subtitles', () => {
   assert.equal(configSummary(byType.get('sink.mysql'), { table: 'dst', writeMode: 'UPSERT' }), 'dst · UPSERT')
   assert.equal(configSummary(byType.get('source.dameng'), { readMode: 'TABLE', table: 'SYSDBA.T1' }), 'SYSDBA.T1')
   assert.equal(configSummary(byType.get('sink.dameng'), { table: 'SYSDBA.T2', writeMode: 'APPEND' }), 'SYSDBA.T2 · 追加')
+  assert.equal(configSummary(byType.get('source.kingbase'), { readMode: 'TABLE', table: 'public.t1' }), 'public.t1')
+  assert.equal(configSummary(byType.get('sink.kingbase'), { table: 'public.t2', writeMode: 'UPSERT' }), 'public.t2 · UPSERT')
   assert.equal(configSummary(byType.get('transform.field-map'), { mappings: [{}, {}] }), '2 条映射')
 })
 

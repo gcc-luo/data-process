@@ -7,11 +7,12 @@ const profiles = [
   { id: 'MYSQL:8.x', type: 'MYSQL', displayName: 'MySQL 8.x', defaultPort: 3306, extraFields: [], extraParams: [{ key: 'serverTimezone' }] },
   { id: 'ORACLE:11g', type: 'ORACLE', displayName: 'Oracle 11g', defaultPort: 1521, extraFields: [{ key: 'connectType', label: '连接方式', options: ['SID', 'SERVICE'], defaultValue: 'SID' }], extraParams: [] },
   { id: 'ORACLE:12c+', type: 'ORACLE', displayName: 'Oracle 12c 及以上', defaultPort: 1521, extraFields: [{ key: 'connectType', label: '连接方式', options: ['SID', 'SERVICE'], defaultValue: 'SERVICE' }], extraParams: [] },
-  { id: 'DAMENG:general', type: 'DAMENG', displayName: '达梦 DM8', defaultPort: 5236, extraFields: [], extraParams: [] }
+  { id: 'DAMENG:general', type: 'DAMENG', displayName: '达梦 DM8', defaultPort: 5236, extraFields: [], extraParams: [] },
+  { id: 'KINGBASE:general', type: 'KINGBASE', displayName: '人大金仓 (KingbaseES)', defaultPort: 54321, extraFields: [], extraParams: [] }
 ]
 
 test('profileTypes deduplicates with labels', () => {
-  assert.deepEqual(profileTypes(profiles), [{ value: 'MYSQL', label: 'MySQL' }, { value: 'ORACLE', label: 'Oracle' }, { value: 'DAMENG', label: '达梦 DM8' }])
+  assert.deepEqual(profileTypes(profiles), [{ value: 'MYSQL', label: 'MySQL' }, { value: 'ORACLE', label: 'Oracle' }, { value: 'DAMENG', label: '达梦 DM8' }, { value: 'KINGBASE', label: '人大金仓' }])
   assert.deepEqual(profileTypes([]), [])
   assert.deepEqual(profileTypes(null), [])
 })

@@ -75,7 +75,8 @@ public final class BiSqlGuard {
             "XP_CMDSHELL", "UTL_HTTP", "UTL_FILE", "UTL_TCP", "UTL_INADDR",
             "DBMS_PIPE", "DBMS_SQL", "DBMS_LOB", "DBMS_SCHEDULER",
             "OPENROWSET", "OPENDATASOURCE", "OPENQUERY", "SP_OACREATE", "SP_EXECUTESQL",
-            "SYSTEM", "EXEC", "EVAL", "WAITFOR");
+            "SYSTEM", "EXEC", "EVAL", "WAITFOR",
+            "SYS_SLEEP", "SYS_READ_FILE", "SYS_READ_BINARY_FILE", "SYS_LS_DIR", "SYS_STAT_FILE");
     private static final Set<String> CALC_ALLOWED_FUNCTIONS = Set.of(
             "COALESCE", "NULLIF", "IFNULL", "ROUND", "ABS", "CEIL", "CEILING", "FLOOR", "MOD", "POWER",
             "UPPER", "LOWER", "SUBSTRING", "SUBSTR", "TRIM", "LTRIM", "RTRIM", "CONCAT", "LENGTH", "CHAR_LENGTH",

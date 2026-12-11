@@ -22,6 +22,7 @@ public interface ObjectDialect {
             case "SQLSERVER:general" -> new RelationalObjectDialect(RelationalObjectDialect.Engine.SQLSERVER);
             case "ORACLE:11g", "ORACLE:12c+" -> new RelationalObjectDialect(RelationalObjectDialect.Engine.ORACLE);
             case "DAMENG:general" -> new RelationalObjectDialect(RelationalObjectDialect.Engine.DAMENG);
+            case "KINGBASE:general" -> new RelationalObjectDialect(RelationalObjectDialect.Engine.KINGBASE);
             default -> throw new IllegalArgumentException("不支持的数据源版本");
         };
     }

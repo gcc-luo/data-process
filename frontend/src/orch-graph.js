@@ -211,9 +211,9 @@ export function configSummary(component, config = {}) {
   const c = config || {}
   const brief = (t, fb) => { const s = t || fb; return s.length > 26 ? s.slice(0, 26) + '…' : s }
   switch (component?.type) {
-    case 'source.mysql': case 'source.postgresql': case 'source.oracle': case 'source.sqlserver': case 'source.dameng':
+    case 'source.mysql': case 'source.postgresql': case 'source.oracle': case 'source.sqlserver': case 'source.dameng': case 'source.kingbase':
       return c.readMode === 'SQL' ? brief(c.sql, '未配置 SQL') : (c.table || '未配置表')
-    case 'sink.mysql': case 'sink.postgresql': case 'sink.oracle': case 'sink.sqlserver': case 'sink.dameng':
+    case 'sink.mysql': case 'sink.postgresql': case 'sink.oracle': case 'sink.sqlserver': case 'sink.dameng': case 'sink.kingbase':
       return `${c.table || '未配置表'} · ${c.writeMode === 'UPSERT' ? 'UPSERT' : '追加'}`
     case 'transform.sql': return brief(c.sql, '未配置 SQL')
     case 'transform.field-map': return `${(c.mappings || []).length} 条映射`

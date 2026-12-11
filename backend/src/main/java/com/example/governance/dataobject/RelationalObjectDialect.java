@@ -5,18 +5,18 @@ import java.util.stream.Collectors;
 
 /** Conservative cross-database type subset; rejects unrecognized identifiers and types. */
 final class RelationalObjectDialect implements ObjectDialect {
-    enum Engine { MYSQL, POSTGRESQL, ORACLE, SQLSERVER, DAMENG }
+    enum Engine { MYSQL, POSTGRESQL, ORACLE, SQLSERVER, DAMENG, KINGBASE }
     private final Engine engine;
     RelationalObjectDialect(Engine engine) { this.engine = engine; }
     @Override public Set<String> supportedTypes() { return switch (engine) {
         case MYSQL -> Set.of("VARCHAR", "CHAR", "INT", "BIGINT", "DECIMAL", "DATE", "DATETIME");
-        case POSTGRESQL -> Set.of("VARCHAR", "CHAR", "INTEGER", "BIGINT", "NUMERIC", "DATE", "TIMESTAMP");
+        case POSTGRESQL, KINGBASE -> Set.of("VARCHAR", "CHAR", "INTEGER", "BIGINT", "NUMERIC", "DATE", "TIMESTAMP");
         case SQLSERVER -> Set.of("VARCHAR", "CHAR", "INT", "BIGINT", "DECIMAL", "DATE", "DATETIME2");
         case ORACLE -> Set.of("VARCHAR2", "CHAR", "NUMBER", "DATE", "TIMESTAMP");
         case DAMENG -> Set.of("VARCHAR", "CHAR", "INT", "BIGINT", "DECIMAL", "DATE", "TIMESTAMP");
     }; }
     @Override public String quoteIdentifier(String value) {
-        int max = engine == Engine.ORACLE ? 30 : engine == Engine.POSTGRESQL ? 63 : (engine == Engine.SQLSERVER || engine == Engine.DAMENG) ? 128 : 64;
+        int max = engine == Engine.ORACLE ? 30 : (engine == Engine.POSTGRESQL || engine == Engine.KINGBASE) ? 63 : (engine == Engine.SQLSERVER || engine == Engine.DAMENG) ? 128 : 64;
         if (value == null || value.length() > max || !value.matches("[A-Za-z_][A-Za-z0-9_]*")) throw new IllegalArgumentException("数据库标识符无效");
         String mark = engine == Engine.MYSQL ? "`" : "\"";
         return mark + value + mark;

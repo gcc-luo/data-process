@@ -59,6 +59,7 @@ public final class ServiceDefinitionValidator {
             case "ORACLE" -> ServiceQueryCompiler.Engine.ORACLE;
             case "SQLSERVER" -> ServiceQueryCompiler.Engine.SQLSERVER;
             case "DAMENG" -> ServiceQueryCompiler.Engine.DAMENG;
+            case "KINGBASE" -> ServiceQueryCompiler.Engine.KINGBASE;
             default -> throw new IllegalArgumentException("不支持的数据源类型: " + sourceType);
         };
     }

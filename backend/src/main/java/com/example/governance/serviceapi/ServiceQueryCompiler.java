@@ -8,7 +8,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 public final class ServiceQueryCompiler {
-    public enum Engine { MYSQL, POSTGRESQL, ORACLE, SQLSERVER, DAMENG }
+    public enum Engine { MYSQL, POSTGRESQL, ORACLE, SQLSERVER, DAMENG, KINGBASE }
     public record Table(Engine engine, String catalog, String schema, String table, Set<String> fields) {}
     public record Query(String countSql, List<Object> countValues, String pageSql, List<Object> pageValues, List<String> columns) {}
     private ServiceQueryCompiler() {}
@@ -58,7 +58,7 @@ public final class ServiceQueryCompiler {
         var pagedValues = new ArrayList<>(values);
         String paged;
         switch (table.engine()) {
-            case MYSQL, POSTGRESQL, DAMENG -> {
+            case MYSQL, POSTGRESQL, DAMENG, KINGBASE -> {
                 paged = base + " LIMIT ? OFFSET ?"; pagedValues.add(request.size()); pagedValues.add(offset);
             }
             case SQLSERVER -> {

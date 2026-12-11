@@ -229,7 +229,7 @@ public final class SqlReadOnlyValidator {
         String base = validated.baseSql();
         String paged;
         switch (engine) {
-            case MYSQL, POSTGRESQL, DAMENG -> {
+            case MYSQL, POSTGRESQL, DAMENG, KINGBASE -> {
                 paged = base + " LIMIT ? OFFSET ?";
                 values.add(request.size());
                 values.add(offset);
@@ -527,7 +527,7 @@ public final class SqlReadOnlyValidator {
         if (quoted) return name.equals(expected);
         return switch (engine) {
             case ORACLE, DAMENG -> name.toUpperCase(Locale.ROOT).equals(expected);
-            case POSTGRESQL -> name.toLowerCase(Locale.ROOT).equals(expected);
+            case POSTGRESQL, KINGBASE -> name.toLowerCase(Locale.ROOT).equals(expected);
             case MYSQL -> name.equals(expected);
             case SQLSERVER -> name.equalsIgnoreCase(expected);
         };
@@ -536,7 +536,7 @@ public final class SqlReadOnlyValidator {
     private static String canonicalKey(String name, ServiceQueryCompiler.Engine engine) {
         return switch (engine) {
             case ORACLE, DAMENG -> name.toUpperCase(Locale.ROOT);
-            case POSTGRESQL, SQLSERVER -> name.toLowerCase(Locale.ROOT);
+            case POSTGRESQL, SQLSERVER, KINGBASE -> name.toLowerCase(Locale.ROOT);
             case MYSQL -> name;
         };
     }
@@ -546,7 +546,7 @@ public final class SqlReadOnlyValidator {
         return switch (engine) {
             case MYSQL -> raw.startsWith("`") && raw.endsWith("`");
             case SQLSERVER -> (raw.startsWith("[") && raw.endsWith("]")) || (raw.startsWith("\"") && raw.endsWith("\""));
-            case POSTGRESQL, ORACLE, DAMENG -> raw.startsWith("\"") && raw.endsWith("\"");
+            case POSTGRESQL, ORACLE, DAMENG, KINGBASE -> raw.startsWith("\"") && raw.endsWith("\"");
         };
     }
 

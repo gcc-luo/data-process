@@ -204,7 +204,7 @@ const distributions = computed(() => {
   if (!d) return list
 
   if (d.assets) {
-    const typeColors = { MYSQL: '#409eff', POSTGRESQL: '#67c23a', ORACLE: '#e6a23c', DAMENG: '#53a8ff', SQLSERVER: '#909399' }
+    const typeColors = { MYSQL: '#409eff', POSTGRESQL: '#67c23a', ORACLE: '#e6a23c', DAMENG: '#53a8ff', KINGBASE: '#13c2c2', SQLSERVER: '#909399' }
     const palette = ['#409eff', '#67c23a', '#e6a23c', '#53a8ff', '#909399']
     const sourceTotal = d.assets.dataSources || 0
     list.push({

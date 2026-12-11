@@ -4,7 +4,7 @@ import { dictionaryField } from '../src/components/dataobject/dictionary-field.j
 
 test('maps dictionary attributes and preserves comments per database', () => {
   const entry={code:'customer_name',name:'客户名称',meaning:'客户姓名',dataType:'varchar',length:30,precision:null}
-  for(const [source,type] of [['MYSQL','VARCHAR'],['POSTGRESQL','VARCHAR'],['ORACLE','VARCHAR2'],['DAMENG','VARCHAR']]) {
+  for(const [source,type] of [['MYSQL','VARCHAR'],['POSTGRESQL','VARCHAR'],['ORACLE','VARCHAR2'],['DAMENG','VARCHAR'],['KINGBASE','VARCHAR']]) {
     const result=dictionaryField(entry,source)
     assert.deepEqual(result.field,{name:'customer_name',type,length:30,scale:null,nullable:true,primaryKey:false,remarks:'客户姓名'})
     assert.equal(result.needsLength,false)
