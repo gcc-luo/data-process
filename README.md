@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <a href="#系统截图"><img src="docs/images/20-bi-dashboard.png" alt="数据治理平台 BI 仪表板界面" width="100%"></a>
+  <a href="#系统截图"><img src="docs/images/00-home.png" alt="数据治理平台首页工作台" width="100%"></a>
 </p>
 
 > 当前为 v0.1.0 开发版本，请勿用于生产。数据库与业务功能验证范围见[数据库验证记录](docs/verification/database-matrix.md)。
@@ -46,50 +46,73 @@
 
 ## 系统截图
 
-以下截图取自本地开发环境，使用演示数据展示各模块的主要界面。
+以下截图取自本地开发环境，严格按照平台一级菜单与二级菜单结构展示各模块界面。
 
-### 登录与数据资产
+### 登录与首页
 
 <table>
     <tr>
         <td><img src="docs/images/01-login.png" alt="登录页"/><p align="center">登录页</p></td>
-        <td><img src="docs/images/02-datasources.png" alt="数据源管理"/><p align="center">数据源管理</p></td>
-    </tr>
-    <tr>
-        <td><img src="docs/images/03-datasets.png" alt="数据集管理"/><p align="center">数据集管理</p></td>
-        <td><img src="docs/images/04-drivers.png" alt="驱动管理"/><p align="center">驱动管理</p></td>
+        <td><img src="docs/images/00-home.png" alt="首页"/><p align="center">首页</p></td>
     </tr>
 </table>
 
-### 数据治理
+### 数据资产
 
 <table>
     <tr>
-        <td><img src="docs/images/11-dictionary.png" alt="数据字典"/><p align="center">数据字典</p></td>
-        <td><img src="docs/images/12-data-objects.png" alt="数据对象"/><p align="center">数据对象</p></td>
+        <td><img src="docs/images/02-datasources.png" alt="数据资产 / 数据源"/><p align="center">数据源</p></td>
+        <td><img src="docs/images/04-drivers.png" alt="数据资产 / 驱动管理"/><p align="center">驱动管理</p></td>
     </tr>
     <tr>
-        <td><img src="docs/images/13-master-data.png" alt="主数据"/><p align="center">主数据</p></td>
-        <td><img src="docs/images/14-processing-tasks.png" alt="处理任务"/><p align="center">处理任务</p></td>
+        <td><img src="docs/images/11-dictionary.png" alt="数据资产 / 数据字典"/><p align="center">数据字典</p></td>
+        <td><img src="docs/images/12-data-objects.png" alt="数据资产 / 数据对象"/><p align="center">数据对象</p></td>
     </tr>
     <tr>
-        <td><img src="docs/images/15-realtime.png" alt="实时同步"/><p align="center">实时同步</p></td>
-        <td><img src="docs/images/16-services.png" alt="数据服务"/><p align="center">数据服务</p></td>
-    </tr>
-    <tr>
-        <td colspan="2"><img src="docs/images/19-task-studio.png" alt="任务编排画布"/><p align="center">任务编排画布</p></td>
+        <td colspan="2"><img src="docs/images/13-master-data.png" alt="数据资产 / 主数据"/><p align="center">主数据</p></td>
     </tr>
 </table>
 
-### 分析与智能
+### 数据处理
 
 <table>
     <tr>
-        <td><img src="docs/images/17-bi-screens.png" alt="数据大屏"/><p align="center">数据大屏</p></td>
-        <td><img src="docs/images/18-askdata.png" alt="智能问数"/><p align="center">智能问数</p></td>
+        <td><img src="docs/images/14-processing-tasks.png" alt="数据处理 / 处理任务"/><p align="center">处理任务</p></td>
+        <td><img src="docs/images/19-task-studio.png" alt="数据处理 / 处理任务 · 任务编排画布"/><p align="center">处理任务 · 任务编排画布</p></td>
+    </tr>
+</table>
+
+### 数据服务
+
+<table>
+    <tr>
+        <td><img src="docs/images/16-services.png" alt="数据服务 / 服务管理"/><p align="center">服务管理</p></td>
+        <td><img src="docs/images/21-service-spaces.png" alt="数据服务 / 服务空间"/><p align="center">服务空间</p></td>
+    </tr>
+</table>
+
+### 数据大屏
+
+<table>
+    <tr>
+        <td><img src="docs/images/20-bi-dashboard.png" alt="数据大屏 / 仪表板"/><p align="center">仪表板</p></td>
+        <td><img src="docs/images/17-bi-screens.png" alt="数据大屏 / 数据大屏"/><p align="center">数据大屏</p></td>
     </tr>
     <tr>
-        <td colspan="2"><img src="docs/images/20-bi-dashboard.png" alt="BI 仪表板"/><p align="center">BI 仪表板</p></td>
+        <td colspan="2"><img src="docs/images/22-bi-datasets.png" alt="数据大屏 / 数据集"/><p align="center">数据集</p></td>
+    </tr>
+</table>
+
+### 智能问数
+
+<table>
+    <tr>
+        <td><img src="docs/images/18-askdata.png" alt="智能问数 / 智能问数"/><p align="center">智能问数</p></td>
+        <td><img src="docs/images/23-askdata-knowledge.png" alt="智能问数 / 知识库"/><p align="center">知识库</p></td>
+    </tr>
+    <tr>
+        <td><img src="docs/images/24-askdata-models.png" alt="智能问数 / 模型管理"/><p align="center">模型管理</p></td>
+        <td><img src="docs/images/25-askdata-logs.png" alt="智能问数 / 问答日志"/><p align="center">问答日志</p></td>
     </tr>
 </table>
 
@@ -97,16 +120,16 @@
 
 <table>
     <tr>
-        <td><img src="docs/images/05-departments.png" alt="部门管理"/><p align="center">部门管理</p></td>
-        <td><img src="docs/images/06-roles.png" alt="角色管理"/><p align="center">角色管理</p></td>
+        <td><img src="docs/images/05-departments.png" alt="系统管理 / 部门管理"/><p align="center">部门管理</p></td>
+        <td><img src="docs/images/06-roles.png" alt="系统管理 / 角色管理"/><p align="center">角色管理</p></td>
     </tr>
     <tr>
-        <td><img src="docs/images/07-users.png" alt="用户管理"/><p align="center">用户管理</p></td>
-        <td><img src="docs/images/08-menus.png" alt="菜单管理"/><p align="center">菜单管理</p></td>
+        <td><img src="docs/images/07-users.png" alt="系统管理 / 用户管理"/><p align="center">用户管理</p></td>
+        <td><img src="docs/images/08-menus.png" alt="系统管理 / 菜单管理"/><p align="center">菜单管理</p></td>
     </tr>
     <tr>
-        <td><img src="docs/images/09-audit.png" alt="审计记录与详情"/><p align="center">审计记录与详情</p></td>
-        <td><img src="docs/images/10-permissions.png" alt="权限管理"/><p align="center">权限管理</p></td>
+        <td><img src="docs/images/09-audit.png" alt="系统管理 / 审计记录"/><p align="center">审计记录</p></td>
+        <td><img src="docs/images/10-permissions.png" alt="系统管理 / 权限管理"/><p align="center">权限管理</p></td>
     </tr>
 </table>
 
