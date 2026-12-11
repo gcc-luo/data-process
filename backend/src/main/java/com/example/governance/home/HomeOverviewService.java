@@ -55,24 +55,6 @@ public class HomeOverviewService {
             List<ProcessingTrendPoint> trend,
             List<RecentTaskRun> recentRuns) {}
 
-    public record RecentRealtimeJob(
-            long id,
-            String name,
-            String sourceName,
-            String targetName,
-            String state,
-            long processed,
-            int intervalSeconds,
-            String lastSuccess,
-            String lastError) {}
-
-    public record RealtimeSummary(
-            long totalJobs,
-            long runningJobs,
-            long stoppedJobs,
-            long errorJobs,
-            List<RecentRealtimeJob> recentJobs) {}
-
     public record ServiceTrendPoint(String date, long calls, long avgLatencyMs, Double successRate) {}
 
     public record RecentServiceItem(
@@ -153,7 +135,6 @@ public class HomeOverviewService {
             List<String> allowedModules,
             AssetsSummary assets,
             ProcessingSummary processing,
-            RealtimeSummary realtime,
             ServicesSummary services,
             BiSummary bi,
             AskDataSummary askdata,
@@ -183,8 +164,6 @@ public class HomeOverviewService {
         AssetsSummary assets = moduleSet.contains("assets") ? loadAssets() : null;
         ProcessingSummary processing = moduleSet.contains("processing")
                 ? loadProcessing(startDate, today, rangeStart, attentionItems) : null;
-        RealtimeSummary realtime = moduleSet.contains("realtime")
-                ? loadRealtime(attentionItems) : null;
         ServicesSummary services = moduleSet.contains("services")
                 ? loadServices(startDate, today, rangeStart, attentionItems) : null;
         BiSummary bi = moduleSet.contains("bi")
@@ -200,7 +179,6 @@ public class HomeOverviewService {
                 allowedModules,
                 assets,
                 processing,
-                realtime,
                 services,
                 bi,
                 askdata,
@@ -245,7 +223,6 @@ public class HomeOverviewService {
         List<String> modules = new ArrayList<>();
         if (hasAnyPrefix(granted, "datasource.")) modules.add("assets");
         if (hasAnyPrefix(granted, "workflow.task.")) modules.add("processing");
-        if (hasAnyPrefix(granted, "workflow.realtime.")) modules.add("realtime");
         if (hasAnyPrefix(granted, "service.")) modules.add("services");
         if (hasAnyPrefix(granted, "bi.")) modules.add("bi");
         if (hasAnyPrefix(granted, "askdata.")) modules.add("askdata");
@@ -367,59 +344,6 @@ public class HomeOverviewService {
                 overallRate,
                 trend,
                 limitedRuns);
-    }
-
-    private RealtimeSummary loadRealtime(List<AttentionItem> attentionItems) {
-        List<RecentRealtimeJob> allJobs = jdbc.query(
-                "SELECT j.id, j.name, s.name AS source_name, t.name AS target_name, "
-                        + "j.state, j.processed, j.interval_seconds, j.last_success, j.last_error "
-                        + "FROM realtime_jobs j "
-                        + "LEFT JOIN data_sources s ON s.id = j.source_id "
-                        + "LEFT JOIN data_sources t ON t.id = j.target_id "
-                        + "ORDER BY CASE WHEN j.state='ERROR' OR (j.last_error IS NOT NULL AND TRIM(j.last_error) <> '') THEN 0 "
-                        + "WHEN j.state='RUNNING' THEN 1 ELSE 2 END, j.id DESC",
-                (rs, row) -> new RecentRealtimeJob(
-                        rs.getLong("id"),
-                        rs.getString("name"),
-                        rs.getString("source_name") == null ? "—" : rs.getString("source_name"),
-                        rs.getString("target_name") == null ? "—" : rs.getString("target_name"),
-                        rs.getString("state"),
-                        rs.getLong("processed"),
-                        rs.getInt("interval_seconds"),
-                        formatTimestamp(rs.getTimestamp("last_success")),
-                        rs.getString("last_error")));
-
-        long total = allJobs.size();
-        long running = 0;
-        long stopped = 0;
-        long error = 0;
-        int attCount = 0;
-        for (RecentRealtimeJob job : allJobs) {
-            boolean hasErr = "ERROR".equals(job.state()) || "FAILED".equals(job.state())
-                    || (job.lastError() != null && !job.lastError().isBlank());
-            if (hasErr) {
-                error++;
-                if (attCount < 3) {
-                    attentionItems.add(new AttentionItem(
-                            "realtime",
-                            "danger",
-                            "实时同步「" + job.name() + "」存在异常",
-                            job.sourceName() + " → " + job.targetName()
-                                    + (job.lastError() != null && !job.lastError().isBlank() ? " · " + job.lastError() : ""),
-                            "去处理",
-                            "realtime",
-                            null));
-                    attCount++;
-                }
-            } else if ("RUNNING".equals(job.state())) {
-                running++;
-            } else {
-                stopped++;
-            }
-        }
-
-        List<RecentRealtimeJob> limited = allJobs.size() > 8 ? allJobs.subList(0, 8) : allJobs;
-        return new RealtimeSummary(total, running, stopped, error, limited);
     }
 
     private ServicesSummary loadServices(

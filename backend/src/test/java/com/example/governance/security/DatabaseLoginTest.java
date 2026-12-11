@@ -42,13 +42,12 @@ class DatabaseLoginTest {
     @Test void changedPermissionsApplyImmediatelyAndRecreatedUserCannotReuseSession() throws Exception {
         jdbc.update("INSERT INTO roles(id,name) VALUES (101,'test')");
         jdbc.update("INSERT INTO user_roles(user_id,role_id) VALUES (101,101)");
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (101,'workflow.workflow.validate')");
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (101,'workflow.task.read')");
         var session = (MockHttpSession) mvc.perform(post("/api/login").with(csrf()).param("username","alice").param("password","correct-password"))
                 .andExpect(status().isNoContent()).andReturn().getRequest().getSession(false);
-        String body = "{\"tasks\":[\"a\"],\"edges\":[]}";
-        mvc.perform(post("/api/workflows/validate").session(session).with(csrf()).contentType("application/json").content(body)).andExpect(status().isOk());
+        mvc.perform(get("/api/tasks").session(session)).andExpect(status().isOk());
         jdbc.update("DELETE FROM role_permissions WHERE role_id=101");
-        mvc.perform(post("/api/workflows/validate").session(session).with(csrf()).contentType("application/json").content(body)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/tasks").session(session)).andExpect(status().isForbidden());
         jdbc.update("DELETE FROM user_roles WHERE user_id=101");
         jdbc.update("DELETE FROM audit_events WHERE actor_id=101");
         jdbc.update("DELETE FROM users WHERE id=101");

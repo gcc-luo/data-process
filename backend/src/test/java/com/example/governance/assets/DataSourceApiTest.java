@@ -12,7 +12,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.example.governance.workflow.CamelTaskRunner;
-import com.example.governance.realtime.IncrementalSyncExecutor;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -27,11 +26,10 @@ class DataSourceApiTest {
     @MockitoBean DatabaseInspector inspector;
     @MockitoBean CamelTaskRunner runner;
     @MockitoBean ExecutionDataSourceProvider executionSources;
-    @MockitoBean IncrementalSyncExecutor incremental;
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder encoder;
     @BeforeEach void setup() {
-        jdbc.update("DELETE FROM audit_events"); jdbc.update("DELETE FROM task_node_runs"); jdbc.update("DELETE FROM task_runs"); jdbc.update("DELETE FROM workflow_node_attempts"); jdbc.update("DELETE FROM workflow_run_nodes"); jdbc.update("DELETE FROM workflow_runs"); jdbc.update("DELETE FROM workflow_schedules"); jdbc.update("DELETE FROM workflow_edges"); jdbc.update("DELETE FROM workflow_nodes"); jdbc.update("DELETE FROM workflow_versions"); jdbc.update("DELETE FROM workflow_definitions"); jdbc.update("DELETE FROM task_drafts"); jdbc.update("DELETE FROM task_watermarks"); jdbc.update("DELETE FROM task_schedules"); jdbc.update("DELETE FROM processing_task_versions"); jdbc.update("DELETE FROM processing_tasks"); jdbc.update("DELETE FROM object_service_invocations"); jdbc.update("DELETE FROM service_space_quota_windows"); jdbc.update("DELETE FROM service_space_grants"); jdbc.update("DELETE FROM service_space_keys"); jdbc.update("DELETE FROM service_spaces"); jdbc.update("DELETE FROM object_service_routes"); jdbc.update("DELETE FROM object_service_refs"); jdbc.update("DELETE FROM object_service_draft_refs"); jdbc.update("DELETE FROM object_service_versions"); jdbc.update("DELETE FROM object_services"); jdbc.update("DELETE FROM realtime_jobs"); jdbc.update("DELETE FROM data_sources"); jdbc.update("DELETE FROM user_roles"); jdbc.update("DELETE FROM role_permissions");
+        jdbc.update("DELETE FROM audit_events"); jdbc.update("DELETE FROM task_node_runs"); jdbc.update("DELETE FROM task_runs"); jdbc.update("DELETE FROM task_drafts"); jdbc.update("DELETE FROM task_watermarks"); jdbc.update("DELETE FROM task_schedules"); jdbc.update("DELETE FROM processing_task_versions"); jdbc.update("DELETE FROM processing_tasks"); jdbc.update("DELETE FROM object_service_invocations"); jdbc.update("DELETE FROM service_space_quota_windows"); jdbc.update("DELETE FROM service_space_grants"); jdbc.update("DELETE FROM service_space_keys"); jdbc.update("DELETE FROM service_spaces"); jdbc.update("DELETE FROM object_service_routes"); jdbc.update("DELETE FROM object_service_refs"); jdbc.update("DELETE FROM object_service_draft_refs"); jdbc.update("DELETE FROM object_service_versions"); jdbc.update("DELETE FROM object_services"); jdbc.update("DELETE FROM data_sources"); jdbc.update("DELETE FROM user_roles"); jdbc.update("DELETE FROM role_permissions");
         jdbc.update("DELETE FROM users"); jdbc.update("DELETE FROM roles"); jdbc.update("DELETE FROM departments");
         jdbc.update("INSERT INTO departments(id,name) VALUES (10,'test')");
         jdbc.update("INSERT INTO users(id,username,password_hash,department_id,enabled,security_version) VALUES (10,'manager',?,10,TRUE,'version')", encoder.encode("password"));
@@ -129,7 +127,7 @@ class DataSourceApiTest {
             .andExpect(status().isOk()).andExpect(jsonPath("$[0].name").value("orders"));
     }
     @Test void taskCreationRequiresPermissionAndValidConfiguration() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'datasource.source.read'),(10,'datasource.source.create'),(10,'datasource.source.update'),(10,'datasource.source.delete'),(10,'datasource.source.test'),(10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry')");
         var session = login();
         var created = mvc.perform(post("/api/data-sources").session(session).with(csrf()).contentType("application/json").content("""
             {"name":"tasks-db","profileId":"MYSQL:8.x","host":"localhost","port":3306,"database":"orders","username":"reader","password":"sensitive"}
@@ -143,97 +141,6 @@ class DataSourceApiTest {
         mvc.perform(post("/api/tasks").session(session).with(csrf()).contentType("application/json")
             .content("{\"name\":\"   \"}"))
             .andExpect(status().isBadRequest());
-    }
-    @Test void savesWorkflowWithPinnedTaskVersion() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");
-        jdbc.update("INSERT INTO processing_tasks(id,name,task_type,current_version) VALUES (10,'task','ORCH',1)");
-        jdbc.update("INSERT INTO processing_task_versions(task_id,version,configuration) VALUES (10,1,'{}')");
-        var session = login();
-        mvc.perform(post("/api/workflows").session(session).with(csrf()).contentType("application/json").content("""
-            {"name":"daily","nodes":[{"key":"a","taskId":10,"taskVersion":1}],"edges":[]}
-            """)).andExpect(status().isCreated()).andExpect(jsonPath("$.version").value(1));
-        mvc.perform(get("/api/workflows").session(session)).andExpect(status().isOk())
-            .andExpect(jsonPath("$[0].name").value("daily"));
-        org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='workflow.create' AND actor_id=10", Integer.class));
-    }
-    @Test void workflowRunCanBeSubmittedAndObserved() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");
-        jdbc.update("INSERT INTO processing_tasks(id,name,task_type,current_version) VALUES (10,'task','ORCH',1)");
-        jdbc.update("INSERT INTO processing_task_versions(task_id,version,configuration) VALUES (10,1,'{}')");
-        var session = login();
-        var created = mvc.perform(post("/api/workflows").session(session).with(csrf()).contentType("application/json").content("""
-            {"name":"daily","nodes":[{"key":"a","taskId":10,"taskVersion":1}],"edges":[]}
-            """)).andReturn();
-        long workflow = new com.fasterxml.jackson.databind.ObjectMapper().readTree(created.getResponse().getContentAsString()).get("id").asLong();
-        var submitted = mvc.perform(post("/api/workflows/" + workflow + "/runs").session(session).with(csrf()).contentType("application/json")
-            .content("{\"version\":1,\"businessDate\":\"2026-11-16\"}"))
-            .andExpect(status().isAccepted()).andReturn();
-        long run = new com.fasterxml.jackson.databind.ObjectMapper().readTree(submitted.getResponse().getContentAsString()).get("id").asLong();
-        for (int i = 0; i < 100 && !"SUCCEEDED".equals(jdbc.queryForObject("SELECT state FROM workflow_runs WHERE id=?", String.class, run)); i++) Thread.sleep(20);
-        mvc.perform(get("/api/runs/" + run).session(session)).andExpect(status().isOk())
-            .andExpect(jsonPath("$.state").value("SUCCEEDED")).andExpect(jsonPath("$.nodes[0].state").value("SUCCEEDED"));
-        verify(runner, times(1)).execute(any(), eq(java.time.LocalDate.of(2026, 11, 16)), any(), any());
-    }
-    @Test void failedRunCanBeRetriedWithAnotherAttempt() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");
-        jdbc.update("INSERT INTO processing_tasks(id,name,task_type,current_version) VALUES (10,'task','ORCH',1)");
-        jdbc.update("INSERT INTO processing_task_versions(task_id,version,configuration) VALUES (10,1,'{}')");
-        doThrow(new IllegalStateException()).doNothing().when(runner).execute(any(), any(), any(), any());
-        var session = login();
-        var created = mvc.perform(post("/api/workflows").session(session).with(csrf()).contentType("application/json").content("""
-            {"name":"daily","nodes":[{"key":"a","taskId":10,"taskVersion":1}],"edges":[]}
-            """)).andReturn();
-        long workflow = new com.fasterxml.jackson.databind.ObjectMapper().readTree(created.getResponse().getContentAsString()).get("id").asLong();
-        var submitted = mvc.perform(post("/api/workflows/" + workflow + "/runs").session(session).with(csrf()).contentType("application/json")
-            .content("{\"version\":1,\"businessDate\":\"2026-11-16\"}")).andExpect(status().isAccepted()).andReturn();
-        long run = new com.fasterxml.jackson.databind.ObjectMapper().readTree(submitted.getResponse().getContentAsString()).get("id").asLong();
-        for (int i = 0; i < 100 && !"FAILED".equals(jdbc.queryForObject("SELECT state FROM workflow_runs WHERE id=?", String.class, run)); i++) Thread.sleep(20);
-        mvc.perform(post("/api/runs/" + run + "/retry").session(session).with(csrf())).andExpect(status().isAccepted());
-        for (int i = 0; i < 100 && !"SUCCEEDED".equals(jdbc.queryForObject("SELECT state FROM workflow_runs WHERE id=?", String.class, run)); i++) Thread.sleep(20);
-        mvc.perform(get("/api/runs/" + run).session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("SUCCEEDED"))
-            .andExpect(jsonPath("$.nodes[0].attempts.length()").value(2)).andExpect(jsonPath("$.nodes[0].attempts[0].errorMessage").value("任务执行失败"));
-        org.junit.jupiter.api.Assertions.assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM workflow_node_attempts WHERE run_id=?", Integer.class, run));
-    }
-    @Test void scheduleCanBeCreatedAndPaused() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");
-        jdbc.update("INSERT INTO processing_tasks(id,name,task_type,current_version) VALUES (10,'task','ORCH',1)");
-        jdbc.update("INSERT INTO processing_task_versions(task_id,version,configuration) VALUES (10,1,'{}')");
-        var session = login();
-        var created = mvc.perform(post("/api/workflows").session(session).with(csrf()).contentType("application/json").content("""
-            {"name":"daily","nodes":[{"key":"a","taskId":10,"taskVersion":1}],"edges":[]}
-            """)).andReturn();
-        long workflow = new com.fasterxml.jackson.databind.ObjectMapper().readTree(created.getResponse().getContentAsString()).get("id").asLong();
-        var scheduled = mvc.perform(post("/api/workflows/" + workflow + "/schedules").session(session).with(csrf()).contentType("application/json")
-            .content("{\"version\":1,\"cron\":\"0 0 0 * * *\",\"zone\":\"Asia/Shanghai\"}"))
-            .andExpect(status().isCreated()).andReturn();
-        long id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(scheduled.getResponse().getContentAsString()).get("id").asLong();
-        mvc.perform(get("/api/schedules").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$[0].enabled").value(true));
-        mvc.perform(post("/api/schedules/" + id + "/enabled").session(session).with(csrf()).contentType("application/json").content("{\"enabled\":false}"))
-            .andExpect(status().isNoContent());
-        mvc.perform(get("/api/schedules").session(session)).andExpect(jsonPath("$[0].enabled").value(false));
-    }
-    @Test void backfillRequiresBusinessDateParametersAndCreatesOneRunPerDay() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");
-        // backfill 仍通过顶层 sourceParameters 检测业务日期；ORCH 解析忽略额外顶层字段，节点内用 :business_date 占位符
-        jdbc.update("INSERT INTO data_sources(id,name,source_type,version_profile,host,port,database_name,username,password_cipher) VALUES (1,'db','MYSQL','MYSQL:8.x','localhost',3306,'db','u','cipher')");
-        jdbc.update("INSERT INTO processing_tasks(id,name,task_type,current_version) VALUES (10,'task','ORCH',1)");
-        String orchWithDate = com.example.governance.workflow.OrchFixtures.dml(1, "UPDATE x SET day=:business_date");
-        orchWithDate = orchWithDate.substring(0, orchWithDate.length() - 1) + ",\"sourceParameters\":[{\"type\":\"BUSINESS_DATE\"}]}";
-        jdbc.update("INSERT INTO processing_task_versions(task_id,version,configuration) VALUES (10,1,?)", orchWithDate);
-        var session = login();
-        var created = mvc.perform(post("/api/workflows").session(session).with(csrf()).contentType("application/json").content("""
-            {"name":"daily","nodes":[{"key":"a","taskId":10,"taskVersion":1}],"edges":[]}
-            """)).andReturn();
-        long workflow = new com.fasterxml.jackson.databind.ObjectMapper().readTree(created.getResponse().getContentAsString()).get("id").asLong();
-        mvc.perform(post("/api/workflows/" + workflow + "/backfill").session(session).with(csrf()).contentType("application/json")
-            .content("{\"version\":1,\"startDate\":\"2026-11-15\",\"endDate\":\"2026-11-16\"}"))
-            .andExpect(status().isAccepted()).andExpect(jsonPath("$.ids.length()").value(2));
-        org.junit.jupiter.api.Assertions.assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM workflow_runs", Integer.class));
-        jdbc.update("UPDATE processing_task_versions SET configuration='{}' WHERE task_id=10 AND version=1");
-        mvc.perform(post("/api/workflows/" + workflow + "/backfill").session(session).with(csrf()).contentType("application/json")
-            .content("{\"version\":1,\"startDate\":\"2026-11-15\",\"endDate\":\"2026-11-16\"}"))
-            .andExpect(status().isBadRequest());
-        for (int i=0;i<100 && jdbc.queryForObject("SELECT COUNT(*) FROM workflow_runs WHERE state IN ('PENDING','RUNNING')", Integer.class)>0;i++) Thread.sleep(20);
     }
     @Test void organizationManagementRequiresPermissionAndNeverReturnsPassword() throws Exception {
         var session = login();
@@ -249,55 +156,13 @@ class DataSourceApiTest {
             .andExpect(jsonPath("$.users[?(@.username=='alice')].password").doesNotExist());
         org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='user.create'", Integer.class));
     }
-    @Test void realtimeJobCanBeStartedAndStoppedByAuthorizedUser() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");
-        jdbc.update("INSERT INTO data_sources(id,name,source_type,version_profile,host,port,database_name,username,password_cipher) VALUES (15,'source','MYSQL','MYSQL:8.x','localhost',3306,'db','u','cipher'),(16,'target','MYSQL','MYSQL:8.x','localhost',3306,'db','u','cipher')");
-        var session = login();
-        var response = mvc.perform(post("/api/realtime-jobs").session(session).with(csrf()).contentType("application/json").content("""
-          {"name":"incremental","config":{"sourceId":15,"targetId":16,"intervalSeconds":10,"mapping":{"sourceTable":"src","targetTable":"dst","sourceColumns":["id"],"targetColumns":["id"],"watermarkColumn":"seq","tieColumn":"id","targetKeys":["id"],"watermarkType":"LONG","batchSize":100}}}
-          """)).andExpect(status().isCreated()).andReturn();
-        long id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.getResponse().getContentAsString()).get("id").asLong();
-        mvc.perform(post("/api/realtime-jobs/" + id + "/start").session(session).with(csrf())).andExpect(status().isNoContent());
-        mvc.perform(get("/api/realtime-jobs").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$[0].state").value("RUNNING"));
-        mvc.perform(post("/api/realtime-jobs/" + id + "/stop").session(session).with(csrf())).andExpect(status().isNoContent());
-        mvc.perform(get("/api/realtime-jobs").session(session)).andExpect(jsonPath("$[0].state").value("STOPPED"));
-    }
-    @Test void workflowAndTaskCanReceiveNewImmutableVersions() throws Exception {
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");
-        jdbc.update("INSERT INTO data_sources(id,name,source_type,version_profile,host,port,database_name,username,password_cipher) VALUES (15,'db','MYSQL','MYSQL:8.x','localhost',3306,'db','u','cipher')");
-        var session = login();
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'workflow.task.publish')");
-        var task = mvc.perform(post("/api/tasks").session(session).with(csrf()).contentType("application/json").content("""
-          {"name":"daily"}
-          """)).andExpect(status().isCreated()).andReturn();
-        var mapper = new com.fasterxml.jackson.databind.ObjectMapper(); long id = mapper.readTree(task.getResponse().getContentAsString()).get("id").asLong();
-        // 旧 POST /versions 已删除：草稿+发布产生不可变版本 1、2
-        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/tasks/" + id + "/draft").session(session).with(csrf()).contentType("application/json")
-          .content("{\"expectedRevision\":1,\"definition\":" + com.example.governance.workflow.OrchFixtures.dml(15, "UPDATE t SET x=1") + "}"))
-          .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2));
-        mvc.perform(post("/api/tasks/" + id + "/publish").session(session).with(csrf()).contentType("application/json").content("{\"expectedRevision\":2,\"comment\":\"v1\"}"))
-          .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
-        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/tasks/" + id + "/draft").session(session).with(csrf()).contentType("application/json")
-          .content("{\"expectedRevision\":2,\"definition\":" + com.example.governance.workflow.OrchFixtures.dml(15, "UPDATE t SET x=2") + "}"))
-          .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(3));
-        mvc.perform(post("/api/tasks/" + id + "/publish").session(session).with(csrf()).contentType("application/json").content("{\"expectedRevision\":3,\"comment\":\"v2\"}"))
-          .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
-        var created = mvc.perform(post("/api/workflows").session(session).with(csrf()).contentType("application/json")
-          .content("{\"name\":\"flow\",\"nodes\":[{\"key\":\"a\",\"taskId\":" + id + ",\"taskVersion\":1}],\"edges\":[]}"))
-          .andExpect(status().isCreated()).andReturn();
-        long workflow = mapper.readTree(created.getResponse().getContentAsString()).get("id").asLong();
-        mvc.perform(post("/api/workflows/" + workflow + "/versions").session(session).with(csrf()).contentType("application/json")
-          .content("{\"nodes\":[{\"key\":\"a\",\"taskId\":" + id + ",\"taskVersion\":2}],\"edges\":[]}"))
-          .andExpect(status().isCreated()).andExpect(jsonPath("$.version").value(2));
-        mvc.perform(get("/api/workflows/" + workflow + "/versions/1").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.nodes[0].taskVersion").value(1));
-    }
     @Test void standaloneTaskRunPinsVersionAndRequiresPermission() throws Exception {
         jdbc.update("INSERT INTO processing_tasks(id,name,task_type,current_version) VALUES (77,'single','ORCH',1)");
         jdbc.update("INSERT INTO processing_task_versions(task_id,version,configuration) VALUES (77,1,?)", com.example.governance.workflow.OrchFixtures.dml(1, "UPDATE t SET x=1"));
         var session = login();
         mvc.perform(post("/api/tasks/77/runs").session(session).with(csrf()).contentType("application/json").content("{\"version\":1,\"businessDate\":\"2026-11-16\"}"))
             .andExpect(status().isForbidden());
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");
+        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry')");
         var response = mvc.perform(post("/api/tasks/77/runs").session(session).with(csrf()).contentType("application/json").content("{\"version\":1,\"businessDate\":\"2026-11-16\"}"))
             .andExpect(status().isAccepted()).andReturn();
         long id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.getResponse().getContentAsString()).get("id").asLong();
@@ -316,18 +181,6 @@ class DataSourceApiTest {
         org.junit.jupiter.api.Assertions.assertEquals(before, jdbc.queryForObject("SELECT password_cipher FROM data_sources WHERE id=?", String.class, id));
         org.junit.jupiter.api.Assertions.assertEquals("updated", jdbc.queryForObject("SELECT name FROM data_sources WHERE id=?", String.class, id));
         org.junit.jupiter.api.Assertions.assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='datasource.update'", Integer.class));
-    }
-    @Test void workflowRunHistoryRequiresPermissionAndFiltersByDate() throws Exception {
-        jdbc.update("INSERT INTO processing_tasks(id,name,task_type,current_version) VALUES (77,'task','ORCH',1)");
-        jdbc.update("INSERT INTO processing_task_versions(task_id,version,configuration) VALUES (77,1,'{}')");
-        jdbc.update("INSERT INTO workflow_definitions(id,name,current_version) VALUES (77,'flow',1)");
-        jdbc.update("INSERT INTO workflow_versions(workflow_id,version) VALUES (77,1)");
-        jdbc.update("INSERT INTO workflow_runs(workflow_id,workflow_version,business_date,state,created_at) VALUES (77,1,DATE '2026-11-16','FAILED',CURRENT_TIMESTAMP)");
-        var session = login();
-        mvc.perform(get("/api/workflows/77/runs").session(session)).andExpect(status().isForbidden());
-        jdbc.update("INSERT INTO role_permissions(role_id,permission) VALUES (10,'workflow.task.read'),(10,'workflow.task.create'),(10,'workflow.task.update'),(10,'workflow.task.execute'),(10,'workflow.task.retry'),(10,'workflow.workflow.read'),(10,'workflow.workflow.create'),(10,'workflow.workflow.update'),(10,'workflow.workflow.execute'),(10,'workflow.workflow.retry'),(10,'workflow.workflow.validate'),(10,'workflow.schedule.read'),(10,'workflow.schedule.create'),(10,'workflow.schedule.update'),(10,'workflow.schedule.backfill'),(10,'workflow.realtime.read'),(10,'workflow.realtime.create'),(10,'workflow.realtime.update'),(10,'workflow.realtime.start'),(10,'workflow.realtime.stop')");
-        mvc.perform(get("/api/workflows/77/runs?state=FAILED&date=2026-11-16").session(session)).andExpect(status().isOk()).andExpect(jsonPath("$[0].state").value("FAILED"));
-        mvc.perform(get("/api/workflows/77/runs?state=OTHER").session(session)).andExpect(status().isBadRequest());
     }
     @Test void auditHistoryRequiresOrganizationPermissionAndSupportsActionFilter() throws Exception {
         var session = login();

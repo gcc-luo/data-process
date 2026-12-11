@@ -15,7 +15,7 @@ import java.util.Map;
 import javax.sql.DataSource;
 
 /** Runs only pre-authorized ORCH definitions. Connections are resolved by a trusted provider. */
-public final class CamelTaskRunner implements WorkflowWorker.TaskRunner, AutoCloseable {
+public final class CamelTaskRunner implements AutoCloseable {
     @FunctionalInterface public interface DataSourceProvider { DataSource get(long sourceId) throws Exception; }
     public static final int DEFAULT_MAX_ARTIFACT_ROWS = 50000;
     public record RunRequest(long taskId, Long runId, LocalDate businessDate, Map<String, Object> variables, boolean dryRun) {}
@@ -74,9 +74,9 @@ public final class CamelTaskRunner implements WorkflowWorker.TaskRunner, AutoClo
         }
     }
 
-    @Override public void execute(TaskVersionStore.Version task, LocalDate businessDate) throws Exception { execute(task, businessDate, new RunCancelContext(), ExecutionSinks.NOOP); }
+    public void execute(TaskVersionStore.Version task, LocalDate businessDate) throws Exception { execute(task, businessDate, new RunCancelContext(), ExecutionSinks.NOOP); }
     public void execute(TaskVersionStore.Version task, LocalDate businessDate, RunCancelContext cancel) throws Exception { execute(task, businessDate, cancel, ExecutionSinks.NOOP); }
-    @Override public void execute(TaskVersionStore.Version task, LocalDate businessDate, RunCancelContext cancel, ExecutionSinks sinks) throws Exception {
+    public void execute(TaskVersionStore.Version task, LocalDate businessDate, RunCancelContext cancel, ExecutionSinks sinks) throws Exception {
         execute(task, new RunRequest(task.taskId(), null, businessDate, Map.of(), false), cancel, sinks, null, 0, maxArtifactRows);
     }
 

@@ -12,7 +12,6 @@ import com.example.governance.bi.dataset.BiDatasetModels.UnionNode;
 import com.example.governance.bi.dataset.BiDatasetStore;
 import com.example.governance.bi.screen.BiScreenModels.SaveScreenRequest;
 import com.example.governance.bi.screen.BiScreenStore;
-import com.example.governance.realtime.IncrementalSyncExecutor;
 import com.example.governance.workflow.CamelTaskRunner;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -71,7 +70,6 @@ class BiShareAndExportTest {
     @MockitoBean DatabaseInspector inspector;
     @MockitoBean ExecutionDataSourceProvider executionSources;
     @MockitoBean CamelTaskRunner runner;
-    @MockitoBean IncrementalSyncExecutor incremental;
 
     private long sourceId;
     private long allowedDatasetId;

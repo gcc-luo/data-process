@@ -71,7 +71,7 @@ class HomeOverviewTest {
         var res7 = f.home.overview("admin_user", 7);
         assertEquals(7, res7.days());
         assertEquals("admin_user", res7.user().username());
-        assertEquals(List.of("assets", "processing", "realtime", "services", "bi", "askdata", "system"), res7.allowedModules());
+        assertEquals(List.of("assets", "processing", "services", "bi", "askdata", "system"), res7.allowedModules());
         assertEquals(0L, res7.assets().dataSources());
         assertEquals(7, res7.processing().trend().size());
         assertNull(res7.processing().successRate());
@@ -116,11 +116,6 @@ class HomeOverviewTest {
                 java.sql.Date.valueOf(LocalDate.now()), now, now, now,
                 java.sql.Date.valueOf(LocalDate.now()), now, now, now);
 
-        // Seed realtime job with error
-        f.jdbc.update(
-                "INSERT INTO realtime_jobs(id,name,source_id,target_id,config,interval_seconds,state,next_poll_epoch,processed,last_error) "
-                        + "VALUES (1,'会员同步',1,2,'{}',10,'ERROR',0,120,'连接超时')");
-
         // Seed object service & invocation
         f.jdbc.update(
                 "INSERT INTO object_services(id,name,owner_id,draft_json,draft_revision,published_version,state) "
@@ -157,7 +152,6 @@ class HomeOverviewTest {
         assertEquals(1L, adminView.assets().dataObjects());
         assertEquals(2L, adminView.processing().runsInRange());
         assertEquals(50.0, adminView.processing().successRate());
-        assertEquals(1L, adminView.realtime().errorJobs());
         assertEquals(2L, adminView.services().totalServices());
         assertEquals(1L, adminView.services().callsInRange());
         assertEquals(25L, adminView.services().avgLatencyMs());
@@ -177,7 +171,6 @@ class HomeOverviewTest {
         assertNotNull(biView.bi());
         assertNull(biView.assets());
         assertNull(biView.processing());
-        assertNull(biView.realtime());
         assertNull(biView.services());
         assertNull(biView.askdata());
         assertNull(biView.system());

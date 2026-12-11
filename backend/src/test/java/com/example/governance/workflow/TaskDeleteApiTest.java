@@ -35,19 +35,11 @@ class TaskDeleteApiTest {
         return (MockHttpSession) mvc.perform(post("/api/login").with(csrf()).param("username", "delete-user").param("password", "password")).andExpect(status().isNoContent()).andReturn().getRequest().getSession(false);
     }
 
-    @Test void deleteGuardsWorkflowReferencesAndCascadesRuns() throws Exception {
+    @Test void deleteCascadesRunsAttemptsAndLogs() throws Exception {
         var session = login();
-        jdbc.update("INSERT INTO processing_tasks(id,name,task_type,current_version) VALUES (641,'被引用','ORCH',1),(642,'可删除','ORCH',1)");
-        jdbc.update("INSERT INTO processing_task_versions(task_id,version,configuration) VALUES (641,1,'{}'),(642,1,'{}')");
-        jdbc.update("INSERT INTO workflow_definitions(id,name,current_version) VALUES (641,'wf',1)");
-        jdbc.update("INSERT INTO workflow_versions(workflow_id,version) VALUES (641,1)");
-        jdbc.update("INSERT INTO workflow_nodes(workflow_id,workflow_version,node_key,ordinal_no,task_id,task_version) VALUES (641,1,'n1',0,641,1)");
-        // 被工作流引用 → 409，且任务与版本完整保留
-        mvc.perform(delete("/api/tasks/641").session(session).with(csrf())).andExpect(status().isConflict())
-                .andExpect(result -> assertEquals("任务被工作流引用，不能删除", ((org.springframework.web.server.ResponseStatusException) result.getResolvedException()).getReason()));
-        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM processing_tasks WHERE id=641", Integer.class));
-        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM processing_task_versions WHERE task_id=641", Integer.class));
-        // 有运行历史但无引用 → 级联删除
+        jdbc.update("INSERT INTO processing_tasks(id,name,task_type,current_version) VALUES (642,'可删除','ORCH',1)");
+        jdbc.update("INSERT INTO processing_task_versions(task_id,version,configuration) VALUES (642,1,'{}')");
+        // 有运行历史 → 级联删除
         jdbc.update("INSERT INTO task_runs(id,task_id,task_version,business_date,state,created_at,attempt_no) VALUES (641,642,1,DATE '2026-11-20','SUCCEEDED',CURRENT_TIMESTAMP,1)");
         jdbc.update("INSERT INTO task_run_attempts(run_id,attempt_no,state,finished_at) VALUES (641,1,'SUCCEEDED',CURRENT_TIMESTAMP)");
         jdbc.update("INSERT INTO execution_logs(owner_type,owner_id,attempt_no,line_no,level,message) VALUES ('TASK_RUN',641,1,1,'INFO','x')");

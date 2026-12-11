@@ -15,7 +15,6 @@ import com.example.governance.bi.chart.BiChartModels.SaveDashboardRequest;
 import com.example.governance.bi.dataset.BiDatasetModels.DatasetField;
 import com.example.governance.bi.dataset.BiDatasetModels.SaveDatasetRequest;
 import com.example.governance.bi.dataset.BiDatasetModels.UnionNode;
-import com.example.governance.realtime.IncrementalSyncExecutor;
 import com.example.governance.workflow.CamelTaskRunner;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -67,7 +66,6 @@ class BiDashboardControllerTest {
     @MockitoBean DatabaseInspector inspector;
     @MockitoBean ExecutionDataSourceProvider executionSources;
     @MockitoBean CamelTaskRunner runner;
-    @MockitoBean IncrementalSyncExecutor incremental;
 
     private long sourceId;
 
@@ -85,14 +83,6 @@ class BiDashboardControllerTest {
         jdbc.update("DELETE FROM bi_dataset_groups");
         jdbc.update("DELETE FROM task_node_runs");
         jdbc.update("DELETE FROM task_runs");
-        jdbc.update("DELETE FROM workflow_node_attempts");
-        jdbc.update("DELETE FROM workflow_run_nodes");
-        jdbc.update("DELETE FROM workflow_runs");
-        jdbc.update("DELETE FROM workflow_schedules");
-        jdbc.update("DELETE FROM workflow_edges");
-        jdbc.update("DELETE FROM workflow_nodes");
-        jdbc.update("DELETE FROM workflow_versions");
-        jdbc.update("DELETE FROM workflow_definitions");
         jdbc.update("DELETE FROM task_drafts");
         jdbc.update("DELETE FROM task_watermarks");
         jdbc.update("DELETE FROM task_schedules");
@@ -108,7 +98,6 @@ class BiDashboardControllerTest {
         jdbc.update("DELETE FROM object_service_draft_refs");
         jdbc.update("DELETE FROM object_service_versions");
         jdbc.update("DELETE FROM object_services");
-        jdbc.update("DELETE FROM realtime_jobs");
         jdbc.update("DELETE FROM data_sources");
         jdbc.update("DELETE FROM user_roles");
         jdbc.update("DELETE FROM role_permissions");

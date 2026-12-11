@@ -101,21 +101,6 @@ const kpiCards = computed(() => {
       child: 'tasks'
     })
   }
-  if (d.realtime) {
-    cards.push({
-      key: 'realtime',
-      label: '实时同步',
-      icon: 'pulse',
-      tone: 'green',
-      main: `${d.realtime.runningJobs} / ${d.realtime.totalJobs}`,
-      unit: '运行中作业',
-      subLeft: `已停止 ${d.realtime.stoppedJobs}`,
-      subRight: d.realtime.errorJobs > 0 ? `异常 ${d.realtime.errorJobs}` : '运行正常',
-      subRightClass: d.realtime.errorJobs > 0 ? 'bad' : 'good',
-      section: 'realtime',
-      child: null
-    })
-  }
   if (d.services) {
     const rate = d.services.successRate
     cards.push({
@@ -182,7 +167,6 @@ watch(trendTabs, tabs => {
 const tableTabs = computed(() => {
   const tabs = []
   if (hasModule('processing')) tabs.push({ key: 'processing', label: '数据处理运行', section: 'processing', child: 'tasks' })
-  if (hasModule('realtime')) tabs.push({ key: 'realtime', label: '实时同步状态', section: 'realtime', child: null })
   if (hasModule('services')) tabs.push({ key: 'services', label: '热门数据服务', section: 'services', child: 'manage' })
   if (hasModule('system') && data.value?.system?.canReadAudit) {
     tabs.push({ key: 'system', label: '系统审计动态', section: 'system', child: 'audit' })
@@ -606,19 +590,6 @@ const taskStateTagType = state => ({
   PENDING: 'info'
 }[state] || 'info')
 
-const realtimeStateLabel = state => ({
-  RUNNING: '运行中',
-  STOPPED: '停止',
-  ERROR: '异常',
-  FAILED: '异常'
-}[state] || (state || '未知'))
-
-const realtimeStateTagType = (state, lastError) => {
-  if (state === 'ERROR' || state === 'FAILED' || (lastError && lastError.trim())) return 'danger'
-  if (state === 'RUNNING') return 'success'
-  return 'info'
-}
-
 const serviceStateLabel = (state, ver) => {
   if (state === 'PUBLISHED') return ver ? `已发布 v${ver}` : '已发布'
   if (state === 'OFFLINE') return '已下线'
@@ -840,32 +811,6 @@ onBeforeUnmount(() => {
                 </tr>
                 <tr v-if="!(data?.processing?.recentRuns || []).length">
                   <td colspan="7" class="empty-cell">暂无处理任务记录</td>
-                </tr>
-              </tbody>
-            </table>
-
-            <table v-else-if="tableTab === 'realtime'" class="ds-table">
-              <thead>
-                <tr>
-                  <th class="left-cell">同步作业</th>
-                  <th>同步链路</th>
-                  <th>状态</th>
-                  <th>已处理行数</th>
-                  <th>轮询间隔</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="row in (data?.realtime?.recentJobs || [])" :key="row.id">
-                  <td class="left-cell"><strong>{{ row.name }}</strong></td>
-                  <td>{{ row.sourceName }} → {{ row.targetName }}</td>
-                  <td><el-tag size="small" :type="realtimeStateTagType(row.state, row.lastError)">{{ realtimeStateLabel(row.state) }}</el-tag></td>
-                  <td>{{ Number(row.processed || 0).toLocaleString() }}</td>
-                  <td>{{ row.intervalSeconds }} 秒</td>
-                  <td><button type="button" class="table-link" @click="go('realtime', null)">查看</button></td>
-                </tr>
-                <tr v-if="!(data?.realtime?.recentJobs || []).length">
-                  <td colspan="6" class="empty-cell">暂无实时同步作业</td>
                 </tr>
               </tbody>
             </table>

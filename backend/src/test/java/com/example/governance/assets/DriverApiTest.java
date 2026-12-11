@@ -1,7 +1,6 @@
 package com.example.governance.assets;
 
 import com.example.governance.GovernanceApplication;
-import com.example.governance.realtime.IncrementalSyncExecutor;
 import com.example.governance.workflow.CamelTaskRunner;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,13 +26,11 @@ class DriverApiTest {
     @MockitoBean DatabaseInspector inspector;
     @MockitoBean CamelTaskRunner runner;
     @MockitoBean ExecutionDataSourceProvider executionSources;
-    @MockitoBean IncrementalSyncExecutor incremental;
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder encoder;
 
     @BeforeEach void setup() {
         jdbc.update("DELETE FROM audit_events");
-        jdbc.update("DELETE FROM realtime_jobs");
         jdbc.update("DELETE FROM data_sources");
         jdbc.update("DELETE FROM jdbc_drivers WHERE builtin=FALSE");
         jdbc.update("DELETE FROM user_roles"); jdbc.update("DELETE FROM role_permissions");

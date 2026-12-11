@@ -7,11 +7,9 @@ import DataSources from './DataSources.vue'
 import DataDictionary from './DataDictionary.vue'
 import DataObjects from './DataObjects.vue'
 import MasterData from './MasterData.vue'
-import TaskStudio from './TaskStudio.vue'
 import ProcessingTasks from './ProcessingTasks.vue'
 import Organization from './Organization.vue'
 import Services from './Services.vue'
-import Realtime from './Realtime.vue'
 import BiDatasets from './bi/BiDatasets.vue'
 import BiScreens from './bi/BiScreens.vue'
 import BiDashboards from './bi/BiDashboards.vue'
@@ -169,14 +167,12 @@ async function loadNavigation() {
     }
   } catch { navigation.value = []; section.value = '' }
 }
-const taskStudio = ref(null)
 const processingTasks = ref(null)
 const biScreens = ref(null)
 async function canLeave() {
   if (biScreens.value && !(await biScreens.value.confirmLeave())) return false
-  const dirtyWorkflow = section.value === 'tasks' && taskStudio.value?.hasUnsavedWorkflow()
   const dirtyProcessing = section.value === 'processing' && processingTasks.value?.hasUnsaved?.()
-  if (!dirtyWorkflow && !dirtyProcessing) return true
+  if (!dirtyProcessing) return true
   try { await ElMessageBox.confirm('当前编排尚未保存，离开后修改将丢失。', '确认离开', { confirmButtonText: '离开', cancelButtonText: '继续编辑', type: 'warning' }); return true } catch { return false }
 }
 async function navigate(item) {
@@ -289,10 +285,8 @@ onMounted(async () => {
       <div v-if="section === 'home'" class="content"><HomeOverview @navigate="navigateToTarget" /></div>
       <div v-else-if="section === 'assets'" class="content"><DataDictionary v-if="groupPages.assets === 'dictionary'" /><DataObjects v-else-if="groupPages.assets === 'objects'" /><MasterData v-else-if="groupPages.assets === 'master-data'" /><DataSources v-else :view="groupPages.assets || 'sources'" /></div>
       <div v-else-if="section === 'processing'" class="content"><ProcessingTasks ref="processingTasks" :view="groupPages.processing || 'tasks'" /></div>
-      <div v-else-if="section === 'tasks'" class="content"><TaskStudio ref="taskStudio" /></div>
       <div v-else-if="section === 'system'" class="content"><Organization :view="groupPages.system || 'departments'" @navigation-updated="loadSession" /></div>
       <div v-else-if="section === 'services'" class="content"><Services :view="groupPages.services || 'manage'" /></div>
-      <div v-else-if="section === 'realtime'" class="content"><Realtime /></div>
       <div v-else-if="section === 'bi'" class="content"><BiDatasets v-if="groupPages.bi === 'datasets'" /><BiScreens ref="biScreens" v-else-if="groupPages.bi === 'screens'" /><BiDashboards v-else /></div>
       <div v-else-if="section === 'askdata'" class="content"><AskDataKnowledge v-if="groupPages.askdata === 'knowledge'" /><AskDataModels v-else-if="groupPages.askdata === 'models'" /><AskDataLogs v-else-if="groupPages.askdata === 'logs'" /><AskDataChat v-else /></div>
       <div v-else class="content"><div class="unavailable"><h2>{{ section ? '功能尚未接入' : '当前账号没有可访问的模块' }}</h2><p>{{ section ? '该模块仍在开发。' : '请联系平台管理员为你的角色分配相应的模块操作权限。' }}</p></div></div>

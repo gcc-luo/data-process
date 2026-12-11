@@ -25,7 +25,7 @@ class BootstrapAdminTest {
         String hash = jdbc.queryForObject("SELECT password_hash FROM users WHERE username='admin'", String.class);
         assertTrue(encoder.matches("L0ng-Unique-Pass!", hash));
         assertNotEquals("L0ng-Unique-Pass!", hash);
-        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM role_permissions WHERE permission='workflow.workflow.validate'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM role_permissions WHERE permission='workflow.task.read'", Integer.class));
         assertEquals(com.example.governance.security.PermissionCatalog.codes().size(), jdbc.queryForObject("SELECT COUNT(*) FROM role_permissions WHERE role_id=1", Integer.class));
         assertThrows(IllegalStateException.class, () -> bootstrap.create("other", "An0ther-Long-Pass!"));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM users", Integer.class));

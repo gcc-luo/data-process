@@ -35,8 +35,6 @@ public final class PermissionCatalog {
             case "assets/objects" -> "datasource.object";
             case "assets/master-data" -> "datasource.master_data";
             case "processing/tasks" -> "workflow.task";
-            case "tasks" -> "workflow.workflow";
-            case "realtime" -> "workflow.realtime";
             case "services", "services/manage" -> "service.definition";
             case "services/spaces" -> "service.space";
             case "bi", "bi/dashboards" -> "bi.dashboard";
@@ -55,7 +53,6 @@ public final class PermissionCatalog {
             case "assets" -> Set.of("datasource.source", "datasource.driver", "datasource.dictionary", "datasource.object", "datasource.object_directory", "datasource.master_data");
             case "assets/objects" -> Set.of("datasource.object", "datasource.object_directory");
             case "assets/master-data" -> Set.of("datasource.master_data");
-            case "tasks" -> Set.of("workflow.task", "workflow.workflow", "workflow.schedule");
             case "services" -> Set.of("service.definition", "service.space");
             case "services/manage" -> Set.of("service.definition");
             case "services/spaces" -> Set.of("service.space");
@@ -137,21 +134,6 @@ public final class PermissionCatalog {
         add(values, "workflow.task", "任务管理", "执行", "运行任务");
         add(values, "workflow.task", "任务管理", "重试", "重试失败任务");
         add(values, "workflow.task", "任务管理", "删除", "删除任务");
-        add(values, "workflow.workflow", "工作流管理", "查看", "读取工作流及运行记录");
-        add(values, "workflow.workflow", "工作流管理", "新增", "创建工作流");
-        add(values, "workflow.workflow", "工作流管理", "修改", "保存工作流版本");
-        add(values, "workflow.workflow", "工作流管理", "执行", "运行工作流");
-        add(values, "workflow.workflow", "工作流管理", "重试", "重试失败工作流");
-        add(values, "workflow.workflow", "工作流管理", "校验", "校验工作流定义");
-        add(values, "workflow.schedule", "调度管理", "查看", "读取调度配置");
-        add(values, "workflow.schedule", "调度管理", "新增", "创建调度");
-        add(values, "workflow.schedule", "调度管理", "修改", "启停或修改调度");
-        add(values, "workflow.schedule", "调度管理", "补跑", "按日期补跑工作流");
-        add(values, "workflow.realtime", "实时同步", "查看", "读取实时同步任务");
-        add(values, "workflow.realtime", "实时同步", "新增", "创建实时同步任务");
-        add(values, "workflow.realtime", "实时同步", "修改", "修改实时同步配置");
-        add(values, "workflow.realtime", "实时同步", "启动", "启动实时同步任务");
-        add(values, "workflow.realtime", "实时同步", "停止", "停止实时同步任务");
         add(values, "service.definition", "服务管理", "查看", "读取数据服务列表与定义");
         add(values, "service.definition", "服务管理", "新增", "创建数据服务草稿");
         add(values, "service.definition", "服务管理", "修改", "修改数据服务草稿");
@@ -303,7 +285,6 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/drivers", "datasource.driver.upload");
         route(routes, "DELETE", "/api/drivers/*", "datasource.driver.delete");
 
-        route(routes, "POST", "/api/workflows/validate", "workflow.workflow.validate");
         route(routes, "GET", "/api/task-directories", "workflow.task.read");
         route(routes, "POST", "/api/task-directories", "workflow.task.create");
         route(routes, "POST", "/api/task-directories/sort", "workflow.task.update");
@@ -335,24 +316,6 @@ public final class PermissionCatalog {
         route(routes, "GET", "/api/task-runs/*/logs", "workflow.task.read");
         route(routes, "GET", "/api/task-runs/*/nodes/*/preview", "workflow.task.read");
         route(routes, "GET", "/api/task-runs/*", "workflow.task.read");
-        route(routes, "GET", "/api/workflows", "workflow.workflow.read");
-        route(routes, "POST", "/api/workflows", "workflow.workflow.create");
-        route(routes, "POST", "/api/workflows/*/versions", "workflow.workflow.update");
-        route(routes, "GET", "/api/workflows/*/versions/*", "workflow.workflow.read");
-        route(routes, "POST", "/api/workflows/*/runs", "workflow.workflow.execute");
-        route(routes, "GET", "/api/workflows/*/runs", "workflow.workflow.read");
-        route(routes, "POST", "/api/workflows/*/schedules", "workflow.schedule.create");
-        route(routes, "POST", "/api/workflows/*/backfill", "workflow.schedule.backfill");
-        route(routes, "GET", "/api/schedules", "workflow.schedule.read");
-        route(routes, "POST", "/api/schedules/*/enabled", "workflow.schedule.update");
-        route(routes, "GET", "/api/runs/*", "workflow.workflow.read");
-        route(routes, "POST", "/api/runs/*/retry", "workflow.workflow.retry");
-
-        route(routes, "GET", "/api/realtime-jobs", "workflow.realtime.read");
-        route(routes, "POST", "/api/realtime-jobs", "workflow.realtime.create");
-        route(routes, "PUT", "/api/realtime-jobs/*/settings", "workflow.realtime.update");
-        route(routes, "POST", "/api/realtime-jobs/*/start", "workflow.realtime.start");
-        route(routes, "POST", "/api/realtime-jobs/*/stop", "workflow.realtime.stop");
 
         route(routes, "GET", "/api/data-service-admin/services", "service.definition.read");
         route(routes, "POST", "/api/data-service-admin/services", "service.definition.create");
