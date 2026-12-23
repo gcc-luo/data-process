@@ -1080,8 +1080,8 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="context-badges">
-          <el-tag size="small" type="success" effect="light">只读安全护栏</el-tag>
-          <el-tag size="small" type="primary" effect="light">企业级 RAG</el-tag>
+          <el-tag size="small" type="success" effect="plain">只读安全护栏</el-tag>
+          <el-tag size="small" type="info" effect="plain">企业级 RAG</el-tag>
         </div>
       </header>
 
@@ -1575,9 +1575,9 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #f8fafd;
-  border: 1px solid #e0e8f1;
-  border-radius: 6px;
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 
@@ -1822,13 +1822,13 @@ onBeforeUnmount(() => {
   max-width: min(76%, 720px);
   padding: 10px 14px;
   border-radius: 12px 12px 2px 12px;
-  background: #409eff;
+  background: var(--color-primary);
   color: #ffffff;
   font-size: 14px;
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
-  box-shadow: 0 2px 6px rgba(64, 158, 255, 0.22);
+  box-shadow: 0 2px 6px rgba(22, 104, 220, 0.2);
 }
 
 .turn-ai-row {
@@ -2170,10 +2170,10 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 8px;
   padding: 14px 18px 12px;
-  border: 1px solid #dfe8f5;
-  border-radius: 14px;
-  background: #ffffff;
-  box-shadow: 0 8px 28px rgba(15, 35, 70, 0.06);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
@@ -2182,8 +2182,8 @@ onBeforeUnmount(() => {
 }
 
 .chat-composer:focus-within {
-  border-color: #60a5fa;
-  box-shadow: 0 10px 30px rgba(37, 99, 235, 0.1);
+  border-color: var(--color-primary);
+  box-shadow: 0 8px 24px rgba(22, 104, 220, 0.1);
 }
 
 .composer-textarea {
@@ -2261,7 +2261,7 @@ onBeforeUnmount(() => {
 }
 
 .composer-action-btn {
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 0 16px;
   font-weight: 550;
 }

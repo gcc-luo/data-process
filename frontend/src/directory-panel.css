@@ -1,12 +1,12 @@
-.catalog-panel { display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; background:#fff; border:1px solid #e0e8f1; border-radius:5px; }
-.catalog-header { display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px; padding:16px 15px 13px; border-bottom:1px solid #edf1f6; }
-.catalog-title { color:#263d56; font-size:14px; font-weight:600; }
-.catalog-subtitle { margin-top:5px; color:#8a9bad; font-size:11px; }
+.catalog-panel { display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-lg); box-shadow:var(--shadow-card); }
+.catalog-header { display:flex; flex:none; align-items:center; justify-content:space-between; gap:8px; padding:15px 15px 12px; border-bottom:1px solid var(--color-surface-subtle); }
+.catalog-title { color:var(--ui-text-primary); font-size:14px; font-weight:600; }
+.catalog-subtitle { margin-top:4px; color:var(--ui-text-secondary); font-size:12px; }
 .catalog-search { flex:none; padding:12px 12px 0; }
 .catalog-panel .catalog-search .el-input__inner { font-size:var(--ui-common-size); }
-.catalog-search-icon { width:15px; height:15px; fill:none; stroke:#8ba0b4; stroke-width:1.5; stroke-linecap:round; }
-.catalog-panel .el-tree { color:#536b84; font-size:var(--ui-common-size); }
-.catalog-panel .el-tree-node__content { height:36px; border-radius:4px; }
-.catalog-panel .el-tree-node__content:hover { background:#f0f6fc; }
-.catalog-panel .el-tree-node.is-current > .el-tree-node__content { background:#eaf3fc; color:#246cae; box-shadow:inset 3px 0 #438fd6; font-weight:600; }
-.catalog-panel .el-tree-node__expand-icon { color:#91a5b8; }
+.catalog-search-icon { width:15px; height:15px; fill:none; stroke:var(--ui-text-muted); stroke-width:1.5; stroke-linecap:round; }
+.catalog-panel .el-tree { color:var(--ui-text-body); font-size:var(--ui-common-size); }
+.catalog-panel .el-tree-node__content { height:36px; border-radius:var(--radius-sm); }
+.catalog-panel .el-tree-node__content:hover { background:var(--color-surface-subtle); }
+.catalog-panel .el-tree-node.is-current > .el-tree-node__content { background:var(--color-primary-soft); color:var(--color-primary); box-shadow:inset 3px 0 var(--color-primary); font-weight:600; }
+.catalog-panel .el-tree-node__expand-icon { color:var(--ui-text-muted); }

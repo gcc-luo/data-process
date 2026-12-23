@@ -188,8 +188,8 @@ const distributions = computed(() => {
   if (!d) return list
 
   if (d.assets) {
-    const typeColors = { MYSQL: '#409eff', POSTGRESQL: '#67c23a', ORACLE: '#e6a23c', DAMENG: '#53a8ff', KINGBASE: '#13c2c2', SQLSERVER: '#909399' }
-    const palette = ['#409eff', '#67c23a', '#e6a23c', '#53a8ff', '#909399']
+    const typeColors = { MYSQL: '#1668DC', POSTGRESQL: '#0D9488', ORACLE: '#D97706', DAMENG: '#3B82F6', KINGBASE: '#0284C7', SQLSERVER: '#64748B' }
+    const palette = ['#1668DC', '#0D9488', '#D97706', '#3B82F6', '#64748B']
     const sourceTotal = d.assets.dataSources || 0
     list.push({
       title: `数据源类型分布（共 ${sourceTotal} 个）`,
@@ -206,9 +206,9 @@ const distributions = computed(() => {
       title: `资产与驱动构成（共 ${assetObjTotal} 项）`,
       total: assetObjTotal,
       parts: [
-        { label: '数据对象', count: d.assets.dataObjects, color: '#409eff' },
-        { label: '数据字典', count: d.assets.dictionaries, color: '#67c23a' },
-        { label: 'JDBC 驱动', count: d.assets.drivers, color: '#e6a23c' }
+        { label: '数据对象', count: d.assets.dataObjects, color: '#1668DC' },
+        { label: '数据字典', count: d.assets.dictionaries, color: '#0D9488' },
+        { label: 'JDBC 驱动', count: d.assets.drivers, color: '#D97706' }
       ]
     })
   }
@@ -218,9 +218,9 @@ const distributions = computed(() => {
       title: `数据服务状态分布（共 ${d.services.totalServices} 个）`,
       total: d.services.totalServices,
       parts: [
-        { label: '已发布', count: d.services.publishedServices, color: '#67c23a' },
-        { label: '草稿', count: d.services.draftServices, color: '#909399' },
-        { label: '已下线', count: d.services.offlineServices, color: '#e6a23c' }
+        { label: '已发布', count: d.services.publishedServices, color: '#059669' },
+        { label: '草稿', count: d.services.draftServices, color: '#64748B' },
+        { label: '已下线', count: d.services.offlineServices, color: '#D97706' }
       ]
     })
   }
@@ -231,9 +231,9 @@ const distributions = computed(() => {
       title: `BI 分析资产构成（共 ${biTotal} 项）`,
       total: biTotal,
       parts: [
-        { label: 'BI 数据集', count: d.bi.datasets, color: '#409eff' },
-        { label: '仪表板', count: d.bi.dashboards, color: '#67c23a' },
-        { label: '数据大屏', count: d.bi.screens, color: '#e6a23c' }
+        { label: 'BI 数据集', count: d.bi.datasets, color: '#1668DC' },
+        { label: '仪表板', count: d.bi.dashboards, color: '#0D9488' },
+        { label: '数据大屏', count: d.bi.screens, color: '#D97706' }
       ]
     })
   }
@@ -243,9 +243,9 @@ const distributions = computed(() => {
       title: `智能问数响应分布（近 ${range.value} 日共 ${d.askdata.queriesInRange} 次）`,
       total: d.askdata.queriesInRange,
       parts: [
-        { label: '问答成功', count: d.askdata.successQueriesInRange, color: '#409eff' },
-        { label: 'SQL 异常', count: d.askdata.sqlErrorCount, color: '#e6a23c' },
-        { label: '模型/拦截', count: d.askdata.llmErrorCount + d.askdata.blockedCount, color: '#f56c6c' }
+        { label: '问答成功', count: d.askdata.successQueriesInRange, color: '#1668DC' },
+        { label: 'SQL 异常', count: d.askdata.sqlErrorCount, color: '#D97706' },
+        { label: '模型/拦截', count: d.askdata.llmErrorCount + d.askdata.blockedCount, color: '#DC2626' }
       ]
     })
   }
@@ -319,16 +319,16 @@ function buildTrendOption() {
   const d = data.value
   if (!d) return null
 
-  const axisLabelStyle = { color: '#8b98a8', fontSize: 11, fontFamily: '"PingFang SC", "Microsoft YaHei", sans-serif' }
-  const splitLineStyle = { lineStyle: { color: '#eef2f6', type: 'dashed' } }
+  const axisLabelStyle = { color: '#64748B', fontSize: 12, fontFamily: '"Inter", "Fira Sans", "PingFang SC", "Microsoft YaHei", sans-serif' }
+  const splitLineStyle = { lineStyle: { color: '#E2E8F0', type: 'dashed' } }
   const tooltipBase = {
     trigger: 'axis',
     backgroundColor: 'rgba(255, 255, 255, 0.98)',
-    borderColor: '#dcdfe6',
+    borderColor: '#CBD5E1',
     borderWidth: 1,
     padding: [8, 12],
-    textStyle: { color: '#24344b', fontSize: 12, fontFamily: '"PingFang SC", "Microsoft YaHei", sans-serif' },
-    axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(64, 158, 255, 0.06)' } }
+    textStyle: { color: '#0F172A', fontSize: 12, fontFamily: '"Inter", "Fira Sans", "PingFang SC", "Microsoft YaHei", sans-serif' },
+    axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(22, 104, 220, 0.06)' } }
   }
 
   if (trendTab.value === 'processing' && d.processing) {
@@ -385,7 +385,7 @@ function buildTrendOption() {
           type: 'bar',
           stack: 'runs',
           barMaxWidth: 26,
-          itemStyle: { color: '#409eff', borderRadius: [2, 2, 0, 0] },
+          itemStyle: { color: '#1668DC', borderRadius: [2, 2, 0, 0] },
           data: pts.map(p => p.success)
         },
         {
@@ -393,7 +393,7 @@ function buildTrendOption() {
           type: 'bar',
           stack: 'runs',
           barMaxWidth: 26,
-          itemStyle: { color: '#f56c6c', borderRadius: [2, 2, 0, 0] },
+          itemStyle: { color: '#DC2626', borderRadius: [2, 2, 0, 0] },
           data: pts.map(p => p.failed)
         },
         {
@@ -404,8 +404,8 @@ function buildTrendOption() {
           symbol: 'circle',
           symbolSize: 6,
           connectNulls: false,
-          itemStyle: { color: '#67c23a' },
-          lineStyle: { width: 2, color: '#67c23a' },
+          itemStyle: { color: '#059669' },
+          lineStyle: { width: 2, color: '#059669' },
           data: pts.map(p => p.rate)
         }
       ]
@@ -470,12 +470,12 @@ function buildTrendOption() {
           smooth: 0.3,
           symbol: 'circle',
           symbolSize: 6,
-          itemStyle: { color: '#409eff' },
-          lineStyle: { width: 2.2, color: '#409eff' },
+          itemStyle: { color: '#1668DC' },
+          lineStyle: { width: 2.2, color: '#1668DC' },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: 'rgba(64, 158, 255, 0.22)' },
-              { offset: 1, color: 'rgba(64, 158, 255, 0.02)' }
+              { offset: 0, color: 'rgba(22, 104, 220, 0.20)' },
+              { offset: 1, color: 'rgba(22, 104, 220, 0.02)' }
             ])
           },
           data: pts.map(p => p.calls)
@@ -486,8 +486,8 @@ function buildTrendOption() {
           yAxisIndex: 1,
           smooth: 0.3,
           symbol: 'none',
-          itemStyle: { color: '#e6a23c' },
-          lineStyle: { width: 1.8, type: 'dashed', color: '#e6a23c' },
+          itemStyle: { color: '#D97706' },
+          lineStyle: { width: 1.8, type: 'dashed', color: '#D97706' },
           data: pts.map(p => p.avgLatencyMs)
         }
       ]
@@ -534,7 +534,7 @@ function buildTrendOption() {
           name: '问答总数',
           type: 'bar',
           barMaxWidth: 26,
-          itemStyle: { color: '#409eff', borderRadius: [3, 3, 0, 0] },
+          itemStyle: { color: '#1668DC', borderRadius: [3, 3, 0, 0] },
           data: pts.map(p => p.total)
         },
         {
@@ -543,8 +543,8 @@ function buildTrendOption() {
           smooth: 0.25,
           symbol: 'circle',
           symbolSize: 6,
-          itemStyle: { color: '#67c23a' },
-          lineStyle: { width: 2, color: '#67c23a' },
+          itemStyle: { color: '#059669' },
+          lineStyle: { width: 2, color: '#059669' },
           data: pts.map(p => p.success)
         }
       ]
@@ -707,17 +707,17 @@ onBeforeUnmount(() => {
               </div>
               <div class="chart-legend">
                 <template v-if="trendTab === 'processing'">
-                  <span class="legend-item"><i class="legend-dot" style="background:#409eff" />成功</span>
-                  <span class="legend-item"><i class="legend-dot" style="background:#f56c6c" />失败</span>
-                  <span class="legend-item"><i class="legend-line" style="background:#67c23a" />成功率</span>
+                  <span class="legend-item"><i class="legend-dot" style="background:#1668DC" />成功</span>
+                  <span class="legend-item"><i class="legend-dot" style="background:#DC2626" />失败</span>
+                  <span class="legend-item"><i class="legend-line" style="background:#059669" />成功率</span>
                 </template>
                 <template v-else-if="trendTab === 'services'">
-                  <span class="legend-item"><i class="legend-line" style="background:#409eff" />调用量</span>
-                  <span class="legend-item"><i class="legend-line" style="background:#e6a23c" />平均耗时 (ms)</span>
+                  <span class="legend-item"><i class="legend-line" style="background:#1668DC" />调用量</span>
+                  <span class="legend-item"><i class="legend-line" style="background:#D97706" />平均耗时 (ms)</span>
                 </template>
                 <template v-else>
-                  <span class="legend-item"><i class="legend-dot" style="background:#409eff" />问答总数</span>
-                  <span class="legend-item"><i class="legend-line" style="background:#67c23a" />成功响应</span>
+                  <span class="legend-item"><i class="legend-dot" style="background:#1668DC" />问答总数</span>
+                  <span class="legend-item"><i class="legend-line" style="background:#059669" />成功响应</span>
                 </template>
               </div>
             </div>
@@ -941,10 +941,10 @@ onBeforeUnmount(() => {
 }
 
 .ds-card {
-  background: #fff;
-  border: 1px solid #e6ebf2;
-  border-radius: 6px;
-  box-shadow: 0 1px 3px rgba(16, 30, 54, 0.04);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
 }
 
 .summary-bar {
@@ -1143,11 +1143,11 @@ onBeforeUnmount(() => {
   stroke-linejoin: round;
 }
 
-.tone-blue { background: #ecf5ff; color: #409eff; }
-.tone-green { background: #f0f9eb; color: #67c23a; }
-.tone-orange { background: #fdf6ec; color: #e6a23c; }
-.tone-indigo { background: #eef2ff; color: #4f6ef7; }
-.tone-teal { background: #eaf7f6; color: #2b9a8f; }
+.tone-blue { background: #EDF5FF; color: #1668DC; }
+.tone-green { background: #ECFDF5; color: #047857; }
+.tone-orange { background: #FFFBEB; color: #B45309; }
+.tone-indigo { background: #E0F2FE; color: #0369A1; }
+.tone-teal { background: #F0FDFA; color: #0F766E; }
 
 .kpi-name {
   font-size: 13px;
@@ -1177,16 +1177,17 @@ onBeforeUnmount(() => {
 }
 
 .kpi-value {
-  font-size: 26px;
+  font-size: 28px;
   font-weight: 700;
   color: var(--ui-text-primary);
   line-height: 1.15;
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 
 .kpi-unit {
   font-size: 12px;
-  color: var(--ui-text-muted);
+  color: var(--ui-text-secondary);
 }
 
 .kpi-sub {
@@ -1259,7 +1260,7 @@ onBeforeUnmount(() => {
 
 .panel-meta {
   font-size: 12px;
-  color: var(--ui-text-muted);
+  color: var(--ui-text-secondary);
   white-space: nowrap;
 }
 
@@ -1379,10 +1380,10 @@ onBeforeUnmount(() => {
   top: 44%;
   transform: translate(-50%, -50%);
   padding: 6px 14px;
-  border-radius: 4px;
-  background: rgba(245, 247, 251, 0.92);
-  border: 1px solid #e4e7ed;
-  color: var(--ui-text-muted);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-border);
+  color: var(--ui-text-secondary);
   font-size: 12px;
   pointer-events: none;
 }
@@ -1417,9 +1418,9 @@ onBeforeUnmount(() => {
 }
 
 .seg-bar {
-  height: 10px;
-  border-radius: 5px;
-  background: #f0f2f5;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--color-surface-subtle);
   overflow: hidden;
   display: flex;
   gap: 1px;
@@ -1508,7 +1509,7 @@ onBeforeUnmount(() => {
 }
 
 .empty-cell {
-  color: var(--ui-text-muted);
+  color: var(--ui-text-secondary);
   padding: 30px 12px !important;
 }
 
@@ -1642,7 +1643,7 @@ onBeforeUnmount(() => {
 .empty-inline {
   padding: 28px 16px;
   text-align: center;
-  color: var(--ui-text-muted);
+  color: var(--ui-text-secondary);
   font-size: 12.5px;
 }
 

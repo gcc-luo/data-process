@@ -17,7 +17,7 @@ const MODE_LABELS = Object.freeze({
   TABLE: '明细表',
 })
 
-const PALETTE = ['#2563eb', '#10b981', '#f59e0b', '#6366f1', '#ec4899', '#14b8a6', '#f97316', '#8b5cf6']
+const PALETTE = ['#1668DC', '#38BDF8', '#0D9488', '#D97706', '#0284C7', '#3B82F6', '#64748B', '#DC2626']
 
 const chartContainer = ref(null)
 const chartInstance = shallowRef(null)
@@ -120,6 +120,9 @@ const availableModes = computed(() => {
 
 function resolveDefaultType() {
   const preferred = props.chartSpec?.chartType
+  if (preferred === 'PIE' && props.rows.length > 12 && availableModes.value.some(m => m.key === 'BAR')) {
+    return 'BAR'
+  }
   if (preferred && availableModes.value.some(m => m.key === preferred)) {
     return preferred
   }
@@ -164,10 +167,17 @@ function buildOption() {
 
   if (activeType.value === 'PIE') {
     const metric = yFields[0]
-    const pieData = props.rows.map(row => ({
+    const rawPieData = props.rows.map(row => ({
       name: formatAxisLabel(row?.[xField]),
       value: parseNumeric(row?.[metric]) ?? 0,
     }))
+    let pieData = rawPieData
+    if (rawPieData.length > 8) {
+      const sorted = [...rawPieData].sort((a, b) => b.value - a.value)
+      const top = sorted.slice(0, 7)
+      const otherSum = sorted.slice(7).reduce((acc, item) => acc + item.value, 0)
+      pieData = [...top, { name: '其他', value: otherSum }]
+    }
     return {
       color: PALETTE,
       tooltip: { trigger: 'item', formatter: '{a}<br/>{b}: {c} ({d}%)' },

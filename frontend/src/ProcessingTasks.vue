@@ -246,11 +246,11 @@ onBeforeUnmount(() => {
           <el-table class="task-table" :data="paging.visible.value" empty-text="暂无任务" row-key="id" @selection-change="selected = $event">
             <el-table-column type="selection" width="42"/>
             <el-table-column type="index" label="序号" width="60"/>
-            <el-table-column prop="name" label="任务名称" min-width="160"/>
+            <el-table-column prop="name" label="任务名称" align="left" min-width="160" show-overflow-tooltip/>
             <el-table-column label="状态" width="130"><template #default="scope"><el-tag size="small" :type="scope.row.version > 0 ? 'success' : 'info'">{{ scope.row.version > 0 ? `已发布 v${scope.row.version}` : '草稿' }}</el-tag></template></el-table-column>
-            <el-table-column label="目录" min-width="110"><template #default="scope">{{ directories.find(d => d.id === scope.row.directoryId)?.name ?? '未分类' }}</template></el-table-column>
+            <el-table-column label="目录" align="left" min-width="110"><template #default="scope">{{ directories.find(d => d.id === scope.row.directoryId)?.name ?? '未分类' }}</template></el-table-column>
             <el-table-column label="运行状态" width="90"><template #default="scope"><el-tag :type="scope.row.runState === 'RUNNING' ? 'success' : 'info'" size="small">{{ scope.row.runState === 'RUNNING' ? '运行中' : '停止' }}</el-tag></template></el-table-column>
-            <el-table-column label="最近运行" min-width="200" class-name="last-run-column"><template #default="scope"><span v-if="scope.row.lastRun">{{ runStateText(scope.row.lastRun.state) }} · {{ fmtRunTime(scope.row.lastRun.finishedAt || scope.row.lastRun.startedAt) }}</span><span v-else class="status-text">未运行</span></template></el-table-column>
+            <el-table-column label="最近运行" align="left" min-width="200" class-name="last-run-column"><template #default="scope"><span v-if="scope.row.lastRun" class="tabular-nums">{{ runStateText(scope.row.lastRun.state) }} · {{ fmtRunTime(scope.row.lastRun.finishedAt || scope.row.lastRun.startedAt) }}</span><span v-else class="status-text">未运行</span></template></el-table-column>
             <el-table-column label="操作" min-width="300" fixed="right" class-name="op-column"><template #default="scope">
               <el-button v-if="can('workflow.task.execute') && scope.row.runState !== 'RUNNING'" link type="primary" @click="openStart([scope.row])">启动</el-button>
               <el-button v-if="can('workflow.task.execute') && scope.row.runState === 'RUNNING'" link type="warning" @click="stopOne(scope.row)">停止</el-button>
@@ -327,7 +327,7 @@ onBeforeUnmount(() => {
 .directory-context-item.is-danger svg{stroke:#c75454}
 .directory-context-item.is-danger:hover,.directory-context-item.is-danger:focus-visible{background:#fff2f0;color:#b64d4d}
 .directory-context-divider{display:block;height:1px;margin:5px 4px;background:#edf0f4}
-.status-text{color:#728582;font-size:12px}
+.status-text{color:var(--ui-text-secondary);font-size:12px}
 .list-pane :deep(.op-column .cell){display:flex;flex-wrap:nowrap;align-items:center;gap:2px;justify-content:center}
 .list-pane :deep(.op-column .el-button){margin-left:0;padding:4px 3px;font-size:13px}
 .list-pane :deep(.op-column .el-button+.el-button){margin-left:0}

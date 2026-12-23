@@ -275,6 +275,32 @@ function formatTime(val) {
   return val ? String(val).replace('T', ' ').slice(0, 19) : '—'
 }
 
+function hasMoreActions(row) {
+  const isPublished = row.state === 'PUBLISHED'
+  return (
+    (isPublished && canDebug.value) ||
+    isPublished ||
+    (isPublished && canOffline.value) ||
+    (!isPublished && canDelete.value)
+  )
+}
+
+function handleMoreAction(row, command) {
+  if (command === 'verify') {
+    void openVerifyDialog(row)
+  } else if (command === 'offline') {
+    void offlineService(row)
+  } else if (command === 'delete') {
+    void deleteService(row)
+  } else if (command === 'export-md') {
+    void exportDocumentation(row, 'md')
+  } else if (command === 'export-html') {
+    void exportDocumentation(row, 'html')
+  } else if (command === 'export-docx') {
+    void exportDocumentation(row, 'docx')
+  }
+}
+
 onMounted(() => {
   if (props.view !== 'spaces') {
     void Promise.all([loadSources(), loadServices()])
@@ -325,9 +351,9 @@ onBeforeUnmount(() => {
 
       <div class="list">
         <el-table v-loading="loading" :data="rows" height="100%" empty-text="暂无数据服务">
-          <el-table-column prop="name" label="服务名称" min-width="160" show-overflow-tooltip />
-          <el-table-column label="服务路径" min-width="210" show-overflow-tooltip>
-            <template #default="s"><code>/api/data-service/{{ s.row.path }}</code></template>
+          <el-table-column prop="name" label="服务名称" align="left" min-width="160" show-overflow-tooltip />
+          <el-table-column label="服务路径" align="left" min-width="220" show-overflow-tooltip>
+            <template #default="s"><code class="mono-text">/api/data-service/{{ s.row.path }}</code></template>
           </el-table-column>
           <el-table-column label="请求方式" width="90">
             <template #default="s">
@@ -344,22 +370,28 @@ onBeforeUnmount(() => {
               <el-tag :type="stateTagType(s.row.state)" size="small">{{ stateLabel(s.row) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="更新时间" min-width="160">
+          <el-table-column label="更新时间" align="right" min-width="165">
             <template #default="s">{{ formatTime(s.row.updatedAt) }}</template>
           </el-table-column>
-          <el-table-column label="操作" fixed="right" min-width="340">
+          <el-table-column label="操作" fixed="right" min-width="230">
             <template #default="s">
               <div class="row-actions">
-              <el-button v-if="canUpdate" link type="primary" @click="openWizard(s.row, 0)">编辑</el-button>
-              <el-button v-if="canDebug" link type="primary" @click="openWizard(s.row, 2)">调试</el-button>
-              <el-button v-if="canPublish" link type="primary" @click="openWizard(s.row, 3)">发布</el-button>
-              <el-button v-if="s.row.state === 'PUBLISHED' && canDebug" link type="primary" @click="openVerifyDialog(s.row)">外部验证</el-button>
-              <el-dropdown v-if="s.row.state === 'PUBLISHED'" trigger="click" @command="format => exportDocumentation(s.row, format)">
-                <el-button link type="primary">导出文档</el-button>
-                <template #dropdown><el-dropdown-menu><el-dropdown-item command="md">Markdown</el-dropdown-item><el-dropdown-item command="html">HTML</el-dropdown-item><el-dropdown-item command="docx">Word（DOCX）</el-dropdown-item></el-dropdown-menu></template>
-              </el-dropdown>
-              <el-button v-if="s.row.state === 'PUBLISHED' && canOffline" link type="danger" @click="offlineService(s.row)">下线</el-button>
-              <el-button v-if="s.row.state !== 'PUBLISHED' && canDelete" link type="danger" @click="deleteService(s.row)">删除</el-button>
+                <el-button v-if="canUpdate" link type="primary" @click="openWizard(s.row, 0)">编辑</el-button>
+                <el-button v-if="canDebug" link type="primary" @click="openWizard(s.row, 2)">调试</el-button>
+                <el-button v-if="canPublish" link type="primary" @click="openWizard(s.row, 3)">发布</el-button>
+                <el-dropdown v-if="hasMoreActions(s.row)" trigger="click" @command="cmd => handleMoreAction(s.row, cmd)">
+                  <el-button link type="primary">更多 ▾</el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item v-if="s.row.state === 'PUBLISHED' && canDebug" command="verify">外部验证</el-dropdown-item>
+                      <el-dropdown-item v-if="s.row.state === 'PUBLISHED'" command="export-md" divided>导出 Markdown</el-dropdown-item>
+                      <el-dropdown-item v-if="s.row.state === 'PUBLISHED'" command="export-html">导出 HTML</el-dropdown-item>
+                      <el-dropdown-item v-if="s.row.state === 'PUBLISHED'" command="export-docx">导出 Word（DOCX）</el-dropdown-item>
+                      <el-dropdown-item v-if="s.row.state === 'PUBLISHED' && canOffline" command="offline" divided class="dropdown-item-danger">下线</el-dropdown-item>
+                      <el-dropdown-item v-if="s.row.state !== 'PUBLISHED' && canDelete" command="delete" class="dropdown-item-danger">删除</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
               </div>
             </template>
           </el-table-column>
@@ -455,12 +487,14 @@ onBeforeUnmount(() => {
 .services-page { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; }
 .row-actions :deep(.el-button + .el-button) { margin-left: 0; }
-.list { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 14px; background: #fff; border: 1px solid var(--el-border-color-lighter); border-radius: 4px; box-shadow: var(--el-box-shadow-lighter); }
+.list { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 14px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
 .list .el-pagination { flex: none; padding: 12px 0 0; justify-content: flex-end; }
 .verify-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
-.preview-block { border: 1px solid var(--el-border-color-lighter); border-radius: 6px; padding: 10px 12px; background: #fafcff; }
+.preview-block { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 10px 12px; background: var(--color-bg-page); }
 .preview-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; color: var(--ui-text-primary); }
-.code-preview { margin: 0; padding: 10px 12px; background: #fff; border: 1px solid #e4ebf3; border-radius: 4px; font-family: Consolas, "SFMono-Regular", monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; max-height: 220px; overflow: auto; }
+.code-preview { margin: 0; padding: 10px 12px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; max-height: 220px; overflow: auto; }
+:global(.el-dropdown-menu__item.dropdown-item-danger) { color: var(--color-danger); }
+:global(.el-dropdown-menu__item.dropdown-item-danger:hover) { background-color: #fef2f2; color: var(--color-danger); }
 @media (max-width: 700px) {
   .list { padding: 10px; min-height: 0; }
   .verify-grid { grid-template-columns: 1fr; }
