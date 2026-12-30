@@ -5,11 +5,12 @@
 <h1 align="center">数据治理平台 · Data Governance Platform</h1>
 
 <p align="center">
-  <strong>面向企业内部的数据治理与集成平台</strong><br>
-  统一管理数据资产、编排数据处理任务、发布数据 API，并通过 BI 仪表板、数据大屏和智能问数使用数据。
+  <strong>真正 100% 开源、无功能限制的企业级数据治理与集成平台</strong><br>
+  数据资产、DAG 数据处理、数据服务 API、BI 仪表板与数据大屏、智能问数，一套系统全部打通
 </p>
 
 <p align="center">
+  <a href="https://github.com/gcc-luo/data-process/stargazers"><img src="https://img.shields.io/github/stars/gcc-luo/data-process?style=flat&amp;logo=github" alt="GitHub stars"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="license Apache-2.0"></a>
   <img src="https://img.shields.io/badge/版本-v0.1.0--SNAPSHOT-blue" alt="版本 v0.1.0-SNAPSHOT">
   <img src="https://img.shields.io/badge/阶段-开发版-yellow" alt="开发版">
@@ -21,7 +22,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://gcc-luo.github.io/data-process/">在线用户手册</a> · <a href="#快速开始">快速开始</a> · <a href="#系统截图">系统截图</a> · <a href="docker/README.md">Docker 部署</a> · <a href="docs/delivery/00-文档总目录.md">交付文档</a></strong>
+  <strong><a href="https://gcc-luo.github.io/data-process/">在线用户手册</a> · <a href="#为什么选择本项目">为什么选择</a> · <a href="#快速开始">快速开始</a> · <a href="#系统截图">系统截图</a> · <a href="docker/README.md">Docker 部署</a> · <a href="docs/delivery/00-文档总目录.md">交付文档</a> · <a href="#english">English</a></strong>
 </p>
 
 <p align="center">
@@ -32,7 +33,37 @@
 
 ## 项目简介
 
-面向企业内部的数据治理和集成场景。从登记业务数据源、发现物理表开始，可编排数据处理任务并将结果用于数据 API、仪表板或大屏。平台元数据存放在 MySQL，业务读写在配置的源库和目标库进行，数据源凭据加密保存。
+面向企业内部的数据治理和集成场景。从登记业务数据源、发现物理表开始，可编排数据处理任务并将结果用于数据 API、仪表板、大屏或智能问数。平台元数据存放在 MySQL，业务读写在配置的源库和目标库进行，数据源与模型凭据加密保存。
+
+- **全链路数据治理**：统一覆盖数据资产、DAG 任务编排、数据服务 API 网关、BI 数据集/仪表板/大屏、智能问数与细粒度 RBAC 权限，一套系统打通数据接入到消费
+- **真正 100% 开源**：全部 6 大模块、全部前后端源码与交付文档完整开放，**没有商业版、没有隐藏模块、没有授权码、不限制用户数与数据量**，基于 Apache-2.0 协议，个人与企业均可免费商用
+- **AI + BI 原生融合**：支持单源/联邦 BI 数据集、18 类图表、多页面大屏公开分享，以及基于混合 RAG 知识库的 SSE 流式自然语言问数（NL2SQL）
+- **私有化自主可控**：部署在企业自有服务器或内网，业务数据保留在配置的源库与目标库中，数据源与模型凭据加密存储，不绑定任何云厂商
+- **现代技术栈、易于二开**：Spring Boot 3.5 + Apache Camel 4.18 + Vue 3.5 + Element Plus + Vue Flow + ECharts 6，Docker Compose 一条命令启动，配套完整在线手册与交付设计文档
+
+> 如果这个项目对你有帮助，欢迎点一下右上角的 **Star**，这是对持续开源迭代最大的鼓励！
+
+## 为什么选择本项目
+
+### 与常见方案对比
+
+| | 商业数据中台 / BI 软件 | 「开源版 + 商业版」数据平台 | **本项目（数据治理平台）** |
+| --- | --- | --- | --- |
+| 费用 | 按用户数、模块或年费收费，实施费另计 | 开源版免费，核心高级功能常需购买商业版 | **完全免费**，没有付费版本 |
+| 功能范围 | 按购买模块开通 | 开源版多为单一工具（仅同步或仅看板） | **全部 6 大模块开源**：资产、数据处理、数据服务、BI 分析、智能问数、系统管理 |
+| 源码开放 | 不提供 | 只开放部分源码 | **全部源码开放**，可审计、可自由修改 |
+| 数据归属 | SaaS 版数据在厂商服务器 | 私有化部署 | **私有化部署**，数据完全留在自有服务器与内网 |
+| 授权与限制 | 按授权人数、数据源或调用量限制 | 部分功能或并发受限 | **没有授权码**，系统本身不限制用户数与数据量 |
+| 二次开发 | 依赖厂商或认证伙伴 | 闭源部分无法改动 | **完全自主**，配套在线用户手册与完整交付设计文档 |
+
+### 适合谁使用
+
+| 用户 | 能得到什么 |
+| --- | --- |
+| **中小企业 IT / 数据团队** | 零软件授权费用，一套平台打通数据源纳管、加工同步、API 服务、看板大屏与智能问数 |
+| **软件服务商与项目交付团队** | 免授权费的开源底座，可按客户需求二次开发与私有化交付，不受商业授权约束 |
+| **数据开发与 BI 分析师** | 可视化 DAG 编排、受控数据服务网关、联邦 BI 数据集与多页面大屏，快速响应业务需求 |
+| **Java / Vue 开发者与学习者** | 完整的企业级实践项目：Spring Boot 3.5 + Apache Camel 4.18 + Vue 3.5 + RBAC + RAG 问数 + Docker 部署 |
 
 ## 功能模块
 
@@ -268,6 +299,16 @@ data-process
 - [子系统计划](docs/superpowers/plans/2026-11-15-subsystems.md)
 - [功能进度清单](docs/superpowers/plans/progress-checklist.md)
 - [数据库验证记录](docs/verification/database-matrix.md)
+
+## English
+
+**Data Governance Platform** is a truly 100% open-source, full-featured data governance and integration platform with no paid edition and no feature restrictions, built with **Spring Boot 3.5 + Apache Camel 4.18 + Vue 3.5 + Element Plus**. It unifies data asset management (datasources, JDBC drivers, dictionaries, data objects, master data), DAG task orchestration, governed data service APIs, BI datasets / dashboards / data screens, hybrid-RAG natural-language analytics (AskData), and fine-grained RBAC system administration.
+
+- Every module and every line of source code is open: no paid edition, no hidden modules, no license keys; **Apache-2.0 licensed, free for commercial use**
+- Self-hosted with encrypted credentials; business data stays in your own databases and infrastructure
+- One-command Docker Compose deployment, complete online user manual, and full delivery design docs
+
+Online Manual: https://gcc-luo.github.io/data-process/
 
 ## 开源协议
 

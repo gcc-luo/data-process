@@ -60,7 +60,7 @@ const sidebarOf = (root: string, sections: [string, string][]) =>
 export default withMermaid(defineConfig({
   lang: 'zh-CN',
   title: '数据治理平台',
-  description: '面向企业内部的数据治理与集成平台：统一管理数据资产、编排数据处理任务、发布数据 API，并通过 BI 仪表板、数据大屏和智能问数使用数据。',
+  description: '真正 100% 开源、无功能限制的数据治理与集成平台：统一管理数据资产、编排数据处理任务、发布数据 API，并通过 BI 仪表板、数据大屏和智能问数使用数据，Apache-2.0 免费商用。',
   base: BASE,
   cleanUrls: true,
   lastUpdated: true,
@@ -70,7 +70,7 @@ export default withMermaid(defineConfig({
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: '数据治理平台' }],
     ['meta', { property: 'og:title', content: '数据治理平台 - 在线用户手册' }],
-    ['meta', { property: 'og:description', content: '统一管理数据资产、编排数据处理任务、发布数据 API，并通过 BI 仪表板、数据大屏和智能问数使用数据。' }],
+    ['meta', { property: 'og:description', content: '真正 100% 开源、无功能限制的数据治理与集成平台，全部源码开放，Apache-2.0 免费商用。' }],
     ['meta', { property: 'og:image', content: 'https://gcc-luo.github.io/data-process/images/00-home.png' }]
   ],
   markdown: {
@@ -121,7 +121,7 @@ export default withMermaid(defineConfig({
       linkText: '返回首页'
     },
     footer: {
-      message: '基于 Apache-2.0 开源协议 · Spring Boot 3.5 + Apache Camel 4.18 + Vue 3.5 构建',
+      message: '真正 100% 开源、无功能限制 · 基于 Apache-2.0 协议免费商用',
       copyright: 'Copyright © 2026 数据治理平台'
     }
   },
