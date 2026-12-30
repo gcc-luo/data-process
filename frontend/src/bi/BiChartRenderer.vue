@@ -205,11 +205,19 @@ function onResize() {
   }
 }
 
-watch(() => [props.chart?.datasetId, props.chart?.queryConfig, props.chart?.chartType, props.extraFilters, props.refreshKey], () => {
+const querySignature = computed(() => JSON.stringify([
+  props.chart?.datasetId,
+  props.chart?.queryConfig,
+  props.chart?.chartType,
+  props.extraFilters,
+  props.refreshKey,
+]))
+watch(querySignature, () => {
   drillPath.value = []
   load()
-}, { deep: true })
-watch(() => [props.chart?.styleConfig, props.theme], () => { if (result.value) render() }, { deep: true })
+})
+const styleSignature = computed(() => JSON.stringify([props.chart?.styleConfig, props.theme]))
+watch(styleSignature, () => { if (result.value) render() })
 
 onMounted(() => {
   observer = new ResizeObserver(onResize)
