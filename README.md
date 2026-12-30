@@ -47,34 +47,120 @@
 
 ### 与常见方案对比
 
-| | 商业数据中台 / BI 软件 | 「开源版 + 商业版」数据平台 | **本项目（数据治理平台）** |
-| --- | --- | --- | --- |
-| 费用 | 按用户数、模块或年费收费，实施费另计 | 开源版免费，核心高级功能常需购买商业版 | **完全免费**，没有付费版本 |
-| 功能范围 | 按购买模块开通 | 开源版多为单一工具（仅同步或仅看板） | **全部 6 大模块开源**：资产、数据处理、数据服务、BI 分析、智能问数、系统管理 |
-| 源码开放 | 不提供 | 只开放部分源码 | **全部源码开放**，可审计、可自由修改 |
-| 数据归属 | SaaS 版数据在厂商服务器 | 私有化部署 | **私有化部署**，数据完全留在自有服务器与内网 |
-| 授权与限制 | 按授权人数、数据源或调用量限制 | 部分功能或并发受限 | **没有授权码**，系统本身不限制用户数与数据量 |
-| 二次开发 | 依赖厂商或认证伙伴 | 闭源部分无法改动 | **完全自主**，配套在线用户手册与完整交付设计文档 |
+<table>
+  <thead>
+    <tr>
+      <th width=104 align=left>对比项</th>
+      <th width=210 align=left>商业数据中台 / BI</th>
+      <th width=210 align=left>开源 + 商业版平台</th>
+      <th align=left>本项目（数据治理平台）</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>费用</b></td>
+      <td>按用户数、模块或年费收费，实施费另计</td>
+      <td>开源版免费，核心高级功能常需购买商业版</td>
+      <td><b>完全免费</b>，没有付费版本</td>
+    </tr>
+    <tr>
+      <td><b>功能范围</b></td>
+      <td>按购买模块开通</td>
+      <td>开源版多为单一工具（仅同步或仅看板）</td>
+      <td><b>全部 6 大模块开源</b>：资产、数据处理、数据服务、BI 分析、智能问数、系统管理</td>
+    </tr>
+    <tr>
+      <td><b>源码开放</b></td>
+      <td>不提供</td>
+      <td>只开放部分源码</td>
+      <td><b>全部源码开放</b>，可审计、可自由修改</td>
+    </tr>
+    <tr>
+      <td><b>数据归属</b></td>
+      <td>SaaS 版数据在厂商服务器</td>
+      <td>私有化部署</td>
+      <td><b>私有化部署</b>，数据完全留在自有服务器与内网</td>
+    </tr>
+    <tr>
+      <td><b>授权限制</b></td>
+      <td>按授权人数、数据源或调用量限制</td>
+      <td>部分功能或并发受限</td>
+      <td><b>没有授权码</b>，系统本身不限制用户数与数据量</td>
+    </tr>
+    <tr>
+      <td><b>二次开发</b></td>
+      <td>依赖厂商或认证伙伴</td>
+      <td>闭源部分无法改动</td>
+      <td><b>完全自主</b>，配套在线用户手册与完整交付设计文档</td>
+    </tr>
+  </tbody>
+</table>
 
 ### 适合谁使用
 
-| 用户 | 能得到什么 |
-| --- | --- |
-| **中小企业 IT / 数据团队** | 零软件授权费用，一套平台打通数据源纳管、加工同步、API 服务、看板大屏与智能问数 |
-| **软件服务商与项目交付团队** | 免授权费的开源底座，可按客户需求二次开发与私有化交付，不受商业授权约束 |
-| **数据开发与 BI 分析师** | 可视化 DAG 编排、受控数据服务网关、联邦 BI 数据集与多页面大屏，快速响应业务需求 |
-| **Java / Vue 开发者与学习者** | 完整的企业级实践项目：Spring Boot 3.5 + Apache Camel 4.18 + Vue 3.5 + RBAC + RAG 问数 + Docker 部署 |
+<table>
+  <thead>
+    <tr>
+      <th width=190 align=left>适用人群</th>
+      <th align=left>能得到什么</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>中小企业团队</b></td>
+      <td>零软件授权费用，一套平台打通数据源纳管、加工同步、API 服务、看板大屏与智能问数</td>
+    </tr>
+    <tr>
+      <td><b>软件服务商 / 交付团队</b></td>
+      <td>免授权费的开源底座，可按客户需求二次开发与私有化交付，不受商业授权约束</td>
+    </tr>
+    <tr>
+      <td><b>数据开发 / BI 分析师</b></td>
+      <td>可视化 DAG 编排、受控数据服务网关、联邦 BI 数据集与多页面大屏，快速响应业务需求</td>
+    </tr>
+    <tr>
+      <td><b>Java / Vue 开发者</b></td>
+      <td>完整的企业级实践项目：Spring Boot 3.5 + Apache Camel 4.18 + Vue 3.5 + RBAC + RAG 问数 + Docker 部署</td>
+    </tr>
+  </tbody>
+</table>
 
 ## 功能模块
 
-| 模块 | 主要能力 |
-| --- | --- |
-| 系统管理 | 部门、用户、角色、菜单、登录安全、在线会话和审计 |
-| 数据资产 | 数据源与 JDBC 驱动管理、数据字典、数据对象和主数据 |
-| 数据处理 | DAG 任务编排与工作流、SQL 加工、字段映射、定时调度、重试、补跑和数据库增量轮询 |
-| 数据服务 | 发布单对象或同源只读 SQL API，支持草稿调试、服务空间、密钥轮换、限流与调用统计 |
-| BI 分析 | BI 数据集、仪表板、数据大屏和公开分享 |
-| 智能问数 | 对话、知识配置、模型管理和问答日志，模型服务由部署环境配置 |
+<table>
+  <thead>
+    <tr>
+      <th width=104 align=left>模块</th>
+      <th align=left>主要能力</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>系统管理</b></td>
+      <td>部门、用户、角色、菜单、登录安全、在线会话和审计</td>
+    </tr>
+    <tr>
+      <td><b>数据资产</b></td>
+      <td>数据源与 JDBC 驱动管理、数据字典、数据对象和主数据</td>
+    </tr>
+    <tr>
+      <td><b>数据处理</b></td>
+      <td>DAG 任务编排与工作流、SQL 加工、字段映射、定时调度、重试、补跑和数据库增量轮询</td>
+    </tr>
+    <tr>
+      <td><b>数据服务</b></td>
+      <td>发布单对象或同源只读 SQL API，支持草稿调试、服务空间、密钥轮换、限流与调用统计</td>
+    </tr>
+    <tr>
+      <td><b>BI 分析</b></td>
+      <td>BI 数据集、仪表板、数据大屏和公开分享</td>
+    </tr>
+    <tr>
+      <td><b>智能问数</b></td>
+      <td>对话、知识配置、模型管理和问答日志，模型服务由部署环境配置</td>
+    </tr>
+  </tbody>
+</table>
 
 ## 业务架构
 
@@ -233,33 +319,131 @@ npm --prefix frontend run build
 
 ## 技术栈
 
-| 分类 | 技术 | 说明 |
-| :--- | :--- | :--- |
-| 前端框架 | Vue 3.5 / Element Plus 2.14 | 统一前端界面 |
-| 画布与图表 | Vue Flow 1.48 / ECharts 6 | 工作流编排、报表看板 |
-| 代码编辑 | Monaco Editor 0.52 | SQL 脚本编辑（懒加载） |
-| 前端构建 | Vite 7 | 开发服务器将 `/api` 代理至后端 8080 端口 |
-| 后端框架 | Spring Boot 3.5.8（Java 17） | 模块化单体后端 |
-| 集成路由 | Apache Camel 4.18 | 数据库读写、字段映射、SQL 加工 |
-| 安全 | Spring Security | 会话认证、权限控制、凭据加密 |
-| 元数据迁移 | Flyway | 启动时自动执行 MySQL 专用脚本并记录版本 |
-| 元数据库 | MySQL 8.0 | 8.0.33 已通过基础迁移验证 |
-| 业务源/目标库 | MySQL 5.x / 8.x、PostgreSQL、Oracle 11g / 12c+、SQL Server | 按“类型+大版本”档案连接，完整兼容性仍待验证 |
+<table>
+  <thead>
+    <tr>
+      <th width=124 align=left>分类</th>
+      <th width=220 align=left>技术</th>
+      <th align=left>说明</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>前端框架</b></td>
+      <td>Vue 3.5 / Element Plus 2.14</td>
+      <td>统一前端界面</td>
+    </tr>
+    <tr>
+      <td><b>画布与图表</b></td>
+      <td>Vue Flow 1.48 / ECharts 6</td>
+      <td>工作流编排、报表看板</td>
+    </tr>
+    <tr>
+      <td><b>代码编辑</b></td>
+      <td>Monaco Editor 0.52</td>
+      <td>SQL 脚本编辑（懒加载）</td>
+    </tr>
+    <tr>
+      <td><b>前端构建</b></td>
+      <td>Vite 7</td>
+      <td>开发服务器将 <code>/api</code> 代理至后端 8080 端口</td>
+    </tr>
+    <tr>
+      <td><b>后端框架</b></td>
+      <td>Spring Boot 3.5.8（Java 17）</td>
+      <td>模块化单体后端</td>
+    </tr>
+    <tr>
+      <td><b>集成路由</b></td>
+      <td>Apache Camel 4.18</td>
+      <td>数据库读写、字段映射、SQL 加工</td>
+    </tr>
+    <tr>
+      <td><b>安全</b></td>
+      <td>Spring Security</td>
+      <td>会话认证、权限控制、凭据加密</td>
+    </tr>
+    <tr>
+      <td><b>元数据迁移</b></td>
+      <td>Flyway</td>
+      <td>启动时自动执行 MySQL 专用脚本并记录版本</td>
+    </tr>
+    <tr>
+      <td><b>元数据库</b></td>
+      <td>MySQL 8.0</td>
+      <td>8.0.33 已通过基础迁移验证</td>
+    </tr>
+    <tr>
+      <td><b>业务源/目标库</b></td>
+      <td>MySQL 5.x / 8.x、PostgreSQL、Oracle 11g / 12c+、SQL Server</td>
+      <td>按“类型+大版本”档案连接，完整兼容性仍待验证</td>
+    </tr>
+  </tbody>
+</table>
 
 ## 配置说明
 
-| 环境变量 | 默认值 | 说明 |
-| :--- | :--- | :--- |
-| `GOVERNANCE_DB_URL` | 无（必填） | 元数据库 JDBC 连接地址 |
-| `GOVERNANCE_DB_USER` | 无（必填） | 元数据库用户名 |
-| `GOVERNANCE_DB_PASSWORD` | 无（必填） | 元数据库密码 |
-| `GOVERNANCE_CREDENTIAL_KEY` | 无（必填） | 32 字节随机密钥的 Base64 编码，用于加密数据源凭据，需跨重启保持一致 |
-| `GOVERNANCE_DRIVER_DIR` | `./drivers` | 业务数据源驱动目录，内置驱动启动时自动释放注册，上传驱动持久保存，需随部署一起备份 |
-| `GOVERNANCE_SESSION_TIMEOUT` | `30m` | 用户会话超时时间 |
-| `GOVERNANCE_QUERY_MAX_CONCURRENCY` | `8` | 受控查询、报表及数据服务共用的并发上限，超出时请求立即失败 |
-| `GOVERNANCE_QUERY_TIMEOUT_SECONDS` | `30` | 查询超时（秒），由 JDBC 驱动执行，实际取消效果依赖数据库和驱动 |
-| `GOVERNANCE_QUERY_MAX_ROWS` | `1000` | 单次查询返回行数上限 |
-| `GOVERNANCE_EXECUTION_MAX_CONCURRENT` | `8` | 批处理任务及工作流节点共用的执行并发上限（1–64），不包含持续增量同步；等待执行配额的实例当前可能显示为运行中 |
+<table>
+  <thead>
+    <tr>
+      <th width=280 align=left>环境变量</th>
+      <th width=110 align=left>默认值</th>
+      <th align=left>说明</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>GOVERNANCE_DB_URL</code></td>
+      <td>无（必填）</td>
+      <td>元数据库 JDBC 连接地址</td>
+    </tr>
+    <tr>
+      <td><code>GOVERNANCE_DB_USER</code></td>
+      <td>无（必填）</td>
+      <td>元数据库用户名</td>
+    </tr>
+    <tr>
+      <td><code>GOVERNANCE_DB_PASSWORD</code></td>
+      <td>无（必填）</td>
+      <td>元数据库密码</td>
+    </tr>
+    <tr>
+      <td><code>GOVERNANCE_CREDENTIAL_KEY</code></td>
+      <td>无（必填）</td>
+      <td>32 字节随机密钥的 Base64 编码，用于加密数据源凭据，需跨重启保持一致</td>
+    </tr>
+    <tr>
+      <td><code>GOVERNANCE_DRIVER_DIR</code></td>
+      <td><code>./drivers</code></td>
+      <td>业务数据源驱动目录，内置驱动启动时自动释放注册，上传驱动持久保存，需随部署一起备份</td>
+    </tr>
+    <tr>
+      <td><code>GOVERNANCE_SESSION_TIMEOUT</code></td>
+      <td><code>30m</code></td>
+      <td>用户会话超时时间</td>
+    </tr>
+    <tr>
+      <td><code>GOVERNANCE_QUERY_MAX_CONCURRENCY</code></td>
+      <td><code>8</code></td>
+      <td>受控查询、报表及数据服务共用的并发上限，超出时请求立即失败</td>
+    </tr>
+    <tr>
+      <td><code>GOVERNANCE_QUERY_TIMEOUT_SECONDS</code></td>
+      <td><code>30</code></td>
+      <td>查询超时（秒），由 JDBC 驱动执行，实际取消效果依赖数据库和驱动</td>
+    </tr>
+    <tr>
+      <td><code>GOVERNANCE_QUERY_MAX_ROWS</code></td>
+      <td><code>1000</code></td>
+      <td>单次查询返回行数上限</td>
+    </tr>
+    <tr>
+      <td><code>GOVERNANCE_EXECUTION_MAX_CONCURRENT</code></td>
+      <td><code>8</code></td>
+      <td>批处理任务及工作流节点共用的执行并发上限（1–64），不包含持续增量同步；等待执行配额的实例当前可能显示为运行中</td>
+    </tr>
+  </tbody>
+</table>
 
 ## 项目结构
 

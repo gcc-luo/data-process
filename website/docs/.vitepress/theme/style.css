@@ -40,3 +40,39 @@
   margin: 20px 0;
   overflow-x: auto;
 }
+
+/* 桌面端适当放宽正文宽度，提升多列表格可读性 */
+@media (min-width: 1280px) {
+  .VPDoc.has-aside .content-container {
+    max-width: 820px;
+  }
+}
+
+/* 全局表格美化：首行表头与首列保持单行展示 */
+.vp-doc table {
+  width: 100%;
+  font-size: 14px;
+  border-collapse: collapse;
+  margin: 18px 0;
+}
+
+.vp-doc thead th {
+  white-space: nowrap;
+  text-align: left;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  font-weight: 600;
+  padding: 10px 14px;
+}
+
+.vp-doc tbody td {
+  padding: 10px 14px;
+  line-height: 1.65;
+  vertical-align: top;
+}
+
+.vp-doc tbody td:first-child {
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--vp-c-text-1);
+}
