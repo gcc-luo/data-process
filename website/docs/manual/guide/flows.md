@@ -15,6 +15,8 @@ title: 核心业务流程总览
 
 ## 端到端业务全景
 
+![数据治理平台业务架构图](/images/arch/business.png)
+
 ```mermaid
 flowchart LR
   DS[数据源与驱动] --> OBJ[数据对象 / 字典]

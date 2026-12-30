@@ -5,10 +5,13 @@
   "scripts": {
     "dev": "vitepress dev docs",
     "build": "vitepress build docs",
-    "preview": "vitepress preview docs"
+    "preview": "vitepress preview docs",
+    "diagrams": "node scripts/diagrams/business.mjs && node scripts/diagrams/tech.mjs"
   },
   "devDependencies": {
+    "@ant-design/icons-svg": "^4.4.2",
     "mermaid": "11.17.2",
+    "puppeteer-core": "^23.11.1",
     "vitepress": "1.6.3",
     "vitepress-plugin-mermaid": "2.0.17"
   }

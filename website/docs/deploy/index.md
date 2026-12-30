@@ -7,6 +7,10 @@ title: 部署概览
 
 数据治理平台为**单实例部署架构**：浏览器通过同一端口访问 Vue 3 前端静态资源和 Spring Boot 后端 API。启动时通过 Flyway 自动执行 MySQL 元数据库迁移脚本（`backend/src/main/resources/db/mysql/`）。
 
+## 技术架构
+
+![数据治理平台技术架构图](/images/arch/tech.png)
+
 ## 三种部署方式
 
 | 方式 | 适用场景 | 推荐度 | 文档 |
