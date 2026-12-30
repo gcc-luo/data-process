@@ -121,7 +121,7 @@ export default withMermaid(defineConfig({
       linkText: '返回首页'
     },
     footer: {
-      message: '基于 Spring Boot 3.5 + Apache Camel 4.18 + Vue 3.5 构建',
+      message: '基于 Apache-2.0 开源协议 · Spring Boot 3.5 + Apache Camel 4.18 + Vue 3.5 构建',
       copyright: 'Copyright © 2026 数据治理平台'
     }
   },

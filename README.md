@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="license Apache-2.0"></a>
   <img src="https://img.shields.io/badge/版本-v0.1.0--SNAPSHOT-blue" alt="版本 v0.1.0-SNAPSHOT">
   <img src="https://img.shields.io/badge/阶段-开发版-yellow" alt="开发版">
   <img src="https://img.shields.io/badge/Java-17-orange" alt="Java 17">
@@ -20,7 +21,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="#快速开始">快速开始</a> · <a href="#系统截图">系统截图</a> · <a href="docker/README.md">Docker 部署</a> · <a href="docs/delivery/00-文档总目录.md">交付文档</a></strong>
+  <strong><a href="https://gcc-luo.github.io/data-process/">在线用户手册</a> · <a href="#快速开始">快速开始</a> · <a href="#系统截图">系统截图</a> · <a href="docker/README.md">Docker 部署</a> · <a href="docs/delivery/00-文档总目录.md">交付文档</a></strong>
 </p>
 
 <p align="center">
@@ -267,3 +268,11 @@ data-process
 - [子系统计划](docs/superpowers/plans/2026-11-15-subsystems.md)
 - [功能进度清单](docs/superpowers/plans/progress-checklist.md)
 - [数据库验证记录](docs/verification/database-matrix.md)
+
+## 开源协议
+
+本项目基于 [Apache License 2.0](LICENSE) 开源协议发布。在遵守该协议条款的前提下，你可以自由使用、修改、分发本项目源代码，也可免费用于商业用途。
+
+---
+
+<p align="center">Apache License 2.0 © 2026 数据治理平台</p>
