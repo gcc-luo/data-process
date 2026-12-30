@@ -6,7 +6,7 @@
     "dev": "vitepress dev docs",
     "build": "vitepress build docs",
     "preview": "vitepress preview docs",
-    "diagrams": "node scripts/diagrams/business.mjs && node scripts/diagrams/tech.mjs"
+    "diagrams": "node scripts/diagrams/business.mjs && node scripts/diagrams/tech.mjs && node scripts/diagrams/context.mjs"
   },
   "devDependencies": {
     "@ant-design/icons-svg": "^4.4.2",

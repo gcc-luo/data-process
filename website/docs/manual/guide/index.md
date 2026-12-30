@@ -40,16 +40,7 @@ title: 平台简介
 
 平台元数据统一保存在 MySQL 元数据库中，业务数据读写直接面向已登记的源库与目标库执行，数据源凭据加密存储：
 
-```mermaid
-flowchart LR
-  Admin[平台用户] --> Platform[数据治理平台]
-  Caller[服务空间调用方] -->|Bearer 密钥| Gateway[数据服务网关]
-  Gateway --> Platform
-  Platform --> Meta[(MySQL 元数据库)]
-  Platform --> Business[(配置的业务数据库)]
-  Platform --> HTTP[配置的 HTTP 服务]
-  Platform --> LLM[外部模型 / Embedding / Rerank]
-```
+![数据治理平台系统上下文图](/images/arch/context.png)
 
 ## 界面预览
 
