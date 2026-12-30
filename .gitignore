@@ -7,3 +7,8 @@ docker/config/
 
 # 头脑风暴视觉伴侣原型（本地会话产物）
 .superpowers/
+
+# VitePress 在线用户手册
+website/node_modules/
+website/docs/.vitepress/cache/
+website/docs/.vitepress/dist/
