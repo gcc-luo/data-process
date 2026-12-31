@@ -2,9 +2,11 @@ package com.example.governance.agent;
 
 import com.example.governance.GovernanceApplication;
 import com.example.governance.agent.runtime.DynamicChatModelFactory;
+import com.example.governance.agent.session.AgentAttachmentStore;
 import com.example.governance.agent.session.AgentPendingActionStore;
 import com.example.governance.agent.session.AgentRunStore;
 import com.example.governance.agent.session.AgentSessionModels;
+import com.example.governance.agent.session.AgentSessionModels.AgentAttachment;
 import com.example.governance.agent.session.AgentSessionModels.AgentPendingAction;
 import com.example.governance.agent.session.AgentSessionModels.AgentRun;
 import com.example.governance.agent.session.AgentSessionStore;
@@ -18,6 +20,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -83,6 +87,7 @@ class AgentSessionControllerTest {
     @Autowired AgentSessionStore sessionStore;
     @Autowired AgentRunStore runStore;
     @Autowired AgentPendingActionStore pendingActionStore;
+    @Autowired AgentAttachmentStore attachmentStore;
     @MockitoBean DynamicChatModelFactory modelFactory;
 
     @TestConfiguration
@@ -377,5 +382,268 @@ class AgentSessionControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"decision\":\"REJECT\"}"))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void approveDecisionResumesExecutionWithToolResultAndCompletion() throws Exception {
+        jdbc.update("DELETE FROM user_roles WHERE user_id=?", USER_A);
+        jdbc.update("INSERT INTO user_roles(user_id,role_id) VALUES (?,12)", USER_A);
+
+        ChatModel hitlModel = new ChatModel() {
+            private ChatResponse reply(Prompt prompt) {
+                if (hasToolResponse(prompt, "test.restricted_action")) {
+                    return new ChatResponse(List.of(new Generation(new AssistantMessage("受限工具已执行完毕。"))));
+                }
+                AssistantMessage call = AssistantMessage.builder()
+                        .content("")
+                        .toolCalls(List.of(new AssistantMessage.ToolCall(
+                                "call-hitl-1", "function", "test.restricted_action", "{}")))
+                        .build();
+                return new ChatResponse(List.of(new Generation(call)));
+            }
+
+            @Override
+            public ChatResponse call(Prompt prompt) {
+                return reply(prompt);
+            }
+
+            @Override
+            public Flux<ChatResponse> stream(Prompt prompt) {
+                return Flux.just(reply(prompt));
+            }
+        };
+        when(modelFactory.resolveChatModel(any())).thenReturn(hitlModel);
+
+        var session = sessionStore.create(USER_A, "HITL审批", null, null);
+        MockHttpSession alice = login("alice");
+
+        MvcResult initialAsync = mvc.perform(post("/api/agent/sessions/" + session.id() + "/chat/stream")
+                        .session(alice)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"执行受限测试操作\"}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        initialAsync.getAsyncResult(10_000L);
+
+        mvc.perform(asyncDispatch(initialAsync))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(content().string(containsString("event:confirm_required")));
+
+        List<AgentPendingAction> pending = pendingActionStore.listPendingByUser(USER_A);
+        assertEquals(1, pending.size());
+        long actionId = pending.get(0).id();
+
+        MvcResult resumeAsync = mvc.perform(post("/api/agent/pending-actions/" + actionId + "/decision")
+                        .session(alice)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"APPROVE\"}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        resumeAsync.getAsyncResult(10_000L);
+
+        mvc.perform(asyncDispatch(resumeAsync))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(content().string(containsString("event:tool_result")))
+                .andExpect(content().string(containsString("event:run_completed")));
+
+        assertEquals(AgentSessionModels.PENDING_EXECUTED,
+                pendingActionStore.findById(actionId, USER_A).orElseThrow().status());
+    }
+
+    @Test
+    void expiredPendingActionReturns409() throws Exception {
+        var session = sessionStore.create(USER_A, "过期审批会话", null, null);
+        AgentRun run = runStore.create(session.id(), USER_A);
+        runStore.markStatus(run.id(), USER_A, AgentSessionModels.RUN_WAITING_CONFIRM, null);
+        AgentPendingAction expired = pendingActionStore.create(
+                run.id(), session.id(), USER_A, "test.restricted_action", "HIGH_RISK",
+                "{}", "{\"title\":\"已过期\"}", Instant.now().minusSeconds(60));
+
+        MockHttpSession alice = login("alice");
+        mvc.perform(post("/api/agent/pending-actions/" + expired.id() + "/decision")
+                        .session(alice)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"decision\":\"APPROVE\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
+    }
+
+    @Test
+    void concurrentChatStreamReturns409AndDoesNotBindAttachment() throws Exception {
+        var session = sessionStore.create(USER_A, "并发会话", null, null);
+        runStore.create(session.id(), USER_A);
+        AgentAttachment unbound = attachmentStore.create(
+                null, USER_A, "a.csv", "text/csv", 10L, "101/a.csv", "{}", Instant.now().plusSeconds(300));
+
+        MockHttpSession alice = login("alice");
+        mvc.perform(post("/api/agent/sessions/" + session.id() + "/chat/stream")
+                        .session(alice)
+                        .with(csrf())
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"并发消息\",\"attachmentIds\":[" + unbound.id() + "]}"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
+
+        assertNull(attachmentStore.findById(unbound.id(), USER_A).orElseThrow().sessionId(),
+                "Attachment must not be bound when chatStream fails with 409");
+    }
+
+    @Test
+    void validatesMessageLengthAttachmentsContextJsonAndModelId() throws Exception {
+        var sessionA = sessionStore.create(USER_A, "校验会话A", null, null);
+        var sessionB = sessionStore.create(USER_A, "校验会话B", null, null);
+        MockHttpSession alice = login("alice");
+
+        // Message length > 8000 -> 400
+        String longMsg = "x".repeat(8001);
+        mvc.perform(post("/api/agent/sessions/" + sessionA.id() + "/chat/stream")
+                        .session(alice)
+                        .with(csrf())
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("message", longMsg))))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
+
+        // More than 10 attachments -> 400
+        mvc.perform(post("/api/agent/sessions/" + sessionA.id() + "/chat/stream")
+                        .session(alice)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"过多附件\",\"attachmentIds\":[1,2,3,4,5,6,7,8,9,10,11]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
+
+        // Expired attachment -> 400
+        AgentAttachment expiredAtt = attachmentStore.create(
+                null, USER_A, "expired.csv", "text/csv", 10L, "101/exp.csv", "{}", Instant.now().minusSeconds(60));
+        mvc.perform(post("/api/agent/sessions/" + sessionA.id() + "/chat/stream")
+                        .session(alice)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"过期附件\",\"attachmentIds\":[" + expiredAtt.id() + "]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
+
+        // Attachment bound to another session -> 409
+        AgentAttachment boundToB = attachmentStore.create(
+                sessionB.id(), USER_A, "b.csv", "text/csv", 10L, "101/b.csv", "{}", Instant.now().plusSeconds(300));
+        mvc.perform(post("/api/agent/sessions/" + sessionA.id() + "/chat/stream")
+                        .session(alice)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"跨会话附件\",\"attachmentIds\":[" + boundToB.id() + "]}"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
+
+        // Invalid contextJson (not JSON / not object / > 16384 chars) -> 400
+        mvc.perform(post("/api/agent/sessions")
+                        .session(alice)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"contextJson\":\"{bad json\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/agent/sessions")
+                        .session(alice)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"contextJson\":\"[1,2,3]\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/agent/sessions")
+                        .session(alice)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("contextJson", "{\"k\":\"" + "a".repeat(16384) + "\"}"))))
+                .andExpect(status().isBadRequest());
+
+        // Non-positive modelId -> 400
+        mvc.perform(post("/api/agent/sessions")
+                        .session(alice)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"modelId\":0}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/agent/sessions/" + sessionA.id() + "/chat/stream")
+                        .session(alice)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"hi\",\"modelId\":-1}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void sseAcceptHeaderErrorResponsesReturnJsonNot406() throws Exception {
+        MockHttpSession alice = login("alice");
+
+        // 404
+        mvc.perform(post("/api/agent/sessions/999999/chat/stream")
+                        .session(alice)
+                        .with(csrf())
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"hi\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.error").exists());
+
+        // 400 (malformed JSON body)
+        mvc.perform(post("/api/agent/sessions/1/chat/stream")
+                        .session(alice)
+                        .with(csrf())
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{invalid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.error").exists());
+
+        // 400 (path variable type mismatch)
+        mvc.perform(post("/api/agent/sessions/not-a-number/chat/stream")
+                        .session(alice)
+                        .with(csrf())
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"hi\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.error").exists());
+    }
+
+    @Test
+    void deleteSessionCancelsActiveRun() throws Exception {
+        var session = sessionStore.create(USER_A, "删除取消会话", null, null);
+        AgentRun activeRun = runStore.create(session.id(), USER_A);
+        MockHttpSession alice = login("alice");
+
+        mvc.perform(delete("/api/agent/sessions/" + session.id())
+                        .session(alice)
+                        .with(csrf()))
+                .andExpect(status().isNoContent());
+
+        assertTrue(sessionStore.findById(session.id(), USER_A).isEmpty());
+        assertTrue(runStore.findById(activeRun.id(), USER_A).isEmpty());
+    }
+
+    private static boolean hasToolResponse(Prompt prompt, String toolName) {
+        if (prompt == null || prompt.getInstructions() == null) {
+            return false;
+        }
+        for (Message msg : prompt.getInstructions()) {
+            if (msg instanceof ToolResponseMessage trm) {
+                for (ToolResponseMessage.ToolResponse resp : trm.getResponses()) {
+                    if (toolName.equals(resp.name())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 }

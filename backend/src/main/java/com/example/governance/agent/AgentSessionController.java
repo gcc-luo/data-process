@@ -7,6 +7,7 @@ import com.example.governance.agent.session.AgentMessageStore;
 import com.example.governance.agent.session.AgentPendingActionStore;
 import com.example.governance.agent.session.AgentRunStore;
 import com.example.governance.agent.session.AgentSessionModels;
+import com.example.governance.agent.session.AgentSessionModels.AgentAttachment;
 import com.example.governance.agent.session.AgentSessionModels.AgentMessage;
 import com.example.governance.agent.session.AgentSessionModels.AgentPendingAction;
 import com.example.governance.agent.session.AgentSessionModels.AgentRun;
@@ -16,12 +17,14 @@ import com.example.governance.agent.session.AgentSessionStore;
 import com.example.governance.agent.spi.AgentToolRegistry;
 import com.example.governance.security.AccountPrincipal;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -34,6 +37,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -47,6 +51,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
@@ -56,7 +61,11 @@ import java.util.stream.Collectors;
 public class AgentSessionController {
 
     private static final Logger log = LoggerFactory.getLogger(AgentSessionController.class);
-    private static final long SSE_TIMEOUT_MS = 180_000L;
+    /** Exceeds AgentExecutionEngine's 180s watchdog so run_error can flush before emitter timeout. */
+    private static final long SSE_TIMEOUT_MS = 190_000L;
+    private static final int MAX_MESSAGE_LENGTH = 8_000;
+    private static final int MAX_ATTACHMENTS = 10;
+    private static final int MAX_CONTEXT_JSON_LENGTH = 16_384;
     private static final Set<String> TERMINAL_EVENTS = Set.of(
             "run_completed", "run_error", "confirm_required");
 
@@ -148,6 +157,9 @@ public class AgentSessionController {
         AccountPrincipal principal = requirePrincipal(authentication);
         String title = req == null ? null : req.title();
         Long modelId = req == null ? null : req.modelId();
+        if (modelId != null && modelId <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "modelId 必须为正整数");
+        }
         String contextJson = resolveContextJson(req);
         AgentSession created = sessionStore.create(principal.id(), title, modelId, contextJson);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
@@ -161,6 +173,7 @@ public class AgentSessionController {
         AccountPrincipal principal = requirePrincipal(authentication);
         String title = req == null ? null : req.title();
         Boolean pinned = req == null ? null : req.pinned();
+        // Per AgentSessionStore.update contract: null leaves modelId unchanged; <= 0 clears binding to SQL NULL.
         Long modelId = req == null ? null : req.modelId();
         boolean updated = sessionStore.update(id, principal.id(), title, pinned, modelId);
         if (!updated) {
@@ -175,7 +188,10 @@ public class AgentSessionController {
             @PathVariable long id,
             Authentication authentication) {
         AccountPrincipal principal = requirePrincipal(authentication);
-        boolean deleted = sessionStore.delete(id, principal.id());
+        long userId = principal.id();
+        runStore.findActiveBySession(id, userId)
+                .ifPresent(active -> executionEngine.cancel(active.id(), userId));
+        boolean deleted = sessionStore.delete(id, userId);
         if (!deleted) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "会话不存在");
         }
@@ -220,6 +236,14 @@ public class AgentSessionController {
         if (req == null || req.message() == null || req.message().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "消息内容不能为空");
         }
+        String trimmedMessage = req.message().trim();
+        if (trimmedMessage.length() > MAX_MESSAGE_LENGTH) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "消息内容不能超过 " + MAX_MESSAGE_LENGTH + " 个字符");
+        }
+        if (req.modelId() != null && req.modelId() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "modelId 必须为正整数");
+        }
         if (sessionStore.findById(id, userId).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "会话不存在");
         }
@@ -230,14 +254,23 @@ public class AgentSessionController {
         }
 
         List<Long> attachmentIds = collectAttachmentIds(req);
+        if (attachmentIds.size() > MAX_ATTACHMENTS) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "单次消息最多支持 " + MAX_ATTACHMENTS + " 个附件");
+        }
+        Instant now = Instant.now();
         for (Long attachmentId : attachmentIds) {
             if (attachmentId <= 0) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "附件 ID 无效");
             }
-            if (attachmentStore.findById(attachmentId, userId).isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "附件不存在或无权访问");
+            AgentAttachment attachment = attachmentStore.findById(attachmentId, userId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "附件不存在或无权访问"));
+            if (attachment.expiresAt() == null || !attachment.expiresAt().isAfter(now)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "附件已过期，请重新上传");
             }
-            attachmentStore.bindSession(attachmentId, userId, id);
+            if (attachment.sessionId() != null && !attachment.sessionId().equals(id)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "附件已绑定到其他会话");
+            }
         }
 
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
@@ -251,7 +284,7 @@ public class AgentSessionController {
                     id,
                     userId,
                     username,
-                    req.message().trim(),
+                    trimmedMessage,
                     permissions,
                     req.pageContext(),
                     attachmentIds,
@@ -262,11 +295,25 @@ public class AgentSessionController {
                 closeQuietly(emitter, closed);
                 throw new ResponseStatusException(HttpStatus.CONFLICT, safeMessage(ex.getMessage(), "当前会话已有正在运行的任务"));
             }
+            return emitter;
         } catch (IllegalArgumentException ex) {
             if (!anyEventSent.get()) {
                 closeQuietly(emitter, closed);
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, safeMessage(ex.getMessage(), "请求参数无效"));
             }
+            return emitter;
+        } catch (RuntimeException ex) {
+            closeQuietly(emitter, closed);
+            if (!anyEventSent.get()) {
+                throw ex;
+            }
+            log.warn("Unexpected error after SSE started on sessionId={}: {}", id, ex.getMessage(), ex);
+            return emitter;
+        }
+
+        // Bind attachments only after startRun succeeds so failed/conflicted starts never hijack attachments.
+        for (Long attachmentId : attachmentIds) {
+            attachmentStore.bindSession(attachmentId, userId, id);
         }
         return emitter;
     }
@@ -315,6 +362,12 @@ public class AgentSessionController {
                 closeQuietly(emitter, closed);
                 throw new ResponseStatusException(HttpStatus.CONFLICT, safeMessage(ex.getMessage(), "待确认操作冲突或已过期"));
             }
+        } catch (RuntimeException ex) {
+            closeQuietly(emitter, closed);
+            if (!anyEventSent.get()) {
+                throw ex;
+            }
+            log.warn("Unexpected error after SSE started on actionId={}: {}", actionId, ex.getMessage(), ex);
         }
         return emitter;
     }
@@ -324,6 +377,20 @@ public class AgentSessionController {
         return ResponseEntity.status(ex.getStatusCode())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("error", safeMessage(ex.getReason(), "请求失败")));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<Map<String, String>> handleNotReadable(HttpMessageNotReadableException ex) {
+        return ResponseEntity.badRequest()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("error", "请求体格式无效"));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<Map<String, String>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity.badRequest()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("error", "请求参数类型无效"));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -340,16 +407,50 @@ public class AgentSessionController {
                 .body(Map.of("error", safeMessage(ex.getMessage(), "操作状态冲突")));
     }
 
+    @ExceptionHandler(RejectedExecutionException.class)
+    ResponseEntity<Map<String, String>> handleRejected(RejectedExecutionException ex) {
+        log.warn("Agent request rejected due to executor saturation: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("error", "AI 助手当前繁忙，请稍后重试"));
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<Map<String, String>> handleUnexpected(Exception ex) {
+        log.error("Unhandled error in AgentSessionController", ex);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("error", "服务器内部错误"));
+    }
+
     private String resolveContextJson(CreateSessionRequest req) {
         if (req == null) {
             return null;
         }
         if (req.contextJson() != null && !req.contextJson().isBlank()) {
-            return req.contextJson();
+            String raw = req.contextJson().trim();
+            if (raw.length() > MAX_CONTEXT_JSON_LENGTH) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "contextJson 长度不能超过 " + MAX_CONTEXT_JSON_LENGTH + " 字符");
+            }
+            try {
+                JsonNode parsed = objectMapper.readTree(raw);
+                if (parsed == null || !parsed.isObject()) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "contextJson 必须是合法的 JSON 对象");
+                }
+            } catch (JsonProcessingException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "contextJson 必须是合法的 JSON 对象");
+            }
+            return raw;
         }
         if (req.context() != null && !req.context().isEmpty()) {
             try {
-                return objectMapper.writeValueAsString(req.context());
+                String serialized = objectMapper.writeValueAsString(req.context());
+                if (serialized.length() > MAX_CONTEXT_JSON_LENGTH) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST, "context 长度不能超过 " + MAX_CONTEXT_JSON_LENGTH + " 字符");
+                }
+                return serialized;
             } catch (JsonProcessingException ex) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "context 序列化失败");
             }
