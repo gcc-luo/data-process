@@ -2,6 +2,8 @@ package com.example.governance.agent.spi;
 
 import org.springframework.stereotype.Component;
 
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -16,6 +18,13 @@ public class AgentDomainRouter {
             "bi", List.of("大屏", "仪表板", "看板", "图表", "数据集", "主题", "柱状图", "折线图", "饼图", "发布"),
             "system", List.of("用户", "角色", "部门", "权限", "菜单", "审计", "日志", "账号")
     );
+    private static final Set<String> KNOWN_DOMAINS;
+
+    static {
+        Set<String> known = new HashSet<>(ALWAYS_DOMAINS);
+        known.addAll(DOMAIN_KEYWORDS.keySet());
+        KNOWN_DOMAINS = Collections.unmodifiableSet(known);
+    }
 
     private final AgentToolRegistry registry;
 
@@ -32,19 +41,21 @@ public class AgentDomainRouter {
             }
         }
         if (selected.size() == ALWAYS_DOMAINS.size() && activePage != null) {
-            if (activePage.startsWith("bi")) {
+            String pageLower = activePage.toLowerCase(Locale.ROOT);
+            if (pageLower.startsWith("bi")) {
                 selected.add("bi");
-            } else if (activePage.contains("dict") || activePage.contains("source")
-                    || activePage.contains("object") || activePage.contains("master")) {
+            } else if (pageLower.contains("dict") || pageLower.contains("source")
+                    || pageLower.contains("object") || pageLower.contains("master")) {
                 selected.add("assets");
-            } else if (activePage.contains("system") || activePage.contains("org")) {
+            } else if (pageLower.contains("system") || pageLower.contains("org")) {
                 selected.add("system");
             }
         }
-        // Fallback: if no domain matched, expose all permitted domains so the agent stays general-purpose
+        // Fallback: if no domain matched, expose all permitted domains so the agent stays general-purpose.
+        // Also keep unknown extension domains visible so future modules are not starved by legacy keywords.
         boolean unrestricted = selected.size() == ALWAYS_DOMAINS.size();
         return registry.availableFor(permissions).stream()
-                .filter(t -> unrestricted || selected.contains(t.domain()))
+                .filter(t -> unrestricted || selected.contains(t.domain()) || !KNOWN_DOMAINS.contains(t.domain()))
                 .toList();
     }
 }
