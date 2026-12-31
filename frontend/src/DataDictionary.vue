@@ -1,9 +1,10 @@
 <script setup>
-import { computed, inject, onMounted, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { authorizedRequest } from './auth.js'
 import RefreshIcon from './RefreshIcon.vue'
 import DirectoryTree from './DirectoryTree.vue'
+import { clearPageContext, onUiAction, reportPageContext } from './agent/agent-bridge.js'
 
 const can = inject('canPermission', () => false)
 const directories = ref([]), entries = ref([]), selected = ref(0), search = ref(''), query = ref(''), error = ref(''), page = ref(1), pageSize = ref(10), total = ref(0)
@@ -27,7 +28,20 @@ function openEntry(row, readOnly=false) { editing.value=row?.id ?? null; viewing
 async function saveEntry() { try { busy.value=true; const payload={...form.value,precision:['decimal','double'].includes(form.value.dataType)?form.value.precision:null}; await saveRequest(editing.value?`/api/dictionary/entries/${editing.value}`:'/api/dictionary/entries',editing.value?'PUT':'POST',payload); dialog.value=false; await load(); ElMessage.success('字典已保存') } catch(e) { ElMessage.error(e.message) } finally { busy.value=false } }
 async function removeEntry(row) { try { await ElMessageBox.confirm(`确定删除字典「${row.name}」？`,'删除字典',{type:'warning'}); await request(`/api/dictionary/entries/${row.id}`,{method:'DELETE'}); await load(); ElMessage.success('字典已删除') } catch(e) { if(e instanceof Error) error.value=e.message } }
 async function importEntries() { if(!importFile.value){ElMessage.warning('请选择文件');return} try { busy.value=true;const body=new FormData();body.append('file',importFile.value);importResult.value=await request('/api/dictionary/import',{method:'POST',body});await load() } catch(e){ElMessage.error(e.message)} finally{busy.value=false} }
-onMounted(load)
+let offAgentUiAction = null
+onMounted(() => {
+  void load()
+  reportPageContext({ page: 'dictionary', label: '数据字典' })
+  offAgentUiAction = onUiAction(action => {
+    if (action?.type === 'refresh' && action?.target === 'dictionary') {
+      void load()
+    }
+  })
+})
+onBeforeUnmount(() => {
+  offAgentUiAction?.()
+  clearPageContext('dictionary')
+})
 </script>
 <template><section class="dictionary-page"><el-alert v-if="error" :title="error" type="error" show-icon closable @close="error=''"/><div class="dictionary-layout"><DirectoryTree :key="treeRevision" :directories="directories" root-label="字典目录" :selected="selected" :can-create="can('datasource.dictionary.create')" :can-update="can('datasource.dictionary.update')" :can-delete="can('datasource.dictionary.delete')" @select="selectDirectory" @action="directoryAction" @sort="sortDirectories"/><div class="dictionary-main"><div class="toolbar list-query-toolbar"><div class="list-query-controls"><el-input v-model="search" placeholder="搜索字典标识、名称或含义" clearable @keyup.enter="applyQuery"/><el-button type="primary" @click="applyQuery">查询</el-button></div><div class="list-query-actions"><el-button v-if="can('datasource.dictionary.create')" type="primary" @click="openEntry(null)">新增</el-button><el-button v-if="can('datasource.dictionary.import')" @click="importResult=null; importFile=null; importOpen=true">导入</el-button><el-button class="refresh-button" title="刷新" aria-label="刷新" @click="load"><RefreshIcon/></el-button></div></div><div class="dictionary-list"><el-table :data="entries" height="100%" empty-text="暂无数据字典"><el-table-column type="index" label="序号" width="70"/><el-table-column prop="code" label="字典标识" min-width="140"/><el-table-column prop="name" label="字典名" min-width="120"/><el-table-column prop="meaning" label="字典含义" min-width="150"/><el-table-column prop="dataType" label="类型" width="100"/><el-table-column prop="length" label="长度" width="80"/><el-table-column label="操作" width="180" fixed="right"><template #default="scope"><el-button link type="primary" @click="openEntry(scope.row,true)">查看</el-button><el-button v-if="can('datasource.dictionary.update')" link type="primary" @click="openEntry(scope.row)">编辑</el-button><el-button v-if="can('datasource.dictionary.delete')" link type="danger" @click="removeEntry(scope.row)">删除</el-button></template></el-table-column></el-table><el-pagination v-model:current-page="page" v-model:page-size="pageSize" :total="total" @current-change="loadEntries" @size-change="page=1; loadEntries()" :page-sizes="[10,20,50]" layout="total, sizes, prev, pager, next"/></div></div></div>
 <el-dialog v-model="dialog" :title="viewing?'查看字典':editing?'编辑字典':'新增字典'" width="min(700px,95vw)"><el-form label-position="top" :model="form"><div class="form-grid"><el-form-item label="字典目录" required><el-select v-model="form.directoryId" :disabled="viewing"><el-option v-for="d in directoryOptions" :key="d.id" :label="d.label" :value="d.id"/></el-select></el-form-item><el-form-item label="字典标识" required><el-input v-model="form.code" :disabled="viewing || !!editing" maxlength="100"/></el-form-item><el-form-item label="字典名" required><el-input v-model="form.name" :disabled="viewing" maxlength="200"/></el-form-item><el-form-item label="字典含义" required><el-input v-model="form.meaning" :disabled="viewing" maxlength="200"/></el-form-item><el-form-item label="字典类型" required><el-select v-model="form.dataType" :disabled="viewing"><el-option v-for="t in types" :key="t" :label="t" :value="t"/></el-select></el-form-item><el-form-item label="字典长度"><el-input-number v-model="form.length" :min="1" :disabled="viewing"/></el-form-item><el-form-item v-if="['decimal','double'].includes(form.dataType)" label="字典精度"><el-input-number v-model="form.precision" :min="0" :disabled="viewing"/></el-form-item></div><el-form-item label="描述"><el-input v-model="form.description" type="textarea" maxlength="1000" :disabled="viewing"/></el-form-item></el-form><template #footer><el-button @click="dialog=false">关闭</el-button><el-button v-if="!viewing" type="primary" :loading="busy" @click="saveEntry">保存</el-button></template></el-dialog>

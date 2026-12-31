@@ -1,0 +1,619 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import {
+  createSession,
+  deleteSession,
+  listSessions,
+  updateSession,
+} from './agent-api.js'
+import { getPageContext } from './agent-bridge.js'
+import AgentSessionSidebar from './AgentSessionSidebar.vue'
+import AgentChatPanel from './AgentChatPanel.vue'
+
+const NARROW_BREAKPOINT = 960
+
+const props = defineProps({
+  topOffset: { type: Number, default: 0 },
+})
+
+const emit = defineEmits(['mode-change'])
+
+// Preferred mode chosen by user: 'closed' | 'drawer' | 'split'
+const mode = ref('closed')
+const isNarrow = ref(typeof window !== 'undefined' ? window.innerWidth < NARROW_BREAKPOINT : false)
+const sidebarOpen = ref(false)
+const sessions = ref([])
+const sessionsLoading = ref(false)
+const sessionKeyword = ref('')
+const activeSessionId = ref(null)
+let sessionsLoaded = false
+
+const effectiveMode = computed(() => {
+  if (mode.value === 'closed') return 'closed'
+  if (mode.value === 'split' && isNarrow.value) return 'drawer'
+  return mode.value
+})
+
+const activeSession = computed(
+  () => sessions.value.find(item => String(item.id) === String(activeSessionId.value)) || null,
+)
+
+const totalPendingCount = computed(() =>
+  sessions.value.reduce((sum, item) => sum + (Number(item?.pendingCount) || 0), 0),
+)
+
+const panelStyle = computed(() =>
+  props.topOffset > 0 ? { top: `${props.topOffset}px` } : undefined,
+)
+
+watch(
+  effectiveMode,
+  next => {
+    emit('mode-change', next)
+  },
+  { immediate: true },
+)
+
+async function loadSessions(keyword = sessionKeyword.value) {
+  sessionsLoading.value = true
+  try {
+    const res = await listSessions({ keyword: keyword || undefined, page: 1, size: 50 })
+    const items = Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : [])
+    sessions.value = items
+    sessionsLoaded = true
+    if (activeSessionId.value && !items.some(s => String(s.id) === String(activeSessionId.value))) {
+      // Only clear if not searching (avoid dropping active session during filtered view)
+      if (!keyword) activeSessionId.value = items[0]?.id ?? null
+    } else if (!activeSessionId.value && items.length > 0) {
+      activeSessionId.value = items[0].id
+    }
+  } catch (err) {
+    ElMessage.error(err?.message || '加载会话列表失败')
+  } finally {
+    sessionsLoading.value = false
+  }
+}
+
+async function ensureSession() {
+  if (activeSessionId.value) return activeSessionId.value
+  const created = await createSession({ context: getPageContext() || undefined })
+  sessions.value = [created, ...sessions.value.filter(item => item.id !== created.id)]
+  activeSessionId.value = created.id
+  return created.id
+}
+
+async function handleCreateSession() {
+  try {
+    const created = await createSession({ context: getPageContext() || undefined })
+    sessions.value = [created, ...sessions.value.filter(item => item.id !== created.id)]
+    activeSessionId.value = created.id
+    sidebarOpen.value = false
+  } catch (err) {
+    ElMessage.error(err?.message || '新建对话失败')
+  }
+}
+
+function handleSelectSession(session) {
+  activeSessionId.value = session.id
+  sidebarOpen.value = false
+}
+
+async function handleTogglePin(session) {
+  try {
+    await updateSession(session.id, { pinned: !session.pinned })
+    await loadSessions()
+  } catch (err) {
+    ElMessage.error(err?.message || '更新置顶状态失败')
+  }
+}
+
+async function handleRename({ id, title }) {
+  try {
+    await updateSession(id, { title })
+    await loadSessions()
+    ElMessage.success('会话已重命名')
+  } catch (err) {
+    ElMessage.error(err?.message || '重命名失败')
+  }
+}
+
+async function handleDelete(session) {
+  try {
+    await deleteSession(session.id)
+    ElMessage.success('会话已删除')
+    if (String(activeSessionId.value) === String(session.id)) {
+      activeSessionId.value = null
+    }
+    await loadSessions()
+  } catch (err) {
+    ElMessage.error(err?.message || '删除会话失败')
+  }
+}
+
+function open(nextMode) {
+  if (nextMode === 'drawer' || nextMode === 'split') {
+    mode.value = nextMode
+  } else if (mode.value === 'closed') {
+    mode.value = 'drawer'
+  }
+  if (!sessionsLoaded) void loadSessions()
+}
+
+function close() {
+  mode.value = 'closed'
+  sidebarOpen.value = false
+}
+
+function toggle() {
+  if (mode.value === 'closed') {
+    open('drawer')
+  } else {
+    close()
+  }
+}
+
+function setMode(nextMode) {
+  if (nextMode === 'closed') close()
+  else open(nextMode)
+}
+
+function toggleDockMode() {
+  if (isNarrow.value) {
+    ElMessage.info('窄屏模式下自动使用抽屉覆盖视图')
+    return
+  }
+  mode.value = mode.value === 'split' ? 'drawer' : 'split'
+}
+
+function onGlobalKeydown(event) {
+  if ((event.ctrlKey || event.metaKey) && event.key?.toLowerCase() === 'k') {
+    event.preventDefault()
+    toggle()
+  }
+}
+
+function onResize() {
+  isNarrow.value = window.innerWidth < NARROW_BREAKPOINT
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeydown)
+  window.addEventListener('resize', onResize)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeydown)
+  window.removeEventListener('resize', onResize)
+  emit('mode-change', 'closed')
+})
+
+defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
+</script>
+
+<template>
+  <div class="agent-copilot-host">
+    <button
+      v-if="effectiveMode === 'closed'"
+      type="button"
+      class="agent-fab"
+      title="AI 助手 · Ctrl+K"
+      aria-label="打开 DataSphere AI 助手（Ctrl+K）"
+      @click="open('drawer')"
+    >
+      <span class="fab-glow" aria-hidden="true"></span>
+      <svg class="fab-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3a1.5 1.5 0 0 1 1.5 1.5V6h2.7A3.8 3.8 0 0 1 20 9.8v6.4a3.8 3.8 0 0 1-3.8 3.8H7.8A3.8 3.8 0 0 1 4 16.2V9.8A3.8 3.8 0 0 1 7.8 6h2.7V4.5A1.5 1.5 0 0 1 12 3Z" />
+        <circle cx="9.2" cy="12.5" r="1.3" fill="currentColor" stroke="none" />
+        <circle cx="14.8" cy="12.5" r="1.3" fill="currentColor" stroke="none" />
+        <path d="M9.5 16.2c1.4.9 3.6.9 5 0" />
+      </svg>
+      <span v-if="totalPendingCount > 0" class="fab-badge">{{ totalPendingCount }}</span>
+    </button>
+
+    <transition name="agent-backdrop">
+      <div
+        v-if="effectiveMode === 'drawer'"
+        class="agent-drawer-backdrop"
+        aria-hidden="true"
+        @click="close"
+      ></div>
+    </transition>
+
+    <transition name="agent-panel-slide">
+      <section
+        v-if="effectiveMode !== 'closed'"
+        class="agent-panel"
+        :class="`is-${effectiveMode}`"
+        :style="panelStyle"
+        role="complementary"
+        aria-label="DataSphere AI 助手"
+      >
+        <header class="agent-panel-header">
+          <div class="header-brand">
+            <span class="brand-spark" aria-hidden="true">✦</span>
+            <strong>DataSphere AI 助手</strong>
+          </div>
+          <div class="header-tools">
+            <button
+              type="button"
+              class="tool-btn"
+              :class="{ active: sidebarOpen }"
+              title="个人会话列表"
+              aria-label="切换个人会话列表"
+              @click="sidebarOpen = !sidebarOpen"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M3 5h14M3 10h10M3 15h7" />
+              </svg>
+              <span v-if="totalPendingCount > 0" class="tool-dot"></span>
+            </button>
+            <button
+              type="button"
+              class="tool-btn"
+              :disabled="isNarrow"
+              :title="effectiveMode === 'split' ? '切换为抽屉模式' : '切换为分屏模式'"
+              :aria-label="effectiveMode === 'split' ? '切换为抽屉模式' : '切换为分屏模式'"
+              @click="toggleDockMode"
+            >
+              <svg v-if="effectiveMode === 'split'" viewBox="0 0 20 20" aria-hidden="true">
+                <rect x="3" y="4" width="14" height="12" rx="2" />
+                <path d="M12 4v12" />
+              </svg>
+              <svg v-else viewBox="0 0 20 20" aria-hidden="true">
+                <rect x="3" y="4" width="14" height="12" rx="2" />
+                <path d="M11 7h4v6h-4z" fill="currentColor" opacity="0.35" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="tool-btn"
+              title="新建对话"
+              aria-label="新建对话"
+              @click="handleCreateSession"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M10 4v12M4 10h12" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="tool-btn close"
+              title="关闭（Ctrl+K）"
+              aria-label="关闭 AI 助手"
+              @click="close"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="m5 5 10 10M15 5 5 15" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="agent-panel-body">
+          <transition name="sidebar-slide">
+            <div v-if="sidebarOpen" class="sidebar-drawer-wrap">
+              <div class="sidebar-overlay-scrim" @click="sidebarOpen = false"></div>
+              <div class="sidebar-drawer">
+                <AgentSessionSidebar
+                  :sessions="sessions"
+                  :active-id="activeSessionId"
+                  :loading="sessionsLoading"
+                  v-model:keyword="sessionKeyword"
+                  @search="kw => loadSessions(kw)"
+                  @select="handleSelectSession"
+                  @create="handleCreateSession"
+                  @toggle-pin="handleTogglePin"
+                  @rename="handleRename"
+                  @delete="handleDelete"
+                />
+              </div>
+            </div>
+          </transition>
+
+          <AgentChatPanel
+            :session-id="activeSessionId"
+            :session-title="activeSession?.title || ''"
+            :ensure-session="ensureSession"
+            @session-updated="() => loadSessions()"
+            @pending-change="() => loadSessions()"
+          />
+        </div>
+      </section>
+    </transition>
+  </div>
+</template>
+
+<style scoped>
+.agent-fab {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 45;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1668dc 0%, #4f46e5 100%);
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(22, 104, 220, 0.38), 0 2px 6px rgba(15, 23, 42, 0.16);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.agent-fab:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 14px 32px rgba(79, 70, 229, 0.45), 0 4px 10px rgba(15, 23, 42, 0.2);
+}
+
+.fab-glow {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid rgba(99, 102, 241, 0.45);
+  animation: fab-pulse 2.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes fab-pulse {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.08);
+  }
+}
+
+.fab-icon {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fab-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #d97706;
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.agent-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  background: rgba(15, 23, 42, 0.26);
+}
+
+.agent-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border-left: 1px solid var(--color-border, #e2e8f0);
+  overflow: hidden;
+}
+
+.agent-panel.is-drawer {
+  width: min(420px, 100vw);
+  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.16);
+}
+
+.agent-panel.is-split {
+  top: var(--agent-top-offset, 0px);
+  width: 390px;
+  z-index: 30;
+  box-shadow: -4px 0 18px rgba(15, 23, 42, 0.06);
+}
+
+.agent-panel-header {
+  flex: none;
+  height: 54px;
+  padding: 0 12px 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: linear-gradient(100deg, #0f213b 0%, #173059 60%, #1f3370 100%);
+  color: #f8fafc;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.header-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.brand-spark {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.header-brand strong {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tool-btn {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.tool-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tool-btn:hover:not(:disabled),
+.tool-btn.active {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.tool-btn.close:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #fecaca;
+}
+
+.tool-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.tool-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 1px solid #0f213b;
+}
+
+.agent-panel-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sidebar-drawer-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+}
+
+.sidebar-overlay-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.22);
+}
+
+.sidebar-drawer {
+  position: relative;
+  z-index: 1;
+  width: min(268px, 84%);
+  height: 100%;
+  box-shadow: 8px 0 24px rgba(15, 23, 42, 0.14);
+}
+
+.agent-panel-slide-enter-active,
+.agent-panel-slide-leave-active {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.agent-panel-slide-enter-from,
+.agent-panel-slide-leave-to {
+  transform: translateX(100%);
+}
+
+.agent-backdrop-enter-active,
+.agent-backdrop-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.agent-backdrop-enter-from,
+.agent-backdrop-leave-to {
+  opacity: 0;
+}
+
+.sidebar-slide-enter-active,
+.sidebar-slide-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.sidebar-slide-enter-active .sidebar-drawer,
+.sidebar-slide-leave-active .sidebar-drawer {
+  transition: transform 0.18s ease;
+}
+
+.sidebar-slide-enter-from,
+.sidebar-slide-leave-to {
+  opacity: 0;
+}
+
+.sidebar-slide-enter-from .sidebar-drawer,
+.sidebar-slide-leave-to .sidebar-drawer {
+  transform: translateX(-100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fab-glow {
+    animation: none;
+  }
+  .agent-panel-slide-enter-active,
+  .agent-panel-slide-leave-active,
+  .agent-backdrop-enter-active,
+  .agent-backdrop-leave-active,
+  .sidebar-slide-enter-active,
+  .sidebar-slide-leave-active {
+    transition: none;
+  }
+}
+</style>

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, inject, onMounted, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BiCatalogTree from './BiCatalogTree.vue'
 import { biScreenApi } from './bi-screen-api.js'
@@ -10,6 +10,7 @@ import { exportTemplate, instantiateScreenFromTemplate } from './bi-template.js'
 import BiScreenEditor from './BiScreenEditor.vue'
 import BiShareDialog from './BiShareDialog.vue'
 import BiTemplateDialog from './BiTemplateDialog.vue'
+import { clearPageContext, onUiAction, reportPageContext } from '../agent/agent-bridge.js'
 
 const can = inject('canPermission', () => false)
 const rootActions = computed(() => can('bi.screen.create')
@@ -315,7 +316,45 @@ async function setPublished(publishing) {
 function onEditorClose() { editMode.value = false; viewerKey.value++ }
 function onSaved() { loadTree() }
 
-onMounted(loadTree)
+function syncPageContext() {
+  if (current.value?.screenId) {
+    reportPageContext({
+      page: 'bi-screens',
+      screenId: current.value.screenId,
+      label: current.value.name || 'BI 大屏',
+    })
+  } else {
+    reportPageContext({ page: 'bi-screens', label: 'BI 大屏' })
+  }
+}
+
+watch(() => [current.value?.screenId, current.value?.name], syncPageContext)
+
+let offAgentUiAction = null
+onMounted(() => {
+  void loadTree()
+  syncPageContext()
+  offAgentUiAction = onUiAction(async action => {
+    if (action?.type !== 'refresh' || action?.target !== 'bi-screen') return
+    await loadTree()
+    if (action.id !== undefined && action.id !== null) {
+      const matched = rows.value.find(r => String(r.screenId) === String(action.id))
+      if (matched && (!editMode.value || String(current.value?.screenId) === String(action.id))) {
+        current.value = matched
+        selectedNodeKey.value = matched.id
+        selectedFolder.value = matched
+        viewerKey.value++
+      }
+    } else if (current.value) {
+      viewerKey.value++
+    }
+  })
+})
+
+onBeforeUnmount(() => {
+  offAgentUiAction?.()
+  clearPageContext('bi-screens')
+})
 </script>
 
 <template>
