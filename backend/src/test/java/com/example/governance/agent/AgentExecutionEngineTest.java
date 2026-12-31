@@ -636,6 +636,77 @@ class AgentExecutionEngineTest {
         assertTrue(toolCallsJson.contains("visible"), toolCallsJson);
     }
 
+
+    @Test
+    void autoNamesDefaultSessionFromFirstExchangeAndNeverOverwritesManualRename() throws Exception {
+        modelBehavior = prompt -> {
+            if (promptHasText(prompt, "请直接输出会话标题")) {
+                return textResponse("标题：「数据源清单查询」。");
+            }
+            return textResponse("当前共有 2 个数据源。");
+        };
+
+        AgentSession session = sessionStore.create(USER_A, null, null, null);
+        assertEquals(AgentSessionStore.DEFAULT_TITLE, session.title());
+        RecordingSink sink = new RecordingSink();
+        engine.startRun(
+                session.id(), USER_A, "alice", "有哪些数据源？",
+                Set.of(PERM_COPILOT), Map.of(), List.of(), null, sink);
+        assertTrue(sink.awaitEvent("run_completed", 10), "events: " + sink.eventNames());
+
+        String title = session.title();
+        long deadline = System.currentTimeMillis() + 3000;
+        while (System.currentTimeMillis() < deadline) {
+            title = sessionStore.findById(session.id(), USER_A).map(AgentSession::title).orElse(session.title());
+            if ("数据源清单查询".equals(title)) break;
+            Thread.sleep(30);
+        }
+        assertEquals("数据源清单查询", title);
+
+        AgentSession manual = sessionStore.create(USER_A, null, null, null);
+        assertTrue(sessionStore.update(manual.id(), USER_A, "手动会话标题", null, null));
+        assertFalse(sessionStore.updateTitleIfDefault(manual.id(), USER_A, "自动覆盖标题"));
+        assertEquals("手动会话标题", sessionStore.findById(manual.id(), USER_A).orElseThrow().title());
+    }
+
+    @Test
+    void fallsBackToUserQuestionWhenTitleModelFails() throws Exception {
+        modelBehavior = prompt -> {
+            if (promptHasText(prompt, "请直接输出会话标题")) {
+                throw new IllegalStateException("title model unavailable");
+            }
+            return textResponse("当前共有 2 个数据源。");
+        };
+        AgentSession session = sessionStore.create(USER_A, null, null, null);
+        RecordingSink sink = new RecordingSink();
+        engine.startRun(
+                session.id(), USER_A, "alice", "统计近七天失败任务数量",
+                Set.of(PERM_COPILOT), Map.of(), List.of(), null, sink);
+        assertTrue(sink.awaitEvent("run_completed", 10), "events: " + sink.eventNames());
+
+        String title = session.title();
+        long deadline = System.currentTimeMillis() + 3000;
+        while (System.currentTimeMillis() < deadline) {
+            title = sessionStore.findById(session.id(), USER_A).map(AgentSession::title).orElse(session.title());
+            if (!AgentSessionStore.DEFAULT_TITLE.equals(title)) break;
+            Thread.sleep(30);
+        }
+        assertEquals("统计近七天失败任务数量", title);
+    }
+
+    private static boolean promptHasText(Prompt prompt, String text) {
+        if (prompt == null || prompt.getInstructions() == null) {
+            return false;
+        }
+        for (Message msg : prompt.getInstructions()) {
+            String content = msg.getText();
+            if (content != null && content.contains(text)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean hasToolResponse(Prompt prompt, String toolName) {
         if (prompt == null || prompt.getInstructions() == null) {
             return false;

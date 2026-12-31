@@ -114,6 +114,7 @@ public class AgentExecutionEngine implements DisposableBean {
     private final ExecutorService executor;
     private final ScheduledExecutorService timeoutScheduler;
     private final ConcurrentHashMap<Long, RunHandle> activeRuns = new ConcurrentHashMap<>();
+    private final Set<Long> titleNamingSessions = ConcurrentHashMap.newKeySet();
 
     public AgentExecutionEngine(
             DynamicChatModelFactory modelFactory,
@@ -530,7 +531,7 @@ public class AgentExecutionEngine implements DisposableBean {
             return;
         }
         sink.contentDelta(content);
-        persistAssistantAndComplete(ctx.runId(), ctx.sessionId(), ctx.userId(), content, handle, sink);
+        persistAssistantAndComplete(ctx.runId(), ctx.sessionId(), ctx.userId(), content, chatModel, handle, sink);
     }
 
     private void handleRejectedAction(AgentPendingAction action, long userId, AgentEventSink sink) {
@@ -672,7 +673,7 @@ public class AgentExecutionEngine implements DisposableBean {
                 sink.contentDelta(finalContent);
             }
         }
-        persistAssistantAndComplete(runId, sessionId, userId, finalContent, handle, sink);
+        persistAssistantAndComplete(runId, sessionId, userId, finalContent, chatModel, handle, sink);
     }
 
     private void runWithJsonFallback(
@@ -736,7 +737,7 @@ public class AgentExecutionEngine implements DisposableBean {
             if (!finalAnswer.isBlank() && !handle.cancelFlag.get()) {
                 sink.contentDelta(finalAnswer);
             }
-            persistAssistantAndComplete(runId, sessionId, userId, finalAnswer, handle, sink);
+            persistAssistantAndComplete(runId, sessionId, userId, finalAnswer, chatModel, handle, sink);
             return;
         }
 
@@ -744,7 +745,7 @@ public class AgentExecutionEngine implements DisposableBean {
         if (!handle.cancelFlag.get()) {
             sink.contentDelta(limitMsg);
         }
-        persistAssistantAndComplete(runId, sessionId, userId, limitMsg, handle, sink);
+        persistAssistantAndComplete(runId, sessionId, userId, limitMsg, chatModel, handle, sink);
     }
 
     private void handleInterruption(
@@ -920,6 +921,7 @@ public class AgentExecutionEngine implements DisposableBean {
             long sessionId,
             long userId,
             String finalContent,
+            ChatModel chatModel,
             RunHandle handle,
             AgentEventSink sink) {
         if (handle.cancelFlag.get()) {
@@ -946,6 +948,135 @@ public class AgentExecutionEngine implements DisposableBean {
         if (handle.terminalEmitted.compareAndSet(false, true)) {
             sink.runCompleted(runId, sessionId, AgentSessionModels.RUN_COMPLETED, safeContent);
         }
+        scheduleSessionAutoTitle(sessionId, userId, safeContent, chatModel);
+    }
+
+    /** 首轮问答完成后，为仍使用默认标题的会话异步生成简洁标题（不阻塞回复收尾）。 */
+    private void scheduleSessionAutoTitle(
+            long sessionId,
+            long userId,
+            String assistantAnswer,
+            ChatModel chatModel) {
+        AgentSession session = sessionStore.findById(sessionId, userId).orElse(null);
+        if (session == null || !AgentSessionStore.isDefaultTitle(session.title())) {
+            return;
+        }
+        if (!titleNamingSessions.add(sessionId)) {
+            return;
+        }
+        try {
+            executor.submit(() -> {
+                try {
+                    generateAndApplySessionTitle(sessionId, userId, assistantAnswer, chatModel);
+                } catch (RuntimeException ex) {
+                    log.debug("Automatic session title generation failed: sessionId={}, error={}", sessionId, ex.getMessage());
+                } finally {
+                    titleNamingSessions.remove(sessionId);
+                }
+            });
+        } catch (RuntimeException ex) {
+            titleNamingSessions.remove(sessionId);
+            log.debug("Unable to schedule automatic session title: sessionId={}, error={}", sessionId, ex.getMessage());
+        }
+    }
+
+    private void generateAndApplySessionTitle(
+            long sessionId,
+            long userId,
+            String assistantAnswer,
+            ChatModel chatModel) {
+        AgentSession session = sessionStore.findById(sessionId, userId).orElse(null);
+        if (session == null || !AgentSessionStore.isDefaultTitle(session.title())) {
+            return;
+        }
+        List<AgentMessage> recent = messageStore.listRecent(sessionId, userId, 6);
+        String question = "";
+        for (AgentMessage message : recent) {
+            if (AgentSessionModels.ROLE_USER.equals(message.role())
+                    && message.content() != null && !message.content().isBlank()) {
+                question = message.content().strip();
+                break;
+            }
+        }
+        if (question.isBlank()) {
+            return;
+        }
+        String generated;
+        try {
+            generated = requestSessionTitle(chatModel, question, assistantAnswer);
+        } catch (RuntimeException ex) {
+            log.debug("Session title model call failed: sessionId={}, error={}", sessionId, ex.getMessage());
+            generated = "";
+        }
+        String title = sanitizeGeneratedTitle(generated);
+        if (title.isBlank()) {
+            title = fallbackTitleFromQuestion(question);
+        }
+        if (title.isBlank()) {
+            return;
+        }
+        if (sessionStore.updateTitleIfDefault(sessionId, userId, title)) {
+            log.debug("Auto-named agent session: sessionId={}, title={}", sessionId, title);
+        }
+    }
+
+    private String requestSessionTitle(ChatModel chatModel, String question, String answer) {
+        String safeQuestion = AgentSessionModels.truncate(stripForTitle(question), 600);
+        String safeAnswer = AgentSessionModels.truncate(stripForTitle(answer), 900);
+        String systemPrompt = "你是会话标题生成助手。请根据用户的问题和助手回答，提炼一个简洁、具体的会话标题。要求："
+                + "1) 优先使用中文，长度 4 到 16 个字，最多不超过 20 个字；2) 概括对话主题或用户核心诉求，不要照抄整句；"
+                + "3) 不要使用引号、书名号、感叹号、句号等标点，不要以「关于」「会话」「标题」开头；"
+                + "4) 只输出标题本身，不要解释。若对话主要使用英文，则输出不超过 8 个英文单词的标题。";
+        String userPrompt = "用户问题：\n" + safeQuestion + "\n\n助手回答：\n" + safeAnswer
+                + "\n\n请直接输出会话标题：";
+        ChatResponse response = chatModel.call(new Prompt(List.of(
+                new SystemMessage(systemPrompt),
+                new UserMessage(userPrompt))));
+        return extractAssistantText(response);
+    }
+
+    private static String stripForTitle(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        String cleaned = text.replaceAll("(?s)```[a-zA-Z0-9_-]*\\s.*?```", " ");
+        cleaned = cleaned.replaceAll("\\s+", " ").strip();
+        return cleaned;
+    }
+
+    static String sanitizeGeneratedTitle(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String firstLine = "";
+        for (String line : raw.split("\\R")) {
+            if (!line.isBlank()) {
+                firstLine = line.strip();
+                break;
+            }
+        }
+        String title = firstLine
+                .replaceFirst("^(?:会话)?标题\\s*[:：]\\s*", "")
+                .replaceFirst("^Title\\s*[:：]\\s*", "")
+                .replaceFirst("^[\\s\"'“”‘’「」『』《》【】#*`]+", "")
+                .replaceAll("[\\s\"'“”‘’「」『』《》【】。！？!?，,；;：:]+$", "")
+                .replaceAll("\\s+", " ")
+                .strip();
+        if (title.length() > 24) {
+            title = title.substring(0, 24).strip();
+        }
+        return title;
+    }
+
+    private static String fallbackTitleFromQuestion(String question) {
+        if (question == null || question.isBlank()) {
+            return "";
+        }
+        String cleaned = stripForTitle(question)
+                .replaceAll("[#>*_`~|]+", " ")
+                .replaceAll("\\s+", " ")
+                .strip();
+        return sanitizeGeneratedTitle(cleaned);
     }
 
     private boolean isCancelledOrExpired(
@@ -1252,10 +1383,42 @@ public class AgentExecutionEngine implements DisposableBean {
         StringBuilder sb = new StringBuilder();
         sb.append("你是企业级数据治理平台的全局 AI 助手（Copilot）。请使用简洁、准确的中文回答用户问题。\n");
         sb.append("只允许调用已提供的工具，禁止捏造不存在的 ID、表名或执行结果。\n");
+        appendRichAnswerGuide(sb);
         if (pageContext != null && !pageContext.isEmpty()) {
             sb.append("当前用户所在页面上下文：").append(pageContext).append('\n');
         }
         return sb.toString();
+    }
+
+    /**
+     * 富交互回复排版约定：客户端会解析 ```answer-ui 围栏中的 JSON 行并渲染为行内富数据块
+     * （指标 / 折线柱状图 / 表格 / 下一步选择），其余内容仍按 Markdown 渲染。
+     */
+    private static void appendRichAnswerGuide(StringBuilder sb) {
+        sb.append("回答排版规则：\n");
+        sb.append("- 默认使用简洁的中文 Markdown。需要展示关键指标、趋势、明细表或可点击的下一步时，"
+                + "在正文中插入以 ```answer-ui 开头、以 ``` 结尾的围栏块，块内每行一个 JSON 对象，"
+                + "客户端会渲染为行内富数据块；不要在正文里重复块中已有的数据。\n");
+        sb.append("- 指标块（最多 4 项）：{\"type\":\"stats\",\"items\":[{\"label\":\"运行总数\","
+                + "\"value\":\"128\",\"unit\":\"次\",\"delta\":\"较上周 +12.3%\",\"tone\":\"up\"}]}，"
+                + "tone 可选 up/down/warn。\n");
+        sb.append("- 图表块（最多 12 个数据点，value 必须是数字）：{\"type\":\"chart\","
+                + "\"title\":\"每日运行次数\",\"unit\":\"次\",\"variant\":\"line\","
+                + "\"data\":[{\"label\":\"12-25\",\"value\":14}]}，variant 可选 line/bar。\n");
+        sb.append("- 表格块（最多 6 列、30 行）：{\"type\":\"table\",\"title\":\"运行异常任务\","
+                + "\"note\":\"共 2 个\",\"columns\":[\"任务名称\",\"失败次数\"],"
+                + "\"rows\":[[\"订单汇总同步\",\"3 次\"]]}，单元格也可写为 "
+                + "{\"text\":\"订单汇总同步\",\"tone\":\"danger\"}，tone 可选 danger/warn/success。\n");
+        sb.append("- 下一步选择块（最多 4 项）：{\"type\":\"choices\",\"caption\":\"下一步你可以\","
+                + "\"items\":[\"查看失败任务详情\"]}，用户点击后会作为用户消息发送，"
+                + "items 必须是完整、可独立理解的中文指令。\n");
+        sb.append("- 仅在确有必要时使用富数据块（对比、趋势、多条目概览、需要用户选择下一步）；"
+                + "普通解释、简短确认或简单问答只用 Markdown。所有数字必须来自工具返回结果，禁止编造；"
+                + "一次回答内富数据块不超过 12 个。\n");
+        sb.append("- 富数据块示例：\n```answer-ui\n");
+        sb.append("{\"type\":\"stats\",\"items\":[{\"label\":\"运行总数\",\"value\":\"128\",\"unit\":\"次\"}]}\n");
+        sb.append("{\"type\":\"choices\",\"caption\":\"下一步你可以\",\"items\":[\"查看失败任务详情\"]}\n");
+        sb.append("```\n");
     }
 
     private String buildJsonFallbackSystemPrompt(
@@ -1265,6 +1428,9 @@ public class AgentExecutionEngine implements DisposableBean {
         sb.append("你是企业级数据治理平台的全局 AI 助手。当前模型不支持原生函数调用，请严格按以下 JSON 格式回复：\n");
         sb.append("- 若需调用工具，仅输出：{\"tool\":\"<工具名>\",\"args\":{...}}\n");
         sb.append("- 若已可直接回答，仅输出：{\"final\":\"<中文答复>\"}\n");
+        sb.append("- final 字段值是完整中文答复（Markdown 文本）；如需展示指标、图表、表格或下一步选择，"
+                + "同样遵循下列富数据块规则，并在 JSON 字符串中把换行转义为 \\n。\n");
+        appendRichAnswerGuide(sb);
         sb.append("可用工具列表：\n");
         for (PlatformAgentTool tool : routedTools) {
             sb.append("- ").append(tool.name())

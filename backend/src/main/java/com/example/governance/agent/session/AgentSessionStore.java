@@ -20,7 +20,7 @@ import static com.example.governance.agent.session.AgentSessionModels.*;
 /** User-isolated persistence store for {@code agent_sessions}. */
 public class AgentSessionStore {
 
-    private static final String DEFAULT_TITLE = "新对话";
+    public static final String DEFAULT_TITLE = "新对话";
     private static final int MAX_TITLE_LENGTH = 255;
     private static final int MAX_PAGE_SIZE = 100;
 
@@ -148,6 +148,33 @@ public class AgentSessionStore {
         int updated = jdbc.update(
                 "UPDATE agent_sessions SET " + setClause + " WHERE id = ? AND user_id = ?",
                 args.toArray());
+        return updated == 1;
+    }
+
+    /** 会话标题是否仍为创建时的默认占位标题。 */
+    public static boolean isDefaultTitle(String title) {
+        return title == null || title.isBlank() || DEFAULT_TITLE.equals(title.trim());
+    }
+
+    /**
+     * 仅在会话仍使用默认占位标题时写入自动生成的标题，避免覆盖用户手动重命名。
+     *
+     * @return {@code true} 表示标题已更新
+     */
+    public boolean updateTitleIfDefault(long id, long userId, String title) {
+        if (title == null || title.isBlank()) {
+            return false;
+        }
+        String safeTitle = normalizeTitle(title);
+        int updated = jdbc.update(
+                "UPDATE agent_sessions SET title = ?, updated_at = ? "
+                        + "WHERE id = ? AND user_id = ? "
+                        + "AND (title IS NULL OR TRIM(title) = '' OR TRIM(title) = ?)",
+                safeTitle,
+                toTimestamp(Instant.now()),
+                id,
+                userId,
+                DEFAULT_TITLE);
         return updated == 1;
     }
 

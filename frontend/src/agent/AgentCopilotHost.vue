@@ -18,6 +18,9 @@ const DEFAULT_SPLIT_WIDTH = 390
 const MIN_PANEL_WIDTH = 360
 const MAX_PANEL_WIDTH = 760
 const KEY_STEP = 16
+const DEFAULT_SESSION_TITLE = '新对话'
+const AUTO_TITLE_POLL_INTERVAL = 900
+const AUTO_TITLE_POLL_MAX = 12
 
 const props = defineProps({
   topOffset: { type: Number, default: 0 },
@@ -37,6 +40,8 @@ const activeSessionId = ref(null)
 let sessionsLoaded = false
 let sessionsRequestSeq = 0
 let refreshTimer = null
+let autoTitleTimer = null
+let autoTitleAttempts = 0
 
 const displayedSessions = computed(() =>
   sessionKeyword.value.trim() ? filteredSessions.value : allSessions.value,
@@ -208,15 +213,48 @@ async function loadAllSessionsQuietly() {
   }
 }
 
+async function reloadSessionLists() {
+  if (sessionKeyword.value.trim()) {
+    await loadAllSessionsQuietly()
+    await loadSessions(sessionKeyword.value)
+  } else {
+    await loadSessions('')
+  }
+}
+
+function clearAutoTitlePolling() {
+  if (autoTitleTimer) {
+    clearTimeout(autoTitleTimer)
+    autoTitleTimer = null
+  }
+  autoTitleAttempts = 0
+}
+
+// 后端在首轮问答结束后异步生成会话标题，标题未更新前短轮询会话列表（最多约 10 秒）
+function pollAutoTitleOnce() {
+  const current = activeSession.value
+  if (!current || current.title !== DEFAULT_SESSION_TITLE) return
+  if (autoTitleAttempts >= AUTO_TITLE_POLL_MAX) return
+  autoTitleAttempts += 1
+  autoTitleTimer = setTimeout(async () => {
+    autoTitleTimer = null
+    await reloadSessionLists()
+    if (activeSession.value?.title === DEFAULT_SESSION_TITLE) {
+      pollAutoTitleOnce()
+    } else {
+      clearAutoTitlePolling()
+    }
+  }, AUTO_TITLE_POLL_INTERVAL)
+}
+
 function refreshSessionsSoon() {
   if (refreshTimer) return
-  refreshTimer = setTimeout(() => {
+  refreshTimer = setTimeout(async () => {
     refreshTimer = null
-    if (sessionKeyword.value.trim()) {
-      void loadAllSessionsQuietly()
-      void loadSessions(sessionKeyword.value)
-    } else {
-      void loadSessions('')
+    await reloadSessionLists()
+    if (activeSession.value?.title === DEFAULT_SESSION_TITLE) {
+      clearAutoTitlePolling()
+      pollAutoTitleOnce()
     }
   }, 80)
 }
@@ -234,6 +272,7 @@ async function ensureSession(onCreated) {
 }
 
 async function handleCreateSession() {
+  clearAutoTitlePolling()
   try {
     const created = await createSession({ context: getPageContext() || undefined })
     sessionsRequestSeq += 1
@@ -262,6 +301,7 @@ async function handleTogglePin(session) {
 }
 
 async function handleRename({ id, title }) {
+  clearAutoTitlePolling()
   try {
     await updateSession(id, { title })
     if (sessionKeyword.value.trim()) void loadAllSessionsQuietly()
@@ -273,6 +313,7 @@ async function handleRename({ id, title }) {
 }
 
 async function handleDelete(session) {
+  clearAutoTitlePolling()
   try {
     await deleteSession(session.id)
     ElMessage.success('会话已删除')
@@ -373,6 +414,7 @@ onBeforeUnmount(() => {
     clearTimeout(refreshTimer)
     refreshTimer = null
   }
+  clearAutoTitlePolling()
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('resize', onResize)
   document.body.classList.remove('agent-resizing')
