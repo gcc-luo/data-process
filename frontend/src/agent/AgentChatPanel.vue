@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { renderSafeMarkdown } from './agent-markdown.js'
 import { ElMessage } from 'element-plus'
 import {
   cancelRun,
@@ -81,137 +82,6 @@ function nextKey(prefix = 'msg') {
   return `${prefix}-${Date.now()}-${localSeq}`
 }
 
-function escapeHtml(text) {
-  return String(text ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
-
-/**
- * Safe escaped Markdown renderer.
- * Strips NUL bytes, escapes HTML entities BEFORE introducing fixed allowlisted tags,
- * scans fenced code blocks linearly to avoid backtracking, and restores all
- * placeholders in a single pass.
- */
-function renderSafeMarkdown(raw) {
-  if (!raw) return ''
-  const normalized = String(raw).replace(/\u0000/g, '').replace(/\r\n?/g, '\n')
-  const codeBlocks = []
-  const inlineCodes = []
-
-  // Linearly scan fenced code blocks before escaping text outside them
-  const parts = []
-  let cursor = 0
-  while (cursor < normalized.length) {
-    const openIdx = normalized.indexOf('```', cursor)
-    if (openIdx === -1) {
-      parts.push(escapeHtml(normalized.slice(cursor)))
-      break
-    }
-    if (openIdx > cursor) {
-      parts.push(escapeHtml(normalized.slice(cursor, openIdx)))
-    }
-    const lineEnd = normalized.indexOf('\n', openIdx + 3)
-    const headerEnd = lineEnd === -1 ? normalized.length : lineEnd
-    const rawLang = normalized.slice(openIdx + 3, headerEnd).trim()
-    const lang = /^[a-zA-Z0-9_-]{1,24}$/.test(rawLang) ? rawLang : ''
-    const codeStart = lineEnd === -1 ? normalized.length : lineEnd + 1
-    const closeIdx = normalized.indexOf('```', codeStart)
-    if (closeIdx === -1) {
-      // Unclosed fence: render remainder literally as escaped text without catastrophic backtracking
-      parts.push(escapeHtml(normalized.slice(openIdx)))
-      break
-    }
-    const codeBody = escapeHtml(normalized.slice(codeStart, closeIdx).replace(/\n$/, ''))
-    const token = `\u0000CB${codeBlocks.length}\u0000`
-    const langTag = lang ? `<span class="md-code-lang">${lang}</span>` : ''
-    codeBlocks.push(`<pre class="md-code-block">${langTag}<code>${codeBody}</code></pre>`)
-    parts.push(`\n${token}\n`)
-    cursor = closeIdx + 3
-  }
-
-  let text = parts.join('')
-  text = text.replace(/`([^`\n]+)`/g, (_, code) => {
-    const token = `\u0000IC${inlineCodes.length}\u0000`
-    inlineCodes.push(`<code class="md-inline-code">${code}</code>`)
-    return token
-  })
-
-  const formatInline = line =>
-    line
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
-
-  const lines = text.split('\n')
-  const html = []
-  let listType = null
-
-  const closeList = () => {
-    if (listType) {
-      html.push(`</${listType}>`)
-      listType = null
-    }
-  }
-
-  for (const line of lines) {
-    const trimmed = line.trim()
-    if (!trimmed) {
-      closeList()
-      html.push('<div class="md-spacer"></div>')
-      continue
-    }
-    if (/^\u0000CB\d+\u0000$/.test(trimmed)) {
-      closeList()
-      html.push(trimmed)
-      continue
-    }
-    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/)
-    if (headingMatch) {
-      closeList()
-      const level = Math.min(headingMatch[1].length + 2, 5)
-      html.push(`<h${level} class="md-heading">${formatInline(headingMatch[2])}</h${level}>`)
-      continue
-    }
-    const ulMatch = trimmed.match(/^[-*]\s+(.+)$/)
-    if (ulMatch) {
-      if (listType !== 'ul') {
-        closeList()
-        html.push('<ul class="md-list">')
-        listType = 'ul'
-      }
-      html.push(`<li>${formatInline(ulMatch[1])}</li>`)
-      continue
-    }
-    const olMatch = trimmed.match(/^\d+\.\s+(.+)$/)
-    if (olMatch) {
-      if (listType !== 'ol') {
-        closeList()
-        html.push('<ol class="md-list">')
-        listType = 'ol'
-      }
-      html.push(`<li>${formatInline(olMatch[1])}</li>`)
-      continue
-    }
-    const quoteMatch = trimmed.match(/^&gt;\s?(.*)$/)
-    if (quoteMatch) {
-      closeList()
-      html.push(`<blockquote class="md-quote">${formatInline(quoteMatch[1])}</blockquote>`)
-      continue
-    }
-    closeList()
-    html.push(`<p class="md-p">${formatInline(line)}</p>`)
-  }
-  closeList()
-
-  return html
-    .join('')
-    .replace(/\u0000(CB|IC)(\d+)\u0000/g, (_, kind, idx) =>
-      (kind === 'CB' ? codeBlocks : inlineCodes)[Number(idx)] || '',
-    )
-}
 
 function safeJsonParse(raw, fallback = null) {
   if (!raw) return fallback
@@ -526,6 +396,7 @@ function buildSseHandlers(assistantMsg) {
     tool_start(data) {
       assistantMsg.toolSteps.push({
         id: nextKey('tool'),
+        toolCallId: data?.toolCallId || '',
         toolName: data?.toolName || 'tool',
         riskLevel: data?.riskLevel || 'READ',
         args: data?.args ?? null,
@@ -540,10 +411,12 @@ function buildSseHandlers(assistantMsg) {
     },
     tool_result(data) {
       const toolName = data?.toolName || 'tool'
+      const callId = data?.toolCallId || ''
       let step = null
       for (let i = assistantMsg.toolSteps.length - 1; i >= 0; i -= 1) {
         const candidate = assistantMsg.toolSteps[i]
-        if (candidate.status === 'running' && candidate.toolName === toolName) {
+        const idMatches = callId ? candidate.toolCallId === callId : true
+        if (idMatches && candidate.status === 'running' && candidate.toolName === toolName) {
           step = candidate
           break
         }
@@ -687,6 +560,8 @@ async function sendMessage(presetText) {
     assistantMsg = createAssistantMessage({ streaming: true })
 
     messages.value.push(userMsg, assistantMsg)
+    // 必须改用响应式代理，否则对原始对象的修改不会触发视图更新（表现为一次性输出）
+    assistantMsg = messages.value[messages.value.length - 1]
     userPinnedBottom = true
     scrollToBottom(true)
 
@@ -747,8 +622,9 @@ async function handleDecision(card, decision) {
   if (!card || card.submitting || card.status !== 'PENDING' || streaming.value) return
   card.submitting = true
 
-  const assistantMsg = createAssistantMessage({ streaming: true })
+  let assistantMsg = createAssistantMessage({ streaming: true })
   messages.value.push(assistantMsg)
+  assistantMsg = messages.value[messages.value.length - 1]
   userPinnedBottom = true
   scrollToBottom(true)
 
@@ -1658,8 +1534,52 @@ onBeforeUnmount(() => {
   color: #475569;
 }
 
-.markdown-body :deep(.md-inline-code) {
-  padding: 1px 4px;
+.markdown-body :deep(.md-table-wrap) {
+  max-width: 100%;
+  margin: 6px 0;
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+}
+
+.markdown-body :deep(.md-table) {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.markdown-body :deep(.md-table th),
+.markdown-body :deep(.md-table td) {
+  padding: 5px 10px;
+  border-bottom: 1px solid #e2e8f0;
+  border-right: 1px solid #eef2f7;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.markdown-body :deep(.md-table th:last-child),
+.markdown-body :deep(.md-table td:last-child) {
+  border-right: 0;
+}
+
+.markdown-body :deep(.md-table tbody tr:last-child td) {
+  border-bottom: 0;
+}
+
+.markdown-body :deep(.md-table thead th) {
+  background: #f1f5f9;
+  color: #334155;
+  font-weight: 600;
+}
+
+.markdown-body :deep(.md-table tbody tr:nth-child(even) td) {
+  background: #f8fafc;
+}
+
+.markdown-body :deep(.md-inline-code) {  padding: 1px 4px;
   border-radius: 4px;
   background: #f1f5f9;
   color: #0f172a;

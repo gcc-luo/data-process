@@ -88,6 +88,7 @@ class AgentExecutionEngineTest {
     private CountDownLatch readToolRelease;
 
     private volatile Function<Prompt, ChatResponse> modelBehavior;
+    private volatile Function<Prompt, Flux<ChatResponse>> streamBehavior;
 
     @BeforeEach
     void setUp() {
@@ -190,6 +191,9 @@ class AgentExecutionEngineTest {
 
             @Override
             public Flux<ChatResponse> stream(Prompt prompt) {
+                if (streamBehavior != null) {
+                    return streamBehavior.apply(prompt);
+                }
                 return Flux.just(modelBehavior.apply(prompt));
             }
         };
@@ -241,6 +245,12 @@ class AgentExecutionEngineTest {
 
         assertTrue(sink.awaitEvent("run_completed", 10), "Expected run_completed event, got: " + sink.eventNames());
         assertEquals(1, readToolCalls.get());
+        assertEquals(1, sink.eventNames().stream().filter("tool_start"::equals).count());
+        assertEquals(1, sink.eventNames().stream().filter("tool_result"::equals).count());
+        String startId = String.valueOf(((Map<?, ?>) sink.payloadFor("tool_start")).get("toolCallId"));
+        String resultId = String.valueOf(((Map<?, ?>) sink.payloadFor("tool_result")).get("toolCallId"));
+        assertFalse(startId.isBlank());
+        assertEquals(startId, resultId);
 
         List<String> names = sink.eventNames();
         assertTrue(names.contains("run_started"), "events: " + names);
@@ -669,6 +679,16 @@ class AgentExecutionEngineTest {
                 names.add(r.event());
             }
             return Collections.unmodifiableList(names);
+        }
+
+        List<Object> payloads(String eventName) {
+            List<Object> out = new ArrayList<>();
+            for (EventRecord r : events) {
+                if (eventName.equals(r.event())) {
+                    out.add(r.payload());
+                }
+            }
+            return out;
         }
 
         Object payloadFor(String eventName) {

@@ -30,16 +30,18 @@ public interface AgentEventSink {
         emit("content_delta", payload);
     }
 
-    default void toolStart(String toolName, String riskLevel, Object args) {
+    default void toolStart(String toolCallId, String toolName, String riskLevel, Object args) {
         Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("toolCallId", toolCallId == null ? "" : toolCallId);
         payload.put("toolName", toolName);
         payload.put("riskLevel", riskLevel);
         payload.put("args", args == null ? Map.of() : args);
         emit("tool_start", payload);
     }
 
-    default void toolResult(String toolName, boolean ok, String summary, Object data) {
+    default void toolResult(String toolCallId, String toolName, boolean ok, String summary, Object data) {
         Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("toolCallId", toolCallId == null ? "" : toolCallId);
         payload.put("toolName", toolName);
         payload.put("ok", ok);
         payload.put("summary", summary == null ? "" : summary);

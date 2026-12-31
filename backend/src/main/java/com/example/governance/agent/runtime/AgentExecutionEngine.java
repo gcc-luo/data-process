@@ -854,14 +854,16 @@ public class AgentExecutionEngine implements DisposableBean {
         if (handle.cancelFlag.get()) {
             return ToolResult.fail("任务已取消");
         }
+        String toolCallId = "tc-" + ctx.runId() + "-" + java.util.UUID.randomUUID().toString().substring(0, 8);
         if (!ctx.hasAllPermissions(tool.requiredPermissions())) {
             ToolResult denied = ToolResult.fail("无权限执行工具: " + tool.name());
-            sink.toolResult(tool.name(), false, denied.summary(), denied.data());
+            sink.toolStart(toolCallId, tool.name(), tool.riskLevel().name(), redactNode(args));
+            sink.toolResult(toolCallId, tool.name(), false, denied.summary(), denied.data());
             return denied;
         }
         JsonNode redactedArgs = redactNode(args);
         runStore.incrementStep(ctx.runId(), ctx.userId());
-        sink.toolStart(tool.name(), tool.riskLevel().name(), redactedArgs);
+        sink.toolStart(toolCallId, tool.name(), tool.riskLevel().name(), redactedArgs);
 
         ToolResult result;
         Throwable failure = null;
@@ -906,7 +908,7 @@ public class AgentExecutionEngine implements DisposableBean {
                 cardsJson,
                 null);
 
-        sink.toolResult(tool.name(), result.ok(), result.summary(), result.data());
+        sink.toolResult(toolCallId, tool.name(), result.ok(), result.summary(), result.data());
         for (Map<String, Object> uiAction : result.uiActions()) {
             sink.uiAction(uiAction);
         }
