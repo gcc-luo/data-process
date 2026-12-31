@@ -1,6 +1,13 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { renderSafeMarkdown } from './agent-markdown.js'
+import { formatMessageFullTime, formatMessageTime } from './agent-time.js'
+import {
+  formatStepDuration,
+  splitAnswerSegments,
+  stripAnswerUi,
+} from './agent-rich.js'
+import AgentRichBlocks from './AgentRichBlocks.vue'
 import { ElMessage } from 'element-plus'
 import {
   cancelRun,
@@ -38,6 +45,52 @@ const PAGE_LABELS = {
   users: '用户管理',
   roles: '角色管理',
   audit: '审计日志',
+}
+
+const TOOL_LABELS = {
+  'bi.dashboard.create_draft': '创建仪表板草稿',
+  'bi.dashboard.delete': '删除仪表板',
+  'bi.dashboard.get': '查看仪表板详情',
+  'bi.dashboard.list': '查询仪表板列表',
+  'bi.dashboard.publish': '发布仪表板',
+  'bi.dashboard.upsert_chart': '保存仪表板图表',
+  'bi.dataset.create': '创建数据集',
+  'bi.dataset.get': '查看数据集详情',
+  'bi.dataset.list': '查询数据集列表',
+  'bi.screen.create_draft': '创建大屏草稿',
+  'bi.screen.delete': '删除大屏',
+  'bi.screen.get': '查看大屏详情',
+  'bi.screen.list': '查询大屏列表',
+  'bi.screen.publish': '发布大屏',
+  'bi.screen.set_theme': '设置大屏主题',
+  'bi.screen.upsert_widget': '保存大屏组件',
+  'datasource.list': '查询数据源列表',
+  'datasource.test': '测试数据源连通性',
+  'dict.batch_import': '批量导入数据字典',
+  'dict.create': '新增字典',
+  'dict.delete': '删除字典',
+  'dict.list': '查询字典列表',
+  'dict.list_dirs': '查询字典目录',
+  'dict.search': '搜索数据字典',
+  'dict.update': '更新字典',
+  'file.inspect_excel': '解析 Excel 附件',
+  'file.read_rows': '读取附件数据行',
+  'masterdata.create': '新增主数据',
+  'masterdata.query': '查询主数据',
+  'masterdata.update': '更新主数据',
+  'object.list': '查询数据对象',
+  'object.preview': '预览数据对象',
+  'object.register': '注册数据对象',
+  'system.audit.search': '查询审计日志',
+  'system.dept.list': '查询组织机构',
+  'system.role.list': '查询角色列表',
+  'system.user.create': '新增用户',
+  'system.user.delete': '删除用户',
+  'system.user.disable': '停用用户',
+  'system.user.list': '查询用户列表',
+  'system.user.update': '更新用户',
+  'ui.navigate': '页面跳转',
+  'ui.refresh': '刷新当前页面',
 }
 
 const props = defineProps({
@@ -193,6 +246,7 @@ function createAssistantMessage(overrides = {}) {
     content: '',
     thinking: '',
     thinkingExpanded: false,
+    processExpanded: false,
     toolSteps: [],
     previews: [],
     confirmCards: [],
@@ -200,6 +254,7 @@ function createAssistantMessage(overrides = {}) {
     attachments: [],
     error: '',
     streaming: false,
+    createdAt: new Date().toISOString(),
     ...overrides,
   }
 }
@@ -254,6 +309,7 @@ function normalizeHistoryMessages(rows) {
         role: 'USER',
         runId: row.runId,
         content: row.content || '',
+        createdAt: row.createdAt || '',
         attachments: atts,
         toolSteps: [],
         previews: [],
@@ -277,6 +333,7 @@ function normalizeHistoryMessages(rows) {
       key: `hist-${row.id}`,
       runId: row.runId,
       content: row.content || '',
+      createdAt: row.createdAt || '',
     })
 
     const runKey = row.runId ?? '__none__'
@@ -315,6 +372,7 @@ function normalizeHistoryMessages(rows) {
     const orphan = createAssistantMessage({
       key: `hist-tools-${toolRows[0].id}`,
       runId: toolRows[0].runId,
+      createdAt: toolRows[0].createdAt || '',
     })
     for (const tr of toolRows) attachToolToTarget(orphan, tr)
     result.push(orphan)
@@ -519,8 +577,9 @@ async function resolveSessionId() {
   return null
 }
 
-async function sendMessage(presetText) {
+async function sendMessage(presetText, options = {}) {
   if (streaming.value || sendingLock) return
+  const reuseUserTurn = options?.reuseUserTurn === true
   const text = (typeof presetText === 'string' ? presetText : draft.value).trim()
   if (!text) return
 
@@ -541,14 +600,17 @@ async function sendMessage(presetText) {
     }
 
     const sendingAttachments = [...attachments.value]
-    draft.value = ''
-    attachments.value = []
-    resetTextareaHeight()
+    if (!reuseUserTurn) {
+      if (typeof presetText !== 'string') draft.value = ''
+      attachments.value = []
+      resetTextareaHeight()
+    }
 
     const userMsg = {
       key: nextKey('user'),
       role: 'USER',
       content: text,
+      createdAt: new Date().toISOString(),
       attachments: sendingAttachments,
       toolSteps: [],
       previews: [],
@@ -559,7 +621,12 @@ async function sendMessage(presetText) {
     }
     assistantMsg = createAssistantMessage({ streaming: true })
 
-    messages.value.push(userMsg, assistantMsg)
+    if (reuseUserTurn) {
+      messages.value.push(assistantMsg)
+      assistantMsg = messages.value[messages.value.length - 1]
+    } else {
+      messages.value.push(userMsg, assistantMsg)
+    }
     // 必须改用响应式代理，否则对原始对象的修改不会触发视图更新（表现为一次性输出）
     assistantMsg = messages.value[messages.value.length - 1]
     userPinnedBottom = true
@@ -590,7 +657,10 @@ async function sendMessage(presetText) {
     }
   } finally {
     sendingLock = false
-    if (assistantMsg) assistantMsg.streaming = false
+    if (assistantMsg) {
+      assistantMsg.streaming = false
+      assistantMsg.createdAt = new Date().toISOString()
+    }
     if (controller && activeAbortController === controller) {
       activeAbortController = null
       streaming.value = false
@@ -676,6 +746,7 @@ async function handleDecision(card, decision) {
   } finally {
     card.submitting = false
     assistantMsg.streaming = false
+    assistantMsg.createdAt = new Date().toISOString()
     if (activeAbortController === controller) {
       activeAbortController = null
       streaming.value = false
@@ -785,7 +856,172 @@ function onNavigateCard(action) {
   emitUiAction(action)
 }
 
+function toolLabel(name) {
+  return TOOL_LABELS[name] || name || '工具调用'
+}
+
+function processInfo(msg) {
+  const steps = Array.isArray(msg.toolSteps) ? msg.toolSteps : []
+  const hasSteps = steps.length > 0
+  const running = steps.some(step => step.status === 'running')
+  const failed = steps.filter(step => step.status === 'error').length
+  let totalMs = 0
+  let hasDuration = false
+  for (const step of steps) {
+    if (typeof step.durationMs === 'number' && step.durationMs >= 0) {
+      totalMs += step.durationMs
+      hasDuration = true
+    }
+  }
+  let title = ''
+  if (hasSteps) {
+    if (running) {
+      const done = steps.filter(step => step.status !== 'running').length
+      title = done
+        ? `正在执行 ${steps.length} 个步骤（已完成 ${done} 个）`
+        : `正在执行 ${steps.length} 个步骤`
+    } else {
+      title = `已完成 ${steps.length} 个步骤`
+      if (failed) title += `，其中 ${failed} 步失败`
+    }
+  } else if (msg.thinking) {
+    title = msg.streaming ? '正在思考' : '思考过程'
+  }
+  return {
+    hasSteps,
+    hasProcess: hasSteps || !!msg.thinking,
+    running,
+    title,
+    duration: hasSteps && !running && hasDuration ? formatStepDuration(totalMs) : '',
+  }
+}
+
+function stepDurationText(step) {
+  if (typeof step.durationMs === 'number' && step.durationMs >= 0) {
+    return `${Math.round(step.durationMs)}ms`
+  }
+  return step.status === 'running' ? '执行中' : ''
+}
+
+const segmentCache = new Map()
+
+function answerSegments(msg) {
+  const content = msg.content || ''
+  const cacheKey = `${msg.streaming ? 'stream' : 'done'}:${content}`
+  const cached = segmentCache.get(cacheKey)
+  if (cached) return cached
+  const segments = splitAnswerSegments(content, !!msg.streaming).map(segment => (
+    segment.kind === 'markdown'
+      ? { kind: 'markdown', html: renderSafeMarkdown(segment.content) }
+      : segment
+  ))
+  if (segmentCache.size >= 120) segmentCache.clear()
+  segmentCache.set(cacheKey, segments)
+  return segments
+}
+
+const copiedKey = ref('')
+let copiedTimer = null
+
+async function writeClipboard(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // 降级到下面的 execCommand 方式
+  }
+  try {
+    const helper = document.createElement('textarea')
+    helper.value = text
+    helper.setAttribute('readonly', '')
+    helper.style.position = 'fixed'
+    helper.style.opacity = '0'
+    document.body.appendChild(helper)
+    helper.select()
+    const copied = document.execCommand('copy')
+    document.body.removeChild(helper)
+    return copied
+  } catch {
+    return false
+  }
+}
+
+async function onMarkdownClick(event) {
+  const btn = event.target?.closest?.('.md-code-copy')
+  if (!btn) return
+  const code = btn.closest('.md-code-wrap')?.querySelector('pre code')
+  const text = code?.textContent || ''
+  if (!text) return
+  const copied = await writeClipboard(text)
+  if (!copied) {
+    ElMessage.warning('复制失败，请手动选择文本复制')
+    return
+  }
+  btn.textContent = '已复制'
+  btn.classList.add('is-done')
+  setTimeout(() => {
+    if (btn.isConnected) {
+      btn.textContent = '复制'
+      btn.classList.remove('is-done')
+    }
+  }, 1600)
+}
+
+async function copyReply(msg) {
+  const text = stripAnswerUi(msg.content || '')
+  if (!text) return
+  const copied = await writeClipboard(text)
+  if (!copied) {
+    ElMessage.warning('复制失败，请手动选择文本复制')
+    return
+  }
+  copiedKey.value = msg.key
+  ElMessage.success('已复制回复内容')
+  clearTimeout(copiedTimer)
+  copiedTimer = setTimeout(() => {
+    if (copiedKey.value === msg.key) copiedKey.value = ''
+  }, 1800)
+}
+
+function regenerateReply(msg) {
+  if (streaming.value) return
+  const index = messages.value.findIndex(item => item.key === msg.key)
+  if (index < 0) return
+  let userIndex = index - 1
+  while (userIndex >= 0 && messages.value[userIndex].role !== 'USER') {
+    userIndex -= 1
+  }
+  if (userIndex < 0) return
+  const question = messages.value[userIndex].content
+  if (!question) return
+  messages.value.splice(index)
+  void sendMessage(question, { reuseUserTurn: true })
+}
+
+function onChoiceSend(text) {
+  const value = String(text || '').trim()
+  if (!value || streaming.value) return
+  void sendMessage(value)
+}
+
+function isNumericPreviewColumn(preview, colIndex) {
+  const rows = preview.rows || []
+  if (!rows.length) return false
+  let seen = 0
+  for (const row of rows) {
+    const raw = readRowCell(row, preview.columns[colIndex])
+    if (raw === null || raw === undefined || raw === '') continue
+    seen += 1
+    if (typeof raw === 'number') continue
+    if (!/^[-+]?[\d,]+(?:\.\d+)?%?$/.test(String(raw).trim())) return false
+  }
+  return seen > 0
+}
+
 onBeforeUnmount(() => {
+  clearTimeout(copiedTimer)
   if (activeAbortController) {
     activeAbortController.abort()
     activeAbortController = null
@@ -831,176 +1067,262 @@ onBeforeUnmount(() => {
         class="message-row"
         :class="msg.role === 'USER' ? 'is-user' : 'is-assistant'"
       >
-        <div class="message-bubble">
-          <div v-if="msg.attachments && msg.attachments.length" class="msg-attachments">
-            <span v-for="att in msg.attachments" :key="att.id" class="attachment-chip readonly">
-              <span class="chip-icon" aria-hidden="true">📄</span>
-              <span class="chip-name" :title="att.fileName">{{ att.fileName }}</span>
-              <small v-if="att.sheetSummary || att.fileSize">
-                {{ [att.sheetSummary, formatBytes(att.fileSize)].filter(Boolean).join(' · ') }}
-              </small>
-            </span>
-          </div>
-
-          <div v-if="msg.role === 'USER'" class="user-text">{{ msg.content }}</div>
-
-          <template v-else>
-            <div v-if="msg.thinking" class="thinking-box">
-              <button
-                type="button"
-                class="thinking-toggle"
-                @click="msg.thinkingExpanded = !msg.thinkingExpanded"
-              >
-                <span class="toggle-caret" :class="{ open: msg.thinkingExpanded }">▸</span>
-                <span>思考过程</span>
-              </button>
-              <div v-if="msg.thinkingExpanded" class="thinking-content">{{ msg.thinking }}</div>
+        <!-- 用户消息：保留蓝色气泡 -->
+        <template v-if="msg.role === 'USER'">
+          <time
+            v-if="msg.createdAt"
+            class="msg-time"
+            :datetime="msg.createdAt"
+            :title="formatMessageFullTime(msg.createdAt)"
+          >{{ formatMessageTime(msg.createdAt) }}</time>
+          <div class="user-bubble">
+            <div v-if="msg.attachments && msg.attachments.length" class="msg-attachments">
+              <span v-for="att in msg.attachments" :key="att.id" class="attachment-chip readonly">
+                <span class="chip-icon" aria-hidden="true">📄</span>
+                <span class="chip-name" :title="att.fileName">{{ att.fileName }}</span>
+                <small v-if="att.sheetSummary || att.fileSize">
+                  {{ [att.sheetSummary, formatBytes(att.fileSize)].filter(Boolean).join(' · ') }}
+                </small>
+              </span>
             </div>
+            <div class="user-text">{{ msg.content }}</div>
+          </div>
+        </template>
 
-            <div v-if="msg.toolSteps.length" class="tool-trace-list">
-              <div v-for="step in msg.toolSteps" :key="step.id" class="tool-trace-item">
+        <!-- 助手回复：去卡片化，直接排在面板白底上 -->
+        <div v-else class="msg-assistant">
+          <time
+            v-if="msg.createdAt"
+            class="msg-time msg-time-assistant"
+            :datetime="msg.createdAt"
+            :title="formatMessageFullTime(msg.createdAt)"
+          >{{ formatMessageTime(msg.createdAt) }}</time>
+          <!-- 执行过程：折叠为一行，点击展开时间线 -->
+          <div v-if="processInfo(msg).hasProcess" class="process-block">
+            <button
+              type="button"
+              class="process-toggle"
+              :class="{ open: msg.processExpanded }"
+              :aria-expanded="msg.processExpanded ? 'true' : 'false'"
+              @click="msg.processExpanded = !msg.processExpanded"
+            >
+              <span v-if="processInfo(msg).running" class="process-spinner" aria-hidden="true">
+                <span class="spinner"></span>
+              </span>
+              <svg v-else class="process-check" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.2" />
+                <path d="m5.2 8.2 1.9 1.9 3.7-3.8" />
+              </svg>
+              <span>{{ processInfo(msg).title }}</span>
+              <template v-if="processInfo(msg).duration">
+                <span class="process-sep" aria-hidden="true"></span>
+                <span>{{ processInfo(msg).duration }}</span>
+              </template>
+              <svg class="process-caret" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="m4 6 4 4 4-4" />
+              </svg>
+            </button>
+            <div v-if="msg.processExpanded" class="process-panel">
+              <div v-if="msg.thinking" class="process-thinking">{{ msg.thinking }}</div>
+              <div v-for="step in msg.toolSteps" :key="step.id" class="process-step-wrap">
                 <button
                   type="button"
-                  class="tool-trace-head"
+                  class="process-step"
+                  :class="`is-${step.status}`"
+                  :aria-expanded="step.expanded ? 'true' : 'false'"
                   @click="step.expanded = !step.expanded"
                 >
-                  <span class="tool-status" :class="`is-${step.status}`" aria-hidden="true">
-                    <span v-if="step.status === 'running'" class="spinner"></span>
-                    <span v-else-if="step.status === 'success'">✓</span>
-                    <span v-else>!</span>
+                  <span class="step-main">
+                    <span class="step-name">{{ toolLabel(step.toolName) }}</span>
+                    <span class="step-tag">{{ step.toolName }}</span>
                   </span>
-                  <span class="tool-name">{{ step.toolName }}</span>
-                  <span v-if="step.riskLevel && step.riskLevel !== 'READ'" class="tool-risk">
+                  <span v-if="step.riskLevel && step.riskLevel !== 'READ'" class="step-risk">
                     {{ riskLabel(step.riskLevel) }}
                   </span>
-                  <span v-if="step.durationMs !== null" class="tool-duration">{{ step.durationMs }}ms</span>
-                  <span class="toggle-caret" :class="{ open: step.expanded }">▸</span>
+                  <span v-if="stepDurationText(step)" class="step-dur">{{ stepDurationText(step) }}</span>
                 </button>
-                <div v-if="step.expanded" class="tool-trace-body">
-                  <div v-if="step.args !== null && step.args !== undefined" class="tool-kv">
+                <div v-if="step.expanded" class="step-detail">
+                  <div v-if="step.args !== null && step.args !== undefined" class="step-kv">
                     <label>参数</label>
                     <pre>{{ formatJson(step.args) }}</pre>
                   </div>
-                  <div v-if="step.summary" class="tool-kv">
+                  <div v-if="step.summary" class="step-kv">
                     <label>结果</label>
                     <p>{{ step.summary }}</p>
+                  </div>
+                  <div v-if="step.status === 'error' && !step.summary" class="step-kv">
+                    <label>状态</label>
+                    <p>执行失败</p>
                   </div>
                 </div>
               </div>
             </div>
+          </div>
 
+          <!-- 回复正文：Markdown + answer-ui 富数据块 -->
+          <template v-for="(segment, segIndex) in answerSegments(msg)" :key="segIndex">
             <div
-              v-if="msg.content"
-              class="markdown-body"
-              v-html="renderSafeMarkdown(msg.content)"
+              v-if="segment.kind === 'markdown'"
+              class="markdown-body answer-text"
+              v-html="segment.html"
+              @click="onMarkdownClick"
             ></div>
-            <div v-else-if="msg.streaming && !msg.toolSteps.length && !msg.confirmCards.length" class="typing-indicator">
-              <span></span><span></span><span></span>
-            </div>
-
-            <div v-for="(preview, pIdx) in msg.previews" :key="pIdx" class="preview-card">
-              <div v-if="preview.title || preview.summary" class="preview-head">
-                <strong v-if="preview.title">{{ preview.title }}</strong>
-                <span v-if="preview.summary">{{ preview.summary }}</span>
-              </div>
-              <div v-if="preview.warnings && preview.warnings.length" class="preview-warnings">
-                <div v-for="(w, wi) in preview.warnings" :key="wi">⚠ {{ w }}</div>
-              </div>
-              <div v-if="preview.columns.length && preview.rows.length" class="mini-table-wrap">
-                <table class="mini-table">
-                  <thead>
-                    <tr>
-                      <th v-for="(col, ci) in preview.columns" :key="ci">{{ columnLabel(col) }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="(row, ri) in preview.rows" :key="ri">
-                      <td v-for="(col, ci) in preview.columns" :key="ci">
-                        {{ formatCellValue(readRowCell(row, col)) }}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div
-              v-for="card in msg.confirmCards"
-              :key="card.actionId"
-              class="confirm-card"
-              :class="statusBadgeMeta(card.status).cls"
-            >
-              <div class="confirm-head">
-                <div class="confirm-title-wrap">
-                  <span class="risk-pill">{{ riskLabel(card.riskLevel) }}</span>
-                  <strong>{{ card.preview?.title || `确认执行：${card.toolName}` }}</strong>
-                </div>
-                <span class="status-badge" :class="statusBadgeMeta(card.status).cls">
-                  {{ statusBadgeMeta(card.status).text }}
-                </span>
-              </div>
-              <p v-if="card.preview?.summary" class="confirm-summary">{{ card.preview.summary }}</p>
-              <div v-if="card.preview?.warnings?.length" class="preview-warnings">
-                <div v-for="(w, wi) in card.preview.warnings" :key="wi">⚠ {{ w }}</div>
-              </div>
-              <div
-                v-if="card.preview?.columns?.length && card.preview?.rows?.length"
-                class="mini-table-wrap"
-              >
-                <table class="mini-table">
-                  <thead>
-                    <tr>
-                      <th v-for="(col, ci) in card.preview.columns" :key="ci">{{ columnLabel(col) }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="(row, ri) in card.preview.rows" :key="ri">
-                      <td v-for="(col, ci) in card.preview.columns" :key="ci">
-                        {{ formatCellValue(readRowCell(row, col)) }}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <div v-if="card.status === 'PENDING'" class="confirm-actions">
-                <el-button
-                  size="small"
-                  :disabled="card.submitting || streaming"
-                  @click="handleDecision(card, 'REJECT')"
-                >
-                  取消
-                </el-button>
-                <el-button
-                  size="small"
-                  type="warning"
-                  :loading="card.submitting"
-                  :disabled="card.submitting || streaming"
-                  @click="handleDecision(card, 'APPROVE')"
-                >
-                  确认执行
-                </el-button>
-              </div>
-            </div>
-
-            <div
-              v-for="(action, aIdx) in msg.uiActions.filter(a => a.type === 'navigate')"
-              :key="aIdx"
-              class="navigate-card"
-            >
-              <div class="navigate-info">
-                <strong>{{ action.title || `已定位：${formatNavigateLabel(action)}` }}</strong>
-                <span v-if="action.description">{{ action.description }}</span>
-              </div>
-              <el-button size="small" type="primary" plain @click="onNavigateCard(action)">
-                前往查看
-              </el-button>
-            </div>
-
-            <div v-if="msg.error" class="msg-error">
-              <span aria-hidden="true">⚠</span>
-              <span>{{ msg.error }}</span>
-            </div>
+            <AgentRichBlocks
+              v-else
+              :blocks="segment.blocks"
+              :streaming="msg.streaming || streaming"
+              @choose="onChoiceSend"
+            />
           </template>
+
+          <div
+            v-if="msg.streaming && !msg.content && !msg.toolSteps.length && !msg.confirmCards.length"
+            class="typing-indicator"
+          >
+            <span></span><span></span><span></span>
+          </div>
+
+          <!-- 工具预览表格：行内表格样式 -->
+          <div v-for="(preview, pIdx) in msg.previews" :key="pIdx" class="rich-block preview-block">
+            <div class="block-head">
+              <span class="block-title">{{ preview.title || '数据预览' }}</span>
+              <span v-if="preview.rows.length" class="block-note">{{ preview.rows.length }} 行</span>
+            </div>
+            <div v-if="preview.summary && preview.summary !== preview.title" class="preview-summary">
+              {{ preview.summary }}
+            </div>
+            <div v-if="preview.warnings && preview.warnings.length" class="preview-warnings">
+              <div v-for="(w, wi) in preview.warnings" :key="wi">⚠ {{ w }}</div>
+            </div>
+            <div v-if="preview.columns.length && preview.rows.length" class="rich-table-wrap">
+              <table class="rich-table">
+                <thead>
+                  <tr>
+                    <th
+                      v-for="(col, ci) in preview.columns"
+                      :key="ci"
+                      :class="{ 'is-num': isNumericPreviewColumn(preview, ci) }"
+                    >{{ columnLabel(col) }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(row, ri) in preview.rows" :key="ri">
+                    <td
+                      v-for="(col, ci) in preview.columns"
+                      :key="ci"
+                      :class="{ 'is-num': isNumericPreviewColumn(preview, ci) }"
+                    >{{ formatCellValue(readRowCell(row, col)) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 高风险确认卡 -->
+          <div
+            v-for="card in msg.confirmCards"
+            :key="card.actionId"
+            class="confirm-card"
+            :class="statusBadgeMeta(card.status).cls"
+          >
+            <div class="confirm-head">
+              <div class="confirm-title-wrap">
+                <span class="risk-pill">{{ riskLabel(card.riskLevel) }}</span>
+                <strong>{{ card.preview?.title || `确认执行：${card.toolName}` }}</strong>
+              </div>
+              <span class="status-badge" :class="statusBadgeMeta(card.status).cls">
+                {{ statusBadgeMeta(card.status).text }}
+              </span>
+            </div>
+            <p v-if="card.preview?.summary" class="confirm-summary">{{ card.preview.summary }}</p>
+            <div v-if="card.preview?.warnings?.length" class="preview-warnings">
+              <div v-for="(w, wi) in card.preview.warnings" :key="wi">⚠ {{ w }}</div>
+            </div>
+            <div
+              v-if="card.preview?.columns?.length && card.preview?.rows?.length"
+              class="rich-table-wrap confirm-table"
+            >
+              <table class="rich-table">
+                <thead>
+                  <tr>
+                    <th v-for="(col, ci) in card.preview.columns" :key="ci">{{ columnLabel(col) }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(row, ri) in card.preview.rows" :key="ri">
+                    <td v-for="(col, ci) in card.preview.columns" :key="ci">
+                      {{ formatCellValue(readRowCell(row, col)) }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div v-if="card.status === 'PENDING'" class="confirm-actions">
+              <button
+                type="button"
+                class="confirm-btn"
+                :disabled="card.submitting || streaming"
+                @click="handleDecision(card, 'REJECT')"
+              >取消</button>
+              <button
+                type="button"
+                class="confirm-btn primary"
+                :class="String(card.riskLevel).toUpperCase() === 'HIGH_RISK' ? 'is-danger' : 'is-warning'"
+                :disabled="card.submitting || streaming"
+                @click="handleDecision(card, 'APPROVE')"
+              >
+                <span v-if="card.submitting" class="spinner"></span>
+                <span>{{ card.submitting ? '执行中' : '确认执行' }}</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 页面跳转：轻量「下一步」样式 -->
+          <div
+            v-for="(action, aIdx) in msg.uiActions.filter(a => a.type === 'navigate')"
+            :key="aIdx"
+            class="choice-block"
+          >
+            <button type="button" class="choice-btn" @click="onNavigateCard(action)">
+              <span class="choice-main">
+                <span class="choice-title">{{ action.title || `前往「${formatNavigateLabel(action)}」` }}</span>
+                <span v-if="action.description" class="choice-desc">{{ action.description }}</span>
+              </span>
+              <svg class="choice-arrow" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="m6 3.5 4.5 4.5L6 12.5" />
+              </svg>
+            </button>
+          </div>
+
+          <div v-if="msg.error" class="msg-error">
+            <span aria-hidden="true">⚠</span>
+            <span>{{ msg.error }}</span>
+          </div>
+
+          <!-- 轻量操作条 -->
+          <div v-if="msg.content && !msg.streaming && !msg.confirmCards.length" class="reply-actions">
+            <button type="button" class="act-btn" @click="copyReply(msg)">
+              <svg v-if="copiedKey !== msg.key" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M5.2 5.2h6.2a1.6 1.6 0 0 1 1.6 1.6v5.4a1.6 1.6 0 0 1-1.6 1.6H5.2a1.6 1.6 0 0 1-1.6-1.6V6.8a1.6 1.6 0 0 1 1.6-1.6ZM10.8 5V3.8A1.3 1.3 0 0 0 9.5 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.7a1.3 1.3 0 0 0 1.3 1.3H5" />
+              </svg>
+              <svg v-else viewBox="0 0 16 16" aria-hidden="true">
+                <path d="m3.5 8.4 2.9 2.9 6.1-6.5" />
+              </svg>
+              <span>{{ copiedKey === msg.key ? '已复制' : '复制' }}</span>
+            </button>
+            <button
+              type="button"
+              class="act-btn"
+              :disabled="streaming"
+              @click="regenerateReply(msg)"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.7" />
+                <path d="M13.4 2.4v2.8h-2.8" />
+              </svg>
+              <span>重新生成</span>
+            </button>
+          </div>
         </div>
       </article>
     </div>
@@ -1108,9 +1430,10 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 0;
   min-width: 0;
-  background: #f7f9fc;
+  background: #ffffff;
 }
 
+/* ---------- 拖拽上传遮罩 ---------- */
 .drop-overlay {
   position: absolute;
   inset: 8px;
@@ -1142,14 +1465,14 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
+/* ---------- 顶部上下文条 ---------- */
 .context-bar {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 12px;
-  border-bottom: 1px solid var(--color-border, #ebeef5);
+  padding: 8px 12px 2px;
   background: #ffffff;
 }
 
@@ -1159,60 +1482,60 @@ onBeforeUnmount(() => {
   gap: 6px;
   max-width: 100%;
   padding: 3px 9px;
-  border-radius: 4px;
-  background: var(--color-primary-soft, #e8f3ff);
-  border: 1px solid #cfe5ff;
-  color: var(--color-primary, #1677ff);
-  font-size: 12px;
-  font-weight: 500;
+  border-radius: 999px;
+  background: #f4f7fb;
+  border: 1px solid #e8eef6;
+  color: var(--ui-text-secondary, #526071);
+  font-size: 11.5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.context-pill.is-global {
-  background: #f5f7fa;
-  border-color: #e9edf3;
-  color: #6b7787;
 }
 
 .context-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   flex: none;
   border-radius: 50%;
-  background: var(--color-primary, #1677ff);
-}
-
-.context-pill.is-global .context-dot {
-  background: #94a3b8;
+  background: var(--color-success, #059669);
 }
 
 .session-label {
-  font-size: 12px;
-  color: var(--ui-text-muted, #64748b);
+  font-size: 11.5px;
+  color: var(--ui-text-muted, #6b7787);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 140px;
+  max-width: 150px;
 }
 
+/* ---------- 消息流 ---------- */
 .message-stream {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px;
+  padding: 10px 12px 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.message-stream::-webkit-scrollbar {
+  width: 5px;
+}
+
+.message-stream::-webkit-scrollbar-thumb {
+  background: #e3e8ef;
+  border-radius: 999px;
 }
 
 .welcome-state {
   margin: auto 0;
   padding: 20px 14px;
   text-align: center;
-  color: var(--ui-text-secondary, #475569);
+  color: var(--ui-text-secondary, #526071);
 }
 
 .welcome-emblem {
@@ -1226,13 +1549,12 @@ onBeforeUnmount(() => {
   border: 1px solid #cfe5ff;
   color: var(--color-primary, #1677ff);
   font-size: 20px;
-  box-shadow: none;
 }
 
 .welcome-state h3 {
   margin: 0 0 8px;
   font-size: 15px;
-  color: var(--ui-text-primary, #0f172a);
+  color: var(--ui-text-primary, #1d2129);
 }
 
 .welcome-state p {
@@ -1247,38 +1569,29 @@ onBeforeUnmount(() => {
 }
 
 .message-row.is-user {
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: 3px;
 }
 
 .message-row.is-assistant {
   justify-content: flex-start;
+  width: 100%;
 }
 
-.message-bubble {
-  max-width: 92%;
+/* ---------- 用户气泡 ---------- */
+.user-bubble {
+  max-width: 86%;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.message-row.is-user .message-bubble {
-  padding: 9px 12px;
+  gap: 6px;
+  padding: 8px 12px;
   border-radius: 10px 10px 2px 10px;
   background: var(--color-primary, #1677ff);
   color: #ffffff;
-  box-shadow: none;
-}
-
-.message-row.is-assistant .message-bubble {
-  width: 100%;
-  max-width: 100%;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: #ffffff;
-  border: 1px solid #e9edf3;
-  color: var(--ui-text-primary, #1d2129);
-  box-shadow: none;
+  box-shadow: 0 1px 2px rgba(22, 119, 255, 0.18);
 }
 
 .user-text {
@@ -1308,7 +1621,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
-.message-row.is-user .attachment-chip.readonly {
+.attachment-chip.readonly {
   background: rgba(255, 255, 255, 0.18);
   border-color: rgba(255, 255, 255, 0.35);
   color: #ffffff;
@@ -1343,221 +1656,519 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-.thinking-box {
-  border: 1px solid #e9edf3;
-  border-radius: 6px;
-  background: #f7f9fc;
-  overflow: hidden;
+/* ---------- 助手回复：去卡片化 ---------- */
+.msg-assistant {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
 }
 
-.thinking-toggle {
-  width: 100%;
+/* ---------- 消息时间 ---------- */
+.msg-time {
+  display: inline-block;
+  padding: 0 2px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--ui-text-placeholder, #98a3b3);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  user-select: none;
+}
+
+.msg-time-assistant {
+  margin-bottom: -4px;
+}
+
+/* ---------- 执行过程折叠 ---------- */
+.process-block {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.process-toggle {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
+  align-self: flex-start;
+  padding: 3px 0;
   border: 0;
   background: transparent;
-  color: #475569;
+  color: var(--ui-text-muted, #6b7787);
+  font-family: inherit;
   font-size: 12px;
+  line-height: 1.4;
   cursor: pointer;
-  text-align: left;
+  transition: color 0.15s ease;
 }
 
-.thinking-content {
-  padding: 6px 8px 8px;
-  border-top: 1px solid #e2e8f0;
+.process-toggle:hover {
+  color: var(--ui-text-primary, #1d2129);
+}
+
+.process-check {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  fill: none;
+  stroke: var(--color-success, #059669);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.process-spinner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  color: var(--color-primary, #1677ff);
+}
+
+.process-sep {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #c5cdd8;
+}
+
+.process-caret {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.18s ease;
+}
+
+.process-toggle.open .process-caret {
+  transform: rotate(180deg);
+}
+
+.process-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: -2px 0 2px 6px;
+  padding-left: 12px;
+  border-left: 1px solid #e8ecf2;
+}
+
+.process-thinking {
   font-size: 12px;
-  line-height: 1.5;
-  color: #475569;
+  line-height: 1.6;
+  color: var(--ui-text-muted, #6b7787);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.toggle-caret {
-  display: inline-block;
+.process-step-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.process-step {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-body, #4e5969);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+
+.process-step::before {
+  content: '';
+  position: absolute;
+  left: -15px;
+  top: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-success, #059669);
+  box-shadow: 0 0 0 2px #ffffff;
+}
+
+.process-step.is-error::before {
+  background: var(--color-danger, #dc2626);
+}
+
+.process-step.is-running::before {
+  background: var(--color-primary, #1677ff);
+  animation: process-pulse 1.1s infinite ease-in-out;
+}
+
+@keyframes process-pulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.step-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.step-name {
+  color: var(--ui-text-body, #4e5969);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.step-tag {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--ui-text-placeholder, #98a3b3);
+}
+
+.step-risk {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.step-dur {
+  flex: none;
   font-size: 11px;
-  transition: transform 0.15s ease;
+  color: var(--ui-text-placeholder, #98a3b3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.toggle-caret.open {
-  transform: rotate(90deg);
-}
-
-.tool-trace-list {
+.step-detail {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #f7f9fc;
   display: flex;
   flex-direction: column;
   gap: 5px;
 }
 
-.tool-trace-item {
-  border: 1px solid #e9edf3;
-  border-radius: 6px;
-  background: #f7f9fc;
-  overflow: hidden;
-}
-
-.tool-trace-head {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border: 0;
-  background: transparent;
-  font-size: 12px;
-  color: #334155;
-  cursor: pointer;
-  text-align: left;
-}
-
-.tool-status {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.tool-status.is-running {
-  background: #dbeafe;
-  color: #1d4ed8;
-}
-
-.tool-status.is-success {
-  background: #dcfce7;
-  color: #15803d;
-}
-
-.tool-status.is-error {
-  background: #fee2e2;
-  color: #b91c1c;
-}
-
-.tool-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono, monospace);
-  font-size: 11.5px;
-}
-
-.tool-risk {
-  flex: none;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: #fef3c7;
-  color: #92400e;
+.step-kv label {
+  display: block;
+  margin-bottom: 2px;
   font-size: 10.5px;
   font-weight: 600;
+  color: #6b7787;
 }
 
-.tool-duration {
-  flex: none;
-  font-size: 11px;
-  color: #64748b;
-  font-variant-numeric: tabular-nums;
-}
-
-.tool-trace-body {
-  padding: 7px 9px;
-  border-top: 1px solid #e2e8f0;
-  background: #ffffff;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.tool-kv label {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  color: #64748b;
-  margin-bottom: 3px;
-}
-
-.tool-kv pre,
-.tool-kv p {
+.step-kv pre,
+.step-kv p {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.45;
-  color: #334155;
+  color: #4e5969;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.tool-kv pre {
-  padding: 6px;
-  border-radius: 4px;
-  background: #f1f5f9;
-  font-family: var(--font-mono, monospace);
-  max-height: 150px;
+.step-kv pre {
+  max-height: 140px;
   overflow: auto;
+  padding: 5px 6px;
+  border-radius: 4px;
+  background: #eef1f5;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+/* ---------- Markdown 正文 ---------- */
 .markdown-body {
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--ui-text-primary, #0f172a);
-  word-break: break-word;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.72;
+  color: var(--ui-text-primary, #1d2129);
+  overflow-wrap: anywhere;
 }
 
 .markdown-body :deep(.md-p) {
   margin: 0;
 }
 
-.markdown-body :deep(.md-spacer) {
-  height: 6px;
+.markdown-body :deep(.md-p + .md-p),
+.markdown-body :deep(.md-heading + .md-p),
+.markdown-body :deep(.md-list + .md-p),
+.markdown-body :deep(.md-quote + .md-p),
+.markdown-body :deep(.md-table-wrap + .md-p),
+.markdown-body :deep(.md-code-wrap + .md-p),
+.markdown-body :deep(.md-hr + .md-p) {
+  margin-top: 9px;
 }
 
 .markdown-body :deep(.md-heading) {
-  margin: 6px 0 3px;
+  position: relative;
+  margin: 16px 0 6px;
+  padding-left: 11px;
   font-weight: 650;
-  line-height: 1.35;
+  line-height: 1.45;
+  color: var(--ui-text-primary, #1d2129);
 }
 
+.markdown-body :deep(.md-heading)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.32em;
+  width: 3px;
+  height: 1em;
+  border-radius: 2px;
+  background: var(--color-primary, #1677ff);
+}
+
+.markdown-body :deep(h3.md-heading) {
+  font-size: 15px;
+}
+
+.markdown-body :deep(h4.md-heading) {
+  font-size: 13.8px;
+}
+
+.markdown-body :deep(h4.md-heading)::before {
+  background: #9cc2f5;
+}
+
+.markdown-body :deep(h5.md-heading) {
+  padding-left: 0;
+  margin-top: 12px;
+  font-size: 13.2px;
+  color: #334155;
+}
+
+.markdown-body :deep(h5.md-heading)::before {
+  display: none;
+}
+
+.markdown-body :deep(strong) {
+  font-weight: 650;
+  color: var(--ui-text-primary, #1d2129);
+}
+
+.markdown-body :deep(del) {
+  color: #94a3b8;
+}
+
+/* ---------- 列表：无序圆点 / 有序数字标签 / 任务复选 ---------- */
 .markdown-body :deep(.md-list) {
-  margin: 3px 0;
-  padding-left: 18px;
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
 }
 
-.markdown-body :deep(.md-quote) {
+.markdown-body :deep(.md-list-nested) {
+  margin: 4px 0 2px;
+}
+
+.markdown-body :deep(.md-li) {
+  position: relative;
   margin: 4px 0;
-  padding: 3px 8px;
-  border-left: 3px solid #93c5fd;
-  background: #f8fafc;
-  color: #475569;
+  padding-left: 18px;
+  line-height: 1.68;
 }
 
+.markdown-body :deep(.md-list-nested .md-li) {
+  margin: 3px 0;
+}
+
+.markdown-body :deep(.md-ul > .md-li:not(.md-task)) {
+  padding-left: 16px;
+}
+
+.markdown-body :deep(.md-ul > .md-li:not(.md-task))::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 0.74em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #9db4cd;
+}
+
+.markdown-body :deep(.md-ul .md-ul > .md-li:not(.md-task))::before {
+  top: calc(0.74em - 1px);
+  left: 4px;
+  width: 4px;
+  height: 4px;
+  background: transparent;
+  border: 1.2px solid #9db4cd;
+}
+
+.markdown-body :deep(.md-ol) {
+  counter-reset: md-ol;
+}
+
+.markdown-body :deep(.md-ol > .md-li) {
+  counter-increment: md-ol;
+  padding-left: 26px;
+}
+
+.markdown-body :deep(.md-ol > .md-li)::before {
+  content: counter(md-ol);
+  position: absolute;
+  left: 0;
+  top: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  background: #eaf3ff;
+  color: var(--color-primary, #1677ff);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown-body :deep(.md-list-nested .md-ol > .md-li)::before {
+  background: #f1f6fe;
+  color: #3b82f6;
+}
+
+.markdown-body :deep(.md-task) {
+  padding-left: 22px;
+}
+
+.markdown-body :deep(.md-check) {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid #c3cedd;
+  border-radius: 4px;
+  background: #ffffff;
+}
+
+.markdown-body :deep(.md-check.is-on) {
+  border-color: var(--color-primary, #1677ff);
+  background: var(--color-primary, #1677ff);
+}
+
+.markdown-body :deep(.md-check.is-on)::after {
+  content: '';
+  position: absolute;
+  left: 3.4px;
+  top: 0.6px;
+  width: 3.8px;
+  height: 7px;
+  border: solid #ffffff;
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+}
+
+/* ---------- 引用与分隔线 ---------- */
+.markdown-body :deep(.md-quote) {
+  margin: 10px 0;
+  padding: 7px 11px;
+  border-left: 2px solid #a9c9f5;
+  border-radius: 0 6px 6px 0;
+  background: #f6f9fe;
+  color: var(--ui-text-secondary, #526071);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.markdown-body :deep(.md-quote-p) {
+  margin: 0;
+}
+
+.markdown-body :deep(.md-quote-p + .md-quote-p) {
+  margin-top: 5px;
+}
+
+.markdown-body :deep(.md-hr) {
+  height: 1px;
+  margin: 14px 0;
+  border: 0;
+  background: #e6ebf2;
+}
+
+/* ---------- 表格 ---------- */
 .markdown-body :deep(.md-table-wrap) {
   max-width: 100%;
-  margin: 6px 0;
+  margin: 10px 0;
   overflow-x: auto;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
+  border: 1px solid #dbe3ee;
+  border-radius: 10px;
+  background: #ffffff;
+  scrollbar-width: thin;
+}
+
+.markdown-body :deep(.md-table-wrap)::-webkit-scrollbar {
+  height: 5px;
+}
+
+.markdown-body :deep(.md-table-wrap)::-webkit-scrollbar-thumb {
+  background: #e2e8f0;
+  border-radius: 999px;
 }
 
 .markdown-body :deep(.md-table) {
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
 .markdown-body :deep(.md-table th),
 .markdown-body :deep(.md-table td) {
-  padding: 5px 10px;
-  border-bottom: 1px solid #e2e8f0;
-  border-right: 1px solid #eef2f7;
+  padding: 8px 11px;
+  border-right: 1px solid #e4eaf2;
+  border-bottom: 1px solid #e4eaf2;
+}
+
+.markdown-body :deep(.md-table th) {
+  border-bottom-color: #d7e0ec;
+  background: #f4f7fb;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5b6b80;
   text-align: left;
-  vertical-align: top;
+  white-space: nowrap;
+}
+
+.markdown-body :deep(.md-table td) {
+  color: var(--ui-text-body, #4e5969);
+  vertical-align: middle;
   white-space: nowrap;
 }
 
@@ -1570,170 +2181,226 @@ onBeforeUnmount(() => {
   border-bottom: 0;
 }
 
-.markdown-body :deep(.md-table thead th) {
-  background: #f1f5f9;
-  color: #334155;
-  font-weight: 600;
+.markdown-body :deep(.md-table tbody tr:hover td) {
+  background: #f8fbff;
 }
 
-.markdown-body :deep(.md-table tbody tr:nth-child(even) td) {
-  background: #f8fafc;
+.markdown-body :deep(.md-table td:first-child:not(.is-num)) {
+  color: var(--ui-text-primary, #1d2129);
+  font-weight: 500;
 }
 
-.markdown-body :deep(.md-inline-code) {  padding: 1px 4px;
-  border-radius: 4px;
-  background: #f1f5f9;
+.markdown-body :deep(.md-table .is-num) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 行内代码与代码块 ---------- */
+.markdown-body :deep(.md-inline-code) {
+  padding: 1px 5px;
+  border: 1px solid #e6ebf2;
+  border-radius: 5px;
+  background: #f5f7fa;
   color: #0f172a;
-  font-family: var(--font-mono, monospace);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
 }
 
-.markdown-body :deep(.md-code-block) {
-  position: relative;
-  margin: 6px 0;
-  padding: 9px 10px;
-  border-radius: 6px;
+.markdown-body :deep(.md-code-wrap) {
+  margin: 10px 0;
+  overflow: hidden;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
   background: #0f172a;
-  color: #e2e8f0;
-  font-family: var(--font-mono, monospace);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-x: auto;
+}
+
+.markdown-body :deep(.md-code-bar) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  border-bottom: 1px solid #1e293b;
+  background: #0b1220;
 }
 
 .markdown-body :deep(.md-code-lang) {
-  position: absolute;
-  top: 4px;
-  right: 8px;
-  font-size: 10px;
-  color: #94a3b8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: #7b8aa3;
   text-transform: uppercase;
 }
 
-.typing-indicator {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 2px;
+.markdown-body :deep(.md-code-copy) {
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #8fa0b8;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.typing-indicator span {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-primary, #1677ff);
-  animation: dot-bounce 1.2s infinite ease-in-out;
+.markdown-body :deep(.md-code-copy:hover) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
 }
 
-.typing-indicator span:nth-child(2) {
-  animation-delay: 0.16s;
+.markdown-body :deep(.md-code-copy.is-done) {
+  color: #6ee7b7;
 }
 
-.typing-indicator span:nth-child(3) {
-  animation-delay: 0.32s;
-}
-
-@keyframes dot-bounce {
-  0%, 80%, 100% {
-    opacity: 0.35;
-    transform: scale(0.8);
-  }
-  40% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.preview-card {
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 8px;
-  background: #f8fafc;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.preview-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.markdown-body :deep(.md-code-block) {
+  margin: 0;
+  padding: 11px 12px;
+  background: transparent;
+  color: #dbe4f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
+  line-height: 1.6;
+  overflow-x: auto;
+  tab-size: 2;
 }
 
-.preview-head strong {
-  color: #0f172a;
+.markdown-body :deep(.md-code-block code) {
+  font-family: inherit;
 }
 
-.preview-head span {
-  color: #475569;
+/* ---------- 行内数据块（预览表格 / 确认卡表格） ---------- */
+.rich-block {
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.block-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-text-primary, #1d2129);
+}
+
+.block-note {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--ui-text-placeholder, #98a3b3);
+  white-space: nowrap;
+}
+
+.preview-summary {
+  margin: -2px 0 5px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ui-text-muted, #6b7787);
 }
 
 .preview-warnings {
-  padding: 6px 8px;
-  border-radius: 5px;
+  margin-bottom: 5px;
+  padding: 5px 8px;
+  border: 1px solid #f5e3bf;
+  border-radius: 6px;
   background: #fffbeb;
-  border: 1px solid #fde68a;
   color: #92400e;
   font-size: 11.5px;
   line-height: 1.45;
 }
 
-.mini-table-wrap {
+.rich-table-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
-  border: 1px solid #e2e8f0;
-  border-radius: 5px;
-  background: #ffffff;
 }
 
-.mini-table {
+.rich-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11.5px;
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
-.mini-table th,
-.mini-table td {
-  padding: 5px 7px;
-  border-bottom: 1px solid #f1f5f9;
+.rich-table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid #e7ecf3;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ui-text-muted, #6b7787);
   text-align: left;
   white-space: nowrap;
-  max-width: 180px;
+}
+
+.rich-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid #f0f3f8;
+  color: var(--ui-text-body, #4e5969);
+  vertical-align: middle;
+  white-space: nowrap;
+  max-width: 190px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.mini-table th {
-  background: #f8fafc;
-  color: #475569;
-  font-weight: 600;
+.rich-table th:first-child,
+.rich-table td:first-child {
+  padding-left: 0;
 }
 
-.mini-table tr:last-child td {
+.rich-table th:last-child,
+.rich-table td:last-child {
+  padding-right: 0;
+}
+
+.rich-table tbody tr:last-child td {
   border-bottom: 0;
+  padding-bottom: 2px;
 }
 
+.rich-table th.is-num,
+.rich-table td.is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.confirm-table {
+  margin-top: 2px;
+}
+
+/* ---------- 确认卡：浅暖底 + 左侧警示色条 ---------- */
 .confirm-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border-radius: 8px;
-  border: 1px solid #fcd34d;
-  background: #fffbeb;
+  gap: 7px;
+  margin-top: 2px;
+  padding: 11px 12px;
+  border: 1px solid #f2e2c4;
+  border-left: 2px solid #e0a33a;
+  border-radius: 10px;
+  background: #fffdf8;
 }
 
 .confirm-card.is-approved,
 .confirm-card.is-executed {
-  border-color: #a7f3d0;
-  background: #ecfdf5;
+  border-color: #cdebd8;
+  border-left-color: #059669;
+  background: #f6fbf8;
 }
 
 .confirm-card.is-rejected,
 .confirm-card.is-expired {
-  border-color: #e2e8f0;
-  background: #f8fafc;
+  border-color: #e5e9f0;
+  border-left-color: #98a3b3;
+  background: #fafbfc;
 }
 
 .confirm-head {
@@ -1746,86 +2413,189 @@ onBeforeUnmount(() => {
 .confirm-title-wrap {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
   font-size: 12.5px;
-  color: #0f172a;
+  color: var(--ui-text-primary, #1d2129);
+}
+
+.confirm-title-wrap strong {
+  font-weight: 600;
 }
 
 .risk-pill {
   flex: none;
-  padding: 1px 6px;
+  padding: 1px 5px;
+  border: 1px solid #f3d38c;
   border-radius: 4px;
   background: #fef3c7;
-  border: 1px solid #f59e0b;
   color: #92400e;
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 10px;
+  font-weight: 600;
 }
 
 .status-badge {
   flex: none;
-  padding: 2px 7px;
+  padding: 1px 7px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
+  line-height: 1.5;
 }
 
 .status-badge.is-pending {
-  background: #f59e0b;
-  color: #ffffff;
+  background: #fef3c7;
+  color: #92400e;
 }
 
 .status-badge.is-approved,
 .status-badge.is-executed {
-  background: #059669;
-  color: #ffffff;
+  background: #e7f7ee;
+  color: #047857;
 }
 
 .status-badge.is-rejected,
 .status-badge.is-expired {
-  background: #64748b;
-  color: #ffffff;
+  background: #eef1f5;
+  color: #6b7787;
 }
 
 .confirm-summary {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: #334155;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ui-text-secondary, #526071);
 }
 
 .confirm-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 7px;
+  margin-top: 2px;
 }
 
-.navigate-card {
+.confirm-btn {
+  height: 27px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--color-border-strong, #d9dfe9);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--ui-text-secondary, #526071);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.confirm-btn:hover:not(:disabled) {
+  border-color: #c3ccd9;
+  color: var(--ui-text-primary, #1d2129);
+}
+
+.confirm-btn.primary {
+  color: #ffffff;
+  font-weight: 500;
+  border-color: transparent;
+}
+
+.confirm-btn.primary.is-danger {
+  background: var(--color-danger, #dc2626);
+}
+
+.confirm-btn.primary.is-danger:hover:not(:disabled) {
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+.confirm-btn.primary.is-warning {
+  background: var(--color-warning, #d97706);
+}
+
+.confirm-btn.primary.is-warning:hover:not(:disabled) {
+  background: #b45309;
+  color: #ffffff;
+}
+
+.confirm-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ---------- 页面跳转 / 下一步选择样式 ---------- */
+.choice-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 3px;
+}
+
+.choice-btn {
+  width: 100%;
+  min-height: 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid #cfe5ff;
-  border-radius: 6px;
-  background: #f4f9ff;
+  padding: 8px 11px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ui-text-primary, #1d2129);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 
-.navigate-info {
+.choice-btn:hover {
+  border-color: var(--color-primary, #1677ff);
+  background: #f7faff;
+  color: var(--color-primary, #1677ff);
+}
+
+.choice-main {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
+  gap: 1px;
 }
 
-.navigate-info strong {
-  color: #1e40af;
+.choice-title {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.navigate-info span {
-  color: #475569;
+.choice-desc {
+  font-size: 11px;
+  color: var(--ui-text-muted, #6b7787);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.choice-arrow {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  fill: none;
+  stroke: #a4aebd;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s ease, stroke 0.15s ease;
+}
+
+.choice-btn:hover .choice-arrow {
+  stroke: var(--color-primary, #1677ff);
+  transform: translateX(2px);
 }
 
 .msg-error {
@@ -1833,28 +2603,79 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   gap: 6px;
   padding: 7px 9px;
-  border-radius: 6px;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  border: 1px solid #f5d0d0;
+  border-radius: 8px;
+  background: #fff7f7;
   color: #b91c1c;
   font-size: 12px;
   line-height: 1.45;
 }
 
+/* ---------- 轻量操作条 ---------- */
+.reply-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 1px;
+  opacity: 0.72;
+  transition: opacity 0.15s ease;
+}
+
+.msg-assistant:hover .reply-actions {
+  opacity: 1;
+}
+
+.act-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-text-muted, #6b7787);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.act-btn:hover:not(:disabled) {
+  background: #f5f7fa;
+  color: var(--color-primary, #1677ff);
+}
+
+.act-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.act-btn svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- 输入区 ---------- */
 .composer-area {
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 9px 10px 10px;
-  border-top: 1px solid var(--color-border, #e2e8f0);
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--color-border, #ebeef5);
   background: #ffffff;
 }
 
 .quick-chips {
   display: flex;
   flex-wrap: nowrap;
-  gap: 6px;
+  gap: 5px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1865,21 +2686,22 @@ onBeforeUnmount(() => {
 
 .quick-chip {
   flex: none;
-  padding: 4px 9px;
-  border: 1px solid #e4e8ef;
+  padding: 3px 8px;
+  border: 1px solid #e8ecf2;
   border-radius: 999px;
-  background: #ffffff;
-  color: #4e5969;
-  font-size: 11.5px;
+  background: #fafbfd;
+  color: var(--ui-text-secondary, #526071);
+  font-family: inherit;
+  font-size: 11px;
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
 .quick-chip:hover:not(:disabled) {
-  border-color: #91caff;
-  background: #e8f3ff;
-  color: #1677ff;
+  border-color: #c9dfff;
+  background: #f4f9ff;
+  color: var(--color-primary, #1677ff);
 }
 
 .quick-chip:disabled {
@@ -1909,31 +2731,31 @@ onBeforeUnmount(() => {
 
 .attach-btn {
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #6b7787;
+  color: var(--ui-text-muted, #6b7787);
   cursor: pointer;
 }
 
 .attach-btn svg {
-  width: 17px;
-  height: 17px;
+  width: 15px;
+  height: 15px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.75;
+  stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .attach-btn:hover:not(:disabled) {
   background: #f2f4f7;
-  color: #1677ff;
+  color: var(--color-primary, #1677ff);
 }
 
 .attach-btn:disabled {
@@ -1945,24 +2767,24 @@ onBeforeUnmount(() => {
   flex: 1;
   min-width: 0;
   max-height: 136px;
-  padding: 5px 2px;
+  padding: 4px 0;
   border: 0;
   background: transparent;
-  color: var(--ui-text-primary, #0f172a);
+  color: var(--ui-text-primary, #1d2129);
   font-family: inherit;
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.55;
   resize: none;
   outline: none;
 }
 
 .composer-textarea::placeholder {
-  color: #94a3b8;
+  color: var(--ui-text-placeholder, #98a3b3);
 }
 
 .send-btn {
   flex: none;
-  height: 30px;
+  height: 28px;
   min-width: 30px;
   padding: 0 8px;
   display: inline-flex;
@@ -1973,6 +2795,7 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   background: var(--color-primary, #1677ff);
   color: #ffffff;
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -1980,11 +2803,11 @@ onBeforeUnmount(() => {
 }
 
 .send-btn svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2;
+  stroke-width: 1.9;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -2009,17 +2832,49 @@ onBeforeUnmount(() => {
   background: var(--color-primary-hover, #4096ff);
 }
 
+/* ---------- 加载指示 ---------- */
+.typing-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px;
+}
+
+.typing-indicator span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-primary, #1677ff);
+  animation: dot-bounce 1.2s infinite ease-in-out;
+}
+
+.typing-indicator span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.typing-indicator span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes dot-bounce {
+  0%, 80%, 100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .spinner {
+  display: inline-block;
   width: 11px;
   height: 11px;
   border: 2px solid currentColor;
   border-top-color: transparent;
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
-}
-
-.spinner.dark {
-  color: var(--color-primary, #1677ff);
 }
 
 @keyframes spin {
