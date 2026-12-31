@@ -13,7 +13,7 @@ const PUBLIC_IMAGES = fileURLToPath(new URL('../docs/public/images', import.meta
 const MANUAL_DIR = path.join(PUBLIC_IMAGES, 'manual')
 const ROOT_DOCS_IMAGES = fileURLToPath(new URL('../../../data-process/docs/images', import.meta.url))
 // Fix robustly relative to script directory: website/scripts -> website -> repo root -> docs/images
-const SAFE_ROOT_IMAGES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..', 'docs', 'images')
+const SAFE_ROOT_IMAGES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..', 'docs', 'images')
 fs.mkdirSync(MANUAL_DIR, { recursive: true })
 
 const CHROME = process.env.CHROME_PATH || [
@@ -198,8 +198,9 @@ async function clickTreeExpandAndItem(page, folderName, itemName) {
       return r.width > 0 && r.height > 0 && r.height < 56 && (n.textContent || '').trim().includes(fname)
     })
     if (hit) {
-      const caret = hit.querySelector('.el-tree-node__expand-icon:not(.is-leaf), .caret, svg')
-      if (caret && !hit.parentElement?.classList?.contains('is-expanded')) caret.click()
+      const icon = hit.querySelector('.el-tree-node__expand-icon:not(.is-leaf), .caret')
+      const caret = (icon && typeof icon.click === 'function') ? icon : (hit.querySelector('svg') || hit)
+      if (caret && typeof caret.click === 'function' && !hit.parentElement?.classList?.contains('is-expanded')) caret.click()
       else hit.click()
     }
   }, folderName)
@@ -401,7 +402,7 @@ async function main() {
   await sleep(3000)
   await captureFull(page, path.join(PUBLIC_IMAGES, '17-bi-screens.png'))
   await captureFull(page, path.join(MANUAL_DIR, 'bi-screen-view.png'))
-  if (await clickButtonByText(page, '编辑', '.workspace', true)) {
+  if (await clickButtonByText(page, '编辑', '.workspace', false)) {
     await sleep(2800)
     await captureFull(page, path.join(MANUAL_DIR, 'bi-screen-edit.png'), [
       { num: 1, scope: '.workspace', text: '保存', selector: 'button', exact: false, pad: 4 },

@@ -4,7 +4,7 @@ layout: home
 hero:
   name: 数据治理平台
   text: 在线用户手册
-  tagline: 真正 100% 开源、无功能限制的企业级数据治理与集成平台：统一管理数据资产、编排数据处理任务、发布数据 API，并通过 BI 仪表板、数据大屏和智能问数使用数据。全部源码开放，Apache-2.0 免费商用。
+  tagline: 真正 100% 开源、无功能限制的企业级数据治理与集成平台：统一管理数据资产、编排数据处理任务、发布数据 API，并通过 BI 仪表板、数据大屏、智能问数与 AI 助手使用和操作数据。全部源码开放，Apache-2.0 免费商用。
   image:
     src: /logo.svg
     alt: 数据治理平台 Logo
@@ -39,6 +39,12 @@ features:
     details: 完善的组织部门、用户、角色、菜单、细粒度 RBAC 权限、在线会话与操作审计体系。
     link: /manual/system/
 ---
+
+<div class="home-showcase">
+  <h2>AI 助手 · 对话即操作</h2>
+  <p>自动调用平台工具完成查询、诊断与执行，工具轨迹全程可见，高风险操作先确认再执行</p>
+  <img src="/images/26-ai-assistant.png" alt="AI 助手对话与工具轨迹" />
+</div>
 
 <div class="home-showcase">
   <h2>平台工作台预览</h2>

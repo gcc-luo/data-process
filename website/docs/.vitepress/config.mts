@@ -15,6 +15,7 @@ const MANUAL: [string, string][] = [
   ['service', '数据服务'],
   ['bi', 'BI 分析'],
   ['askdata', '智能问数'],
+  ['agent', 'AI 助手'],
   ['system', '系统管理'],
   ['faq', '常见问题']
 ]
