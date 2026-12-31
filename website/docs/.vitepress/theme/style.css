@@ -1,6 +1,40 @@
-/* 截图统一样式 */
-.vp-doc img,
-.home-showcase img {
+/* 站点主题：与产品界面保持一致的白底 + #1677FF 品牌蓝 */
+:root {
+  --vp-c-brand-1: #1677ff;
+  --vp-c-brand-2: #0e63e6;
+  --vp-c-brand-3: #1677ff;
+  --vp-c-brand-soft: rgba(22, 119, 255, 0.12);
+  --vp-font-family-base: 'Inter', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.dark {
+  --vp-c-brand-1: #5aa6ff;
+  --vp-c-brand-2: #7fbcff;
+  --vp-c-brand-3: #1677ff;
+  --vp-c-brand-soft: rgba(34, 119, 255, 0.16);
+}
+
+/* 自定义首页的深色模式变量：覆盖组件内定义的基础变量 */
+html.dark .ds-home {
+  --ds-ink: #e7e9ee;
+  --ds-muted: #9ca3af;
+  --ds-line: #2e3037;
+  --ds-line-soft: #262930;
+  --ds-card: #202127;
+  --ds-cover: #191b20;
+  --ds-brand: #5aa6ff;
+  --ds-brand-hover: #7fbcff;
+  --ds-brand-soft: rgba(34, 119, 255, 0.16);
+  --ds-control-border: #363b45;
+}
+
+/* 自定义首页由 DsHome.vue 铺满内容区，去掉 VitePress 默认的底部留白 */
+.VPHome {
+  margin-bottom: 0;
+}
+
+/* 正文截图统一样式 */
+.vp-doc img {
   display: block;
   width: 100%;
   height: auto;
@@ -9,28 +43,8 @@
   box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08);
 }
 
-.dark .vp-doc img,
-.dark .home-showcase img {
+.dark .vp-doc img {
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
-}
-
-.home-showcase {
-  max-width: 1152px;
-  margin: 48px auto 0;
-  padding: 0 24px;
-}
-
-.home-showcase h2 {
-  text-align: center;
-  font-size: 26px;
-  font-weight: 600;
-  margin-bottom: 12px;
-}
-
-.home-showcase p {
-  text-align: center;
-  color: var(--vp-c-text-2);
-  margin-bottom: 24px;
 }
 
 /* Mermaid 图居中与间距 */
