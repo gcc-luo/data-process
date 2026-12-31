@@ -123,13 +123,14 @@ function refreshSessionsSoon() {
   }, 80)
 }
 
-async function ensureSession() {
+async function ensureSession(onCreated) {
   if (activeSessionId.value) return activeSessionId.value
   const created = await createSession({ context: getPageContext() || undefined })
   // Invalidate any in-flight listSessions response so it cannot overwrite the newly created session
   sessionsRequestSeq += 1
   allSessions.value = [created, ...allSessions.value.filter(item => item.id !== created.id)]
   if (!sessionKeyword.value.trim()) filteredSessions.value = allSessions.value
+  if (typeof onCreated === 'function') onCreated(created.id)
   activeSessionId.value = created.id
   return created.id
 }

@@ -624,9 +624,24 @@ function buildSseHandlers(assistantMsg) {
 async function resolveSessionId() {
   if (props.sessionId) return props.sessionId
   if (typeof props.ensureSession === 'function') {
-    const id = await props.ensureSession()
-    if (id) skipNextHistoryLoadForId = id
-    return id || null
+    let createdId = null
+    try {
+      const id = await props.ensureSession(idFromHost => {
+        createdId = idFromHost
+        skipNextHistoryLoadForId = idFromHost
+      })
+      if (id) {
+        if (createdId === null) skipNextHistoryLoadForId = id
+      } else if (createdId !== null && String(skipNextHistoryLoadForId) === String(createdId)) {
+        skipNextHistoryLoadForId = null
+      }
+      return id || null
+    } catch (err) {
+      if (createdId !== null && String(skipNextHistoryLoadForId) === String(createdId)) {
+        skipNextHistoryLoadForId = null
+      }
+      throw err
+    }
   }
   return null
 }
