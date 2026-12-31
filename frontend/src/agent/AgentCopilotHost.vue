@@ -18,6 +18,10 @@ const DEFAULT_SPLIT_WIDTH = 390
 const MIN_PANEL_WIDTH = 360
 const MAX_PANEL_WIDTH = 760
 const KEY_STEP = 16
+const FAB_SIZE = 48
+const FAB_MARGIN = 8
+const FAB_POSITION_KEY = 'agent-copilot-fab-position'
+const FAB_DRAG_THRESHOLD = 5
 const DEFAULT_SESSION_TITLE = '新对话'
 const AUTO_TITLE_POLL_INTERVAL = 900
 const AUTO_TITLE_POLL_MAX = 12
@@ -160,6 +164,102 @@ function onHandleKeydown(event) {
   const delta = event.key === 'ArrowLeft' ? KEY_STEP : -KEY_STEP
   customWidth.value = clampWidth(panelWidth.value + delta)
   persistWidth()
+}
+
+// ---------- 悬浮机器人：可自由拖拽并记忆位置 ----------
+function clampFabPosition(x, y) {
+  const maxX = Math.max(FAB_MARGIN, window.innerWidth - FAB_SIZE - FAB_MARGIN)
+  const maxY = Math.max(FAB_MARGIN, window.innerHeight - FAB_SIZE - FAB_MARGIN)
+  return {
+    x: Math.round(Math.min(Math.max(x, FAB_MARGIN), maxX)),
+    y: Math.round(Math.min(Math.max(y, FAB_MARGIN), maxY)),
+  }
+}
+
+function readStoredFabPosition() {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(FAB_POSITION_KEY) || 'null')
+    if (!raw || !Number.isFinite(raw.x) || !Number.isFinite(raw.y)) return null
+    return clampFabPosition(raw.x, raw.y)
+  } catch {
+    return null
+  }
+}
+
+const fabPosition = ref(readStoredFabPosition())
+const fabDragging = ref(false)
+let fabDrag = null
+let fabJustDragged = false
+
+const fabStyle = computed(() => {
+  if (!fabPosition.value) return null
+  return {
+    left: `${fabPosition.value.x}px`,
+    top: `${fabPosition.value.y}px`,
+    right: 'auto',
+    bottom: 'auto',
+  }
+})
+
+function persistFabPosition() {
+  if (!fabPosition.value) return
+  try {
+    window.localStorage.setItem(FAB_POSITION_KEY, JSON.stringify(fabPosition.value))
+  } catch {
+    // localStorage 不可用时仅本次会话生效
+  }
+}
+
+function finishFabDrag(event) {
+  if (!fabDrag || (event && event.pointerId !== fabDrag.pointerId)) return
+  const moved = fabDrag.moved
+  const pointerId = fabDrag.pointerId
+  fabDrag = null
+  fabDragging.value = false
+  document.body.classList.remove('agent-fab-dragging')
+  event?.currentTarget?.releasePointerCapture?.(pointerId)
+  if (moved) {
+    fabJustDragged = true
+    persistFabPosition()
+  }
+}
+
+function onFabPointerDown(event) {
+  if (event.button !== undefined && event.button !== 0) return
+  const rect = event.currentTarget.getBoundingClientRect()
+  fabJustDragged = false
+  fabDrag = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    originX: rect.left,
+    originY: rect.top,
+    moved: false,
+  }
+  event.currentTarget.setPointerCapture?.(event.pointerId)
+}
+
+function onFabPointerMove(event) {
+  if (!fabDrag || event.pointerId !== fabDrag.pointerId) return
+  const dx = event.clientX - fabDrag.startX
+  const dy = event.clientY - fabDrag.startY
+  if (!fabDrag.moved && Math.hypot(dx, dy) < FAB_DRAG_THRESHOLD) return
+  if (!fabDrag.moved) {
+    fabDrag.moved = true
+    fabDragging.value = true
+    document.body.classList.add('agent-fab-dragging')
+  }
+  event.preventDefault()
+  fabPosition.value = clampFabPosition(fabDrag.originX + dx, fabDrag.originY + dy)
+}
+
+function onFabClick() {
+  if (fabJustDragged) {
+    fabJustDragged = false
+    return
+  }
+  open('drawer')
 }
 
 watch(
@@ -402,6 +502,7 @@ function onGlobalKeydown(event) {
 function onResize() {
   isNarrow.value = window.innerWidth < NARROW_BREAKPOINT
   viewportWidth.value = window.innerWidth
+  if (fabPosition.value) fabPosition.value = clampFabPosition(fabPosition.value.x, fabPosition.value.y)
 }
 
 onMounted(() => {
@@ -418,6 +519,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('resize', onResize)
   document.body.classList.remove('agent-resizing')
+  document.body.classList.remove('agent-fab-dragging')
   document.documentElement.style.removeProperty('--agent-panel-width')
   emit('mode-change', 'closed')
 })
@@ -431,16 +533,50 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
       v-if="effectiveMode === 'closed'"
       type="button"
       class="agent-fab"
-      title="AI 助手 · Ctrl+I"
-      aria-label="打开 DataSphere AI 助手（Ctrl+I）"
-      @click="open('drawer')"
+      :class="{ 'is-dragging': fabDragging }"
+      :style="fabStyle"
+      title="AI 助手 · 点击打开（Ctrl+I），拖拽可移动位置"
+      aria-label="打开 DataSphere AI 助手（Ctrl+I），可拖拽移动位置"
+      @pointerdown="onFabPointerDown"
+      @pointermove="onFabPointerMove"
+      @pointerup="finishFabDrag"
+      @pointercancel="finishFabDrag"
+      @click="onFabClick"
     >
-      <span class="fab-glow" aria-hidden="true"></span>
-      <svg class="fab-icon" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 3a1.5 1.5 0 0 1 1.5 1.5V6h2.7A3.8 3.8 0 0 1 20 9.8v6.4a3.8 3.8 0 0 1-3.8 3.8H7.8A3.8 3.8 0 0 1 4 16.2V9.8A3.8 3.8 0 0 1 7.8 6h2.7V4.5A1.5 1.5 0 0 1 12 3Z" />
-        <circle cx="9.2" cy="12.5" r="1.3" fill="currentColor" stroke="none" />
-        <circle cx="14.8" cy="12.5" r="1.3" fill="currentColor" stroke="none" />
-        <path d="M9.5 16.2c1.4.9 3.6.9 5 0" />
+      <svg class="fab-robot" viewBox="0 0 24 24" aria-hidden="true">
+        <defs>
+          <linearGradient id="fab-head-grad" x1="8" y1="5" x2="16" y2="21" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#ffffff" />
+            <stop offset="1" stop-color="#d6e6ff" />
+          </linearGradient>
+          <linearGradient id="fab-visor-grad" x1="8" y1="9" x2="16" y2="17" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#1746a8" />
+            <stop offset="1" stop-color="#0a2a70" />
+          </linearGradient>
+        </defs>
+        <!-- 天线 -->
+        <path d="M12 4.7V6.8" stroke="#d7e8ff" stroke-width="1.5" stroke-linecap="round" />
+        <circle cx="12" cy="3.4" r="1.45" fill="#ffd666" />
+        <!-- 耳朵 -->
+        <rect x="1.6" y="10.3" width="2.4" height="4.6" rx="1.2" fill="#d4e4ff" />
+        <rect x="20" y="10.3" width="2.4" height="4.6" rx="1.2" fill="#d4e4ff" />
+        <!-- 头部 -->
+        <rect x="3.2" y="6.7" width="17.6" height="13.6" rx="5.2" fill="url(#fab-head-grad)" />
+        <!-- 面屏 -->
+        <rect x="5.9" y="9.3" width="12.2" height="7.6" rx="3.4" fill="url(#fab-visor-grad)" />
+        <!-- 眼睛 -->
+        <circle cx="9.6" cy="12.4" r="1.35" fill="#7fe6ff" />
+        <circle cx="14.4" cy="12.4" r="1.35" fill="#7fe6ff" />
+        <circle cx="9.15" cy="11.95" r="0.45" fill="#ffffff" opacity="0.85" />
+        <circle cx="13.95" cy="11.95" r="0.45" fill="#ffffff" opacity="0.85" />
+        <!-- 微笑 -->
+        <path
+          d="M10.6 15.1c.9.8 1.9.8 2.8 0"
+          fill="none"
+          stroke="#7fe6ff"
+          stroke-width="1.05"
+          stroke-linecap="round"
+        />
       </svg>
       <span v-if="totalPendingCount > 0" class="fab-badge">{{ totalPendingCount }}</span>
     </button>
@@ -579,48 +715,69 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
 <style scoped>
 .agent-fab {
   position: fixed;
-  right: 20px;
-  bottom: 68px;
+  right: 22px;
+  bottom: 72px;
   z-index: 45;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 10px;
-  background: var(--color-primary, #1677ff);
+  border-radius: 50%;
+  background: linear-gradient(145deg, #62adff 0%, #1677ff 52%, #0b5ee0 100%);
   color: #ffffff;
-  cursor: pointer;
-  box-shadow: 0 4px 12px rgba(22, 119, 255, 0.22);
-  transition: background 0.15s ease, box-shadow 0.15s ease;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    0 0 0 1px rgba(22, 119, 255, 0.14),
+    0 10px 22px -6px rgba(22, 119, 255, 0.55),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.42);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
 
 .agent-fab:hover {
-  background: var(--color-primary-hover, #4096ff);
-  box-shadow: 0 6px 16px rgba(22, 119, 255, 0.26);
+  transform: translateY(-2px) scale(1.03);
+  box-shadow:
+    0 0 0 1px rgba(22, 119, 255, 0.16),
+    0 14px 26px -6px rgba(22, 119, 255, 0.58),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.42);
 }
 
-.fab-glow {
-  display: none;
+.agent-fab:active {
+  transform: scale(0.96);
 }
 
-.fab-icon {
+.agent-fab:focus-visible {
+  outline: 2px solid rgba(22, 119, 255, 0.55);
+  outline-offset: 3px;
+}
+
+.agent-fab.is-dragging {
+  cursor: grabbing;
+  transform: scale(1.08);
+  transition: box-shadow 0.18s ease;
+  box-shadow:
+    0 0 0 1px rgba(22, 119, 255, 0.18),
+    0 18px 32px -8px rgba(12, 64, 158, 0.5),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.42);
+}
+
+.fab-robot {
   position: relative;
-  width: 21px;
-  height: 21px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  display: block;
+  width: 29px;
+  height: 29px;
+  filter: drop-shadow(0 1px 1px rgba(9, 46, 120, 0.28));
 }
 
 .fab-badge {
   position: absolute;
-  top: -4px;
-  right: -4px;
+  top: -3px;
+  right: -3px;
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
@@ -634,6 +791,7 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
   font-size: 10px;
   font-weight: 600;
   line-height: 1;
+  pointer-events: none;
 }
 
 .agent-drawer-backdrop {
@@ -897,10 +1055,12 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
   cursor: col-resize;
 }
 
+:global(body.agent-fab-dragging) {
+  user-select: none;
+  cursor: grabbing;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .fab-glow {
-    animation: none;
-  }
   .agent-panel-slide-enter-active,
   .agent-panel-slide-leave-active,
   .agent-backdrop-enter-active,
