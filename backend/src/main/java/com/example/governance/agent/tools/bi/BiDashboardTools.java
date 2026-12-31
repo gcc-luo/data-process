@@ -21,12 +21,15 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -72,24 +75,25 @@ public class BiDashboardTools {
             "{\"type\":\"object\","
                     + "\"properties\":{"
                     + "\"dashboardId\":{\"type\":\"integer\",\"description\":\"仪表板 ID\"},"
-                    + "\"chartId\":{\"type\":\"integer\",\"description\":\"可选，传入则更新已有图表\"},"
-                    + "\"title\":{\"type\":\"string\",\"description\":\"图表标题\"},"
-                    + "\"chartType\":{\"type\":\"string\",\"description\":\"图表类型，如 BAR/LINE/PIE/KPI/TABLE 等\"},"
-                    + "\"datasetId\":{\"type\":\"integer\",\"description\":\"关联数据集 ID\"},"
+                    + "\"chartId\":{\"type\":\"integer\",\"description\":\"可选，传入则更新已有图表（未传字段保留原值）\"},"
+                    + "\"title\":{\"type\":\"string\",\"description\":\"图表标题（新增必填，更新省略保留原值）\"},"
+                    + "\"chartType\":{\"type\":\"string\",\"description\":\"图表类型，如 BAR/LINE/PIE/KPI/TABLE 等（新增必填）\"},"
+                    + "\"datasetId\":{\"type\":\"integer\",\"description\":\"关联数据集 ID（新增必填）\"},"
                     + "\"dimensions\":{\"type\":\"array\",\"description\":\"维度字段列表\"},"
                     + "\"seriesFields\":{\"type\":\"array\",\"description\":\"系列字段列表\"},"
                     + "\"measures\":{\"type\":\"array\",\"description\":\"指标字段列表\"},"
+                    + "\"metrics\":{\"type\":\"array\",\"description\":\"measures 的兼容别名\"},"
                     + "\"filters\":{\"type\":\"array\",\"description\":\"筛选条件列表\"},"
                     + "\"sorts\":{\"type\":\"array\",\"description\":\"排序规则列表\"},"
                     + "\"limit\":{\"type\":\"integer\",\"description\":\"结果行数上限，默认 1000\"},"
                     + "\"queryConfig\":{\"type\":\"object\",\"description\":\"可选完整查询配置（覆盖简化字段）\"},"
-                    + "\"styleConfig\":{\"type\":\"object\",\"description\":\"可选样式配置\"},"
+                    + "\"styleConfig\":{\"type\":\"object\",\"description\":\"可选样式配置（更新时与原样式浅合并）\"},"
                     + "\"x\":{\"type\":\"integer\",\"description\":\"栅格 X 坐标 (0-11)\"},"
                     + "\"y\":{\"type\":\"integer\",\"description\":\"栅格 Y 坐标 (>=0)\"},"
                     + "\"w\":{\"type\":\"integer\",\"description\":\"栅格宽度 (1-12)，默认 6\"},"
                     + "\"h\":{\"type\":\"integer\",\"description\":\"栅格高度 (>=1)，默认 8\"}"
                     + "},"
-                    + "\"required\":[\"dashboardId\",\"title\",\"chartType\",\"datasetId\"]}";
+                    + "\"required\":[\"dashboardId\"]}";
 
     private static final String PUBLISH_SCHEMA =
             "{\"type\":\"object\","
@@ -111,18 +115,21 @@ public class BiDashboardTools {
     private final BiChartStore chartStore;
     private final BiDatasetStore datasetStore;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate tx;
 
     public BiDashboardTools(
             BiDashboardGroupStore groupStore,
             BiDashboardStore dashboardStore,
             BiChartStore chartStore,
             BiDatasetStore datasetStore,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            PlatformTransactionManager txManager) {
         this.groupStore = groupStore;
         this.dashboardStore = dashboardStore;
         this.chartStore = chartStore;
         this.datasetStore = datasetStore;
         this.objectMapper = objectMapper;
+        this.tx = new TransactionTemplate(Objects.requireNonNull(txManager, "txManager must not be null"));
     }
 
     @Bean
@@ -332,6 +339,9 @@ public class BiDashboardTools {
 
         @Override
         public ToolResult execute(JsonNode args, AgentRunContext ctx) {
+            if (args == null || !args.isObject()) {
+                return ToolResult.fail("参数必须为 JSON 对象");
+            }
             String name = optionalText(args, "name");
             if (name == null) {
                 return ToolResult.fail("缺少有效的仪表板名称 name");
@@ -388,7 +398,7 @@ public class BiDashboardTools {
 
         @Override
         public String description() {
-            return "在指定 BI 仪表板中新增或更新图表组件及其栅格布局";
+            return "在指定 BI 仪表板中新增或局部更新图表组件及其栅格布局（跨表写入在同一事务中原子提交）";
         }
 
         @Override
@@ -408,6 +418,9 @@ public class BiDashboardTools {
 
         @Override
         public ToolResult execute(JsonNode args, AgentRunContext ctx) {
+            if (args == null || !args.isObject()) {
+                return ToolResult.fail("参数必须为 JSON 对象");
+            }
             Long dashboardId = parsePositiveLong(args, "dashboardId");
             if (dashboardId == null) {
                 return ToolResult.fail("缺少有效的 dashboardId 参数");
@@ -416,30 +429,64 @@ public class BiDashboardTools {
                 return ToolResult.fail("chartId 必须为正整数");
             }
             Long chartId = parsePositiveLong(args, "chartId");
-            String title = optionalText(args, "title");
-            if (title == null) {
-                return ToolResult.fail("缺少有效的 title 参数");
-            }
-            String rawChartType = optionalText(args, "chartType");
-            if (rawChartType == null) {
-                return ToolResult.fail("缺少有效的 chartType 参数");
-            }
-            String chartType = rawChartType.toUpperCase(Locale.ROOT);
-            if (!BiChartModels.CHART_TYPES.contains(chartType)) {
-                return ToolResult.fail("不支持的图表类型: " + rawChartType);
-            }
-            Long datasetId = parsePositiveLong(args, "datasetId");
-            if (datasetId == null) {
-                return ToolResult.fail("缺少有效的 datasetId 参数");
-            }
-            if (datasetStore.find(datasetId).isEmpty()) {
-                return ToolResult.fail("数据集不存在: " + datasetId);
-            }
+
             Optional<DashboardDetail> dashOpt = dashboardStore.find(dashboardId);
             if (dashOpt.isEmpty()) {
                 return ToolResult.fail("仪表板不存在: " + dashboardId);
             }
             DashboardDetail dash = dashOpt.get();
+
+            ChartDetail existing = null;
+            if (chartId != null) {
+                Optional<ChartDetail> existingOpt = chartStore.find(chartId);
+                if (existingOpt.isEmpty() || existingOpt.get().dashboardId() != dashboardId) {
+                    return ToolResult.fail("指定图表不存在或不属于该仪表板: " + chartId);
+                }
+                existing = existingOpt.get();
+            }
+
+            String title;
+            if (args.has("title")) {
+                title = optionalText(args, "title");
+                if (title == null) {
+                    return ToolResult.fail("title 必须为非空字符串");
+                }
+            } else if (existing != null) {
+                title = existing.name();
+            } else {
+                return ToolResult.fail("缺少有效的 title 参数");
+            }
+
+            String chartType;
+            if (args.has("chartType")) {
+                String rawChartType = optionalText(args, "chartType");
+                if (rawChartType == null) {
+                    return ToolResult.fail("chartType 必须为非空字符串");
+                }
+                chartType = rawChartType.toUpperCase(Locale.ROOT);
+                if (!BiChartModels.CHART_TYPES.contains(chartType)) {
+                    return ToolResult.fail("不支持的图表类型: " + rawChartType);
+                }
+            } else if (existing != null) {
+                chartType = existing.chartType();
+            } else {
+                return ToolResult.fail("缺少有效的 chartType 参数");
+            }
+
+            Long datasetId;
+            if (args.has("datasetId")) {
+                datasetId = parsePositiveLong(args, "datasetId");
+                if (datasetId == null) {
+                    return ToolResult.fail("datasetId 必须为正整数");
+                }
+            } else if (existing != null) {
+                datasetId = existing.datasetId();
+            } else {
+                return ToolResult.fail("缺少有效的 datasetId 参数");
+            }
+            if (datasetStore.find(datasetId).isEmpty()) {
+                return ToolResult.fail("数据集不存在: " + datasetId);
+            }
 
             // Validate optional grid coordinates
             if (args.hasNonNull("x") && parseIntInRange(args, "x", 0, 11) == null) {
@@ -455,8 +502,18 @@ public class BiDashboardTools {
                 return ToolResult.fail("栅格 h 必须为正整数");
             }
 
-            ObjectNode queryConfig = BiScreenTools.buildQueryConfig(objectMapper, args);
-            ObjectNode styleConfig = buildStyleConfig(args);
+            if (args.hasNonNull("styleConfig") && !args.get("styleConfig").isObject()) {
+                return ToolResult.fail("styleConfig 必须为 JSON 对象");
+            }
+
+            JsonNode existingQuery = existing != null ? existing.queryConfig() : null;
+            ObjectNode queryConfig = BiScreenTools.hasQueryPatch(args) || existingQuery == null
+                    ? BiScreenTools.mergeQueryConfig(objectMapper, existingQuery, args)
+                    : (existingQuery.isObject() ? ((ObjectNode) existingQuery).deepCopy() : objectMapper.createObjectNode());
+
+            JsonNode existingStyle = existing != null ? existing.styleConfig() : null;
+            ObjectNode styleConfig = buildStyleConfig(existingStyle, args);
+
             SaveChartRequest chartReq = new SaveChartRequest(
                     dashboardId, datasetId, title, chartType, queryConfig, styleConfig);
 
@@ -464,68 +521,79 @@ public class BiDashboardTools {
                     ? ((ArrayNode) dash.layout()).deepCopy()
                     : objectMapper.createArrayNode();
 
-            long finalChartId;
-            boolean updated;
+            final boolean updated = existing != null;
+            final Long targetChartId = chartId;
             try {
-                if (chartId != null) {
-                    Optional<ChartDetail> existing = chartStore.find(chartId);
-                    if (existing.isEmpty() || existing.get().dashboardId() != dashboardId) {
-                        return ToolResult.fail("指定图表不存在或不属于该仪表板: " + chartId);
+                Long savedChartId = tx.execute(status -> {
+                    long resolvedId;
+                    if (updated) {
+                        boolean chartOk = chartStore.update(targetChartId, chartReq);
+                        if (!chartOk) {
+                            throw new IllegalStateException("更新图表失败: " + targetChartId);
+                        }
+                        resolvedId = targetChartId;
+                        updateLayoutIfProvided(layout, resolvedId, args);
+                    } else {
+                        resolvedId = chartStore.create(chartReq);
+                        int nextY = 0;
+                        for (JsonNode item : layout) {
+                            nextY = Math.max(nextY, item.path("y").asInt(0) + item.path("h").asInt(0));
+                        }
+                        int x = args.hasNonNull("x") ? args.get("x").asInt() : 0;
+                        int y = args.hasNonNull("y") ? args.get("y").asInt() : nextY;
+                        int w = args.hasNonNull("w") ? args.get("w").asInt() : 6;
+                        int h = args.hasNonNull("h") ? args.get("h").asInt() : 8;
+                        ObjectNode layoutItem = layout.addObject();
+                        layoutItem.put("i", "chart-" + resolvedId);
+                        layoutItem.put("x", x);
+                        layoutItem.put("y", y);
+                        layoutItem.put("w", w);
+                        layoutItem.put("h", h);
+                        layoutItem.put("type", "chart");
+                        layoutItem.put("chartId", resolvedId);
+                        layoutItem.putNull("widget");
+                        layoutItem.put("text", "");
                     }
-                    chartStore.update(chartId, chartReq);
-                    finalChartId = chartId;
-                    updated = true;
-                    updateLayoutIfProvided(layout, chartId, args);
-                } else {
-                    finalChartId = chartStore.create(chartReq);
-                    updated = false;
-                    int nextY = 0;
-                    for (JsonNode item : layout) {
-                        nextY = Math.max(nextY, item.path("y").asInt(0) + item.path("h").asInt(0));
+                    boolean dashOk = dashboardStore.update(dashboardId, new SaveDashboardRequest(
+                            dash.parentId(), dash.name(), dash.description(), dash.canvasStyle(), layout));
+                    if (!dashOk) {
+                        throw new IllegalStateException("更新仪表板布局失败: " + dashboardId);
                     }
-                    int x = args.hasNonNull("x") ? args.get("x").asInt() : 0;
-                    int y = args.hasNonNull("y") ? args.get("y").asInt() : nextY;
-                    int w = args.hasNonNull("w") ? args.get("w").asInt() : 6;
-                    int h = args.hasNonNull("h") ? args.get("h").asInt() : 8;
-                    ObjectNode layoutItem = layout.addObject();
-                    layoutItem.put("i", "chart-" + finalChartId);
-                    layoutItem.put("x", x);
-                    layoutItem.put("y", y);
-                    layoutItem.put("w", w);
-                    layoutItem.put("h", h);
-                    layoutItem.put("type", "chart");
-                    layoutItem.put("chartId", finalChartId);
-                    layoutItem.putNull("widget");
-                    layoutItem.put("text", "");
-                }
-                dashboardStore.update(dashboardId, new SaveDashboardRequest(
-                        dash.parentId(), dash.name(), dash.description(), dash.canvasStyle(), layout));
+                    return resolvedId;
+                });
+
+                long finalChartId = Objects.requireNonNull(savedChartId);
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("dashboardId", dashboardId);
+                data.put("chartId", finalChartId);
+                data.put("title", title);
+                data.put("chartType", chartType);
+                data.put("datasetId", datasetId);
+                data.put("updated", updated);
+                return ToolResult.okWithUi(
+                        (updated ? "已更新仪表板图表: " : "已在仪表板新增图表: ") + title,
+                        data,
+                        refreshDashboard(dashboardId));
             } catch (IllegalArgumentException | IllegalStateException ex) {
                 return ToolResult.fail(ex.getMessage());
             }
-
-            Map<String, Object> data = new LinkedHashMap<>();
-            data.put("dashboardId", dashboardId);
-            data.put("chartId", finalChartId);
-            data.put("title", title);
-            data.put("chartType", chartType);
-            data.put("datasetId", datasetId);
-            data.put("updated", updated);
-            return ToolResult.okWithUi(
-                    (updated ? "已更新仪表板图表: " : "已在仪表板新增图表: ") + title,
-                    data,
-                    refreshDashboard(dashboardId));
         }
 
-        private ObjectNode buildStyleConfig(JsonNode args) {
-            if (args.hasNonNull("styleConfig") && args.get("styleConfig").isObject()) {
-                return ((ObjectNode) args.get("styleConfig")).deepCopy();
+        private ObjectNode buildStyleConfig(JsonNode existingStyle, JsonNode args) {
+            ObjectNode merged;
+            if (existingStyle != null && existingStyle.isObject()) {
+                merged = ((ObjectNode) existingStyle).deepCopy();
+            } else {
+                merged = objectMapper.createObjectNode();
+                merged.put("showTitle", true);
+                merged.put("showLegend", true);
+                merged.put("legendPosition", "top");
             }
-            ObjectNode style = objectMapper.createObjectNode();
-            style.put("showTitle", true);
-            style.put("showLegend", true);
-            style.put("legendPosition", "top");
-            return style;
+            if (args.hasNonNull("styleConfig") && args.get("styleConfig").isObject()) {
+                args.get("styleConfig").fields().forEachRemaining(
+                        entry -> merged.set(entry.getKey(), entry.getValue().deepCopy()));
+            }
+            return merged;
         }
 
         private void updateLayoutIfProvided(ArrayNode layout, long chartId, JsonNode args) {
@@ -582,7 +650,7 @@ public class BiDashboardTools {
         @Override
         public ToolPreview preview(JsonNode args, AgentRunContext ctx) {
             Long id = parsePositiveLong(args, "id");
-            boolean publish = !args.hasNonNull("publish") || !args.get("publish").isBoolean()
+            boolean publish = args == null || !args.hasNonNull("publish") || !args.get("publish").isBoolean()
                     || args.get("publish").asBoolean();
             String actionLabel = publish ? "发布" : "撤回发布";
             if (id == null) {

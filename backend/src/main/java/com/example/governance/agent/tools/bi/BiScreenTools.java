@@ -78,12 +78,12 @@ public class BiScreenTools {
             "{\"type\":\"object\","
                     + "\"properties\":{"
                     + "\"screenId\":{\"type\":\"integer\",\"description\":\"大屏 ID\"},"
-                    + "\"pageId\":{\"type\":\"string\",\"description\":\"目标页面 ID，省略则使用第 1 页\"},"
-                    + "\"widgetId\":{\"type\":\"string\",\"description\":\"可选组件 ID；若与页面内已有组件匹配则原地更新\"},"
-                    + "\"title\":{\"type\":\"string\",\"description\":\"组件标题\"},"
-                    + "\"widgetType\":{\"type\":\"string\",\"description\":\"组件类型，默认 chart\",\"default\":\"chart\"},"
-                    + "\"chartType\":{\"type\":\"string\",\"description\":\"图表类型（chart 组件必填），如 BAR/LINE/PIE/KPI/TABLE/MAP 等\"},"
-                    + "\"datasetId\":{\"type\":\"integer\",\"description\":\"数据集 ID（chart 组件必填）\"},"
+                    + "\"pageId\":{\"type\":\"string\",\"description\":\"目标页面 ID，省略时若传入 widgetId 会跨页定位已有组件，否则使用第 1 页\"},"
+                    + "\"widgetId\":{\"type\":\"string\",\"description\":\"可选组件 ID；若与已有组件匹配则原地局部更新（未传字段保留原值）\"},"
+                    + "\"title\":{\"type\":\"string\",\"description\":\"组件标题（新增必填，更新省略保留原值）\"},"
+                    + "\"widgetType\":{\"type\":\"string\",\"description\":\"组件类型，新增默认 chart，更新省略保留原值\"},"
+                    + "\"chartType\":{\"type\":\"string\",\"description\":\"图表类型（新增 chart 组件必填），如 BAR/LINE/PIE/KPI/TABLE/MAP 等\"},"
+                    + "\"datasetId\":{\"type\":\"integer\",\"description\":\"数据集 ID（新增 chart 组件必填）\"},"
                     + "\"dimensions\":{\"type\":\"array\",\"description\":\"维度字段列表（支持字符串或 {field,alias,dateGranularity} 对象）\"},"
                     + "\"seriesFields\":{\"type\":\"array\",\"description\":\"系列字段列表\"},"
                     + "\"measures\":{\"type\":\"array\",\"description\":\"指标字段列表（支持字符串或 {field,alias,aggregation} 对象）\"},"
@@ -92,14 +92,14 @@ public class BiScreenTools {
                     + "\"sorts\":{\"type\":\"array\",\"description\":\"排序规则列表\"},"
                     + "\"limit\":{\"type\":\"integer\",\"description\":\"结果行数上限，默认 1000\"},"
                     + "\"queryConfig\":{\"type\":\"object\",\"description\":\"可选完整查询配置\"},"
-                    + "\"styleConfig\":{\"type\":\"object\",\"description\":\"可选样式配置\"},"
+                    + "\"styleConfig\":{\"type\":\"object\",\"description\":\"可选样式配置（更新时与原样式浅合并）\"},"
                     + "\"text\":{\"type\":\"string\",\"description\":\"text 组件文本内容\"},"
-                    + "\"x\":{\"type\":\"integer\",\"description\":\"组件左上角 X 坐标 (0-7680)\",\"default\":40},"
-                    + "\"y\":{\"type\":\"integer\",\"description\":\"组件左上角 Y 坐标 (0-7680)\",\"default\":40},"
-                    + "\"width\":{\"type\":\"integer\",\"description\":\"组件宽度 (1-7680)\",\"default\":480},"
-                    + "\"height\":{\"type\":\"integer\",\"description\":\"组件高度 (1-7680)\",\"default\":280}"
+                    + "\"x\":{\"type\":\"integer\",\"description\":\"组件左上角 X 坐标 (0-7680)\"},"
+                    + "\"y\":{\"type\":\"integer\",\"description\":\"组件左上角 Y 坐标 (0-7680)\"},"
+                    + "\"width\":{\"type\":\"integer\",\"description\":\"组件宽度 (1-7680)\"},"
+                    + "\"height\":{\"type\":\"integer\",\"description\":\"组件高度 (1-7680)\"}"
                     + "},"
-                    + "\"required\":[\"screenId\",\"title\"]}";
+                    + "\"required\":[\"screenId\"]}";
 
     private static final String SET_THEME_SCHEMA =
             "{\"type\":\"object\","
@@ -175,36 +175,71 @@ public class BiScreenTools {
         return new BiScreenDeleteTool();
     }
 
-    static ObjectNode buildQueryConfig(ObjectMapper mapper, JsonNode args) {
+    static boolean hasQueryPatch(JsonNode args) {
+        return args.hasNonNull("queryConfig")
+                || args.hasNonNull("dimensions")
+                || args.hasNonNull("seriesFields")
+                || args.hasNonNull("measures")
+                || args.hasNonNull("metrics")
+                || args.hasNonNull("filters")
+                || args.hasNonNull("sorts")
+                || args.hasNonNull("limit");
+    }
+
+    static ObjectNode mergeQueryConfig(ObjectMapper mapper, JsonNode existingQuery, JsonNode args) {
         if (args.hasNonNull("queryConfig") && args.get("queryConfig").isObject()) {
             return ((ObjectNode) args.get("queryConfig")).deepCopy();
         }
-        ObjectNode qc = mapper.createObjectNode();
-        ArrayNode dims = qc.putArray("dimensions");
-        copyDimensionArray(args.get("dimensions"), dims);
-        ArrayNode series = qc.putArray("seriesFields");
-        copyDimensionArray(args.get("seriesFields"), series);
-        ArrayNode measures = qc.putArray("measures");
-        JsonNode rawMeasures = args.hasNonNull("measures") ? args.get("measures") : args.get("metrics");
-        copyMeasureArray(rawMeasures, measures);
+        ObjectNode qc = (existingQuery != null && existingQuery.isObject())
+                ? ((ObjectNode) existingQuery).deepCopy()
+                : mapper.createObjectNode();
+
+        if (args.hasNonNull("dimensions")) {
+            ArrayNode dims = qc.putArray("dimensions");
+            copyDimensionArray(args.get("dimensions"), dims);
+        } else if (!qc.has("dimensions")) {
+            qc.putArray("dimensions");
+        }
+
+        if (args.hasNonNull("seriesFields")) {
+            ArrayNode series = qc.putArray("seriesFields");
+            copyDimensionArray(args.get("seriesFields"), series);
+        } else if (!qc.has("seriesFields")) {
+            qc.putArray("seriesFields");
+        }
+
+        if (args.hasNonNull("measures") || args.hasNonNull("metrics")) {
+            ArrayNode measures = qc.putArray("measures");
+            JsonNode rawMeasures = args.hasNonNull("measures") ? args.get("measures") : args.get("metrics");
+            copyMeasureArray(rawMeasures, measures);
+        } else if (!qc.has("measures")) {
+            qc.putArray("measures");
+        }
 
         if (args.hasNonNull("filters") && args.get("filters").isArray()) {
             qc.set("filters", args.get("filters").deepCopy());
-        } else {
+        } else if (!qc.has("filters")) {
             qc.putArray("filters");
         }
+
         if (args.hasNonNull("sorts") && args.get("sorts").isArray()) {
             qc.set("sorts", args.get("sorts").deepCopy());
-        } else {
+        } else if (!qc.has("sorts")) {
             qc.putArray("sorts");
         }
-        qc.putArray("drillFields");
-        qc.put("rawMode", false);
-        int limit = 1000;
-        if (args.hasNonNull("limit") && args.get("limit").isIntegralNumber() && args.get("limit").canConvertToInt()) {
-            limit = Math.max(1, Math.min(args.get("limit").asInt(), 10000));
+
+        if (!qc.has("drillFields")) {
+            qc.putArray("drillFields");
         }
-        qc.put("limit", limit);
+        if (!qc.has("rawMode")) {
+            qc.put("rawMode", false);
+        }
+
+        if (args.hasNonNull("limit") && args.get("limit").isIntegralNumber() && args.get("limit").canConvertToInt()) {
+            qc.put("limit", Math.max(1, Math.min(args.get("limit").asInt(), 10000)));
+        } else if (!qc.has("limit")) {
+            qc.put("limit", 1000);
+        }
         return qc;
     }
 
@@ -454,6 +489,9 @@ public class BiScreenTools {
 
         @Override
         public ToolResult execute(JsonNode args, AgentRunContext ctx) {
+            if (args == null || !args.isObject()) {
+                return ToolResult.fail("参数必须为 JSON 对象");
+            }
             String name = optionalText(args, "name");
             if (name == null) {
                 return ToolResult.fail("缺少有效的大屏名称 name");
@@ -540,7 +578,7 @@ public class BiScreenTools {
 
         @Override
         public String description() {
-            return "在指定 BI 大屏草稿页面中新增或原地更新组件（默认 chart 图表组件，兼容前端渲染器结构）";
+            return "在指定 BI 大屏草稿页面中新增或原地局部更新组件（默认 chart 图表组件；未传字段保留原值，省略 pageId 时支持跨页定位）";
         }
 
         @Override
@@ -560,68 +598,29 @@ public class BiScreenTools {
 
         @Override
         public ToolResult execute(JsonNode args, AgentRunContext ctx) {
+            if (args == null || !args.isObject()) {
+                return ToolResult.fail("参数必须为 JSON 对象");
+            }
             Long screenId = parsePositiveLong(args, "screenId");
             if (screenId == null) {
                 return ToolResult.fail("缺少有效的 screenId 参数");
             }
-            String title = optionalText(args, "title");
-            if (title == null) {
-                return ToolResult.fail("缺少有效的 title 参数");
-            }
-            String widgetType = optionalText(args, "widgetType");
-            if (widgetType == null) {
-                widgetType = "chart";
-            } else {
-                widgetType = widgetType.toLowerCase(Locale.ROOT);
-            }
-            if (!ALLOWED_WIDGET_TYPES.contains(widgetType)) {
-                return ToolResult.fail("不支持的大屏组件类型: " + widgetType);
-            }
 
-            // Validate coordinates & dimensions
-            int x = 40;
-            int y = 40;
-            int width = "chart".equals(widgetType) ? 480 : 360;
-            int height = "chart".equals(widgetType) ? 280 : 80;
-            if (args.hasNonNull("x")) {
-                Integer val = parseIntInRange(args, "x", 0, 7680);
-                if (val == null) return ToolResult.fail("坐标 x 必须为 0-7680 的整数");
-                x = val;
+            // Pre-validate explicitly supplied coordinate/size fields before reading store
+            if (args.hasNonNull("x") && parseIntInRange(args, "x", 0, 7680) == null) {
+                return ToolResult.fail("坐标 x 必须为 0-7680 的整数");
             }
-            if (args.hasNonNull("y")) {
-                Integer val = parseIntInRange(args, "y", 0, 7680);
-                if (val == null) return ToolResult.fail("坐标 y 必须为 0-7680 的整数");
-                y = val;
+            if (args.hasNonNull("y") && parseIntInRange(args, "y", 0, 7680) == null) {
+                return ToolResult.fail("坐标 y 必须为 0-7680 的整数");
             }
-            if (args.hasNonNull("width")) {
-                Integer val = parseIntInRange(args, "width", 1, 7680);
-                if (val == null) return ToolResult.fail("宽度 width 必须为 1-7680 的整数");
-                width = val;
+            if (args.hasNonNull("width") && parseIntInRange(args, "width", 1, 7680) == null) {
+                return ToolResult.fail("宽度 width 必须为 1-7680 的整数");
             }
-            if (args.hasNonNull("height")) {
-                Integer val = parseIntInRange(args, "height", 1, 7680);
-                if (val == null) return ToolResult.fail("高度 height 必须为 1-7680 的整数");
-                height = val;
+            if (args.hasNonNull("height") && parseIntInRange(args, "height", 1, 7680) == null) {
+                return ToolResult.fail("高度 height 必须为 1-7680 的整数");
             }
-
-            Long datasetId = null;
-            String chartType = null;
-            if ("chart".equals(widgetType)) {
-                String rawChartType = optionalText(args, "chartType");
-                if (rawChartType == null) {
-                    return ToolResult.fail("图表组件缺少有效的 chartType 参数");
-                }
-                chartType = rawChartType.toUpperCase(Locale.ROOT);
-                if (!BiChartModels.CHART_TYPES.contains(chartType)) {
-                    return ToolResult.fail("不支持的图表类型: " + rawChartType);
-                }
-                datasetId = parsePositiveLong(args, "datasetId");
-                if (datasetId == null) {
-                    return ToolResult.fail("图表组件缺少有效的 datasetId 参数");
-                }
-                if (datasetStore.find(datasetId).isEmpty()) {
-                    return ToolResult.fail("数据集不存在: " + datasetId);
-                }
+            if (args.hasNonNull("styleConfig") && !args.get("styleConfig").isObject()) {
+                return ToolResult.fail("styleConfig 必须为 JSON 对象");
             }
 
             Optional<ScreenDetail> screenOpt = screenStore.find(screenId, false);
@@ -635,17 +634,115 @@ public class BiScreenTools {
 
             ArrayNode pages = ((ArrayNode) screen.pages()).deepCopy();
             String pageId = optionalText(args, "pageId");
-            ObjectNode targetPage = findTargetPage(pages, pageId);
+            String widgetId = optionalText(args, "widgetId");
+
+            ObjectNode targetPage;
+            ObjectNode existingItem = null;
+            if (pageId != null) {
+                targetPage = findPageById(pages, pageId);
+                if (targetPage == null) {
+                    return ToolResult.fail("未找到目标页面: " + pageId);
+                }
+                if (widgetId != null) {
+                    existingItem = findItemOnPage(targetPage, widgetId);
+                }
+            } else {
+                LocatedWidget located = widgetId == null ? null : locateAcrossPages(pages, widgetId);
+                if (located != null) {
+                    targetPage = located.page();
+                    existingItem = located.item();
+                } else {
+                    targetPage = pages.get(0).isObject() ? (ObjectNode) pages.get(0) : null;
+                }
+            }
             if (targetPage == null) {
-                return ToolResult.fail("未找到目标页面: " + pageId);
+                return ToolResult.fail("大屏没有可编辑的页面");
+            }
+
+            String title;
+            if (args.has("title")) {
+                title = optionalText(args, "title");
+                if (title == null) {
+                    return ToolResult.fail("title 必须为非空字符串");
+                }
+            } else if (existingItem != null && existingItem.hasNonNull("name") && existingItem.get("name").isTextual()) {
+                title = existingItem.get("name").asText();
+            } else {
+                return ToolResult.fail("缺少有效的 title 参数");
+            }
+
+            String widgetType;
+            if (args.hasNonNull("widgetType")) {
+                String rawType = optionalText(args, "widgetType");
+                if (rawType == null) {
+                    return ToolResult.fail("widgetType 必须为非空字符串");
+                }
+                widgetType = rawType.toLowerCase(Locale.ROOT);
+            } else if (existingItem != null && existingItem.hasNonNull("type") && existingItem.get("type").isTextual()) {
+                widgetType = existingItem.get("type").asText().toLowerCase(Locale.ROOT);
+            } else {
+                widgetType = "chart";
+            }
+            if (!ALLOWED_WIDGET_TYPES.contains(widgetType)) {
+                return ToolResult.fail("不支持的大屏组件类型: " + widgetType);
+            }
+
+            int x = args.hasNonNull("x")
+                    ? args.get("x").asInt()
+                    : (existingItem != null && existingItem.path("x").isIntegralNumber() ? existingItem.path("x").asInt() : 40);
+            int y = args.hasNonNull("y")
+                    ? args.get("y").asInt()
+                    : (existingItem != null && existingItem.path("y").isIntegralNumber() ? existingItem.path("y").asInt() : 40);
+            int defaultW = "chart".equals(widgetType) ? 480 : 360;
+            int defaultH = "chart".equals(widgetType) ? 280 : 80;
+            int width = args.hasNonNull("width")
+                    ? args.get("width").asInt()
+                    : (existingItem != null && existingItem.path("width").isIntegralNumber() ? existingItem.path("width").asInt() : defaultW);
+            int height = args.hasNonNull("height")
+                    ? args.get("height").asInt()
+                    : (existingItem != null && existingItem.path("height").isIntegralNumber() ? existingItem.path("height").asInt() : defaultH);
+
+            Long datasetId = null;
+            String chartType = null;
+            ObjectNode existingChart = (existingItem != null && existingItem.path("chart").isObject())
+                    ? (ObjectNode) existingItem.path("chart")
+                    : null;
+
+            if ("chart".equals(widgetType)) {
+                if (args.has("chartType")) {
+                    String rawChartType = optionalText(args, "chartType");
+                    if (rawChartType == null) {
+                        return ToolResult.fail("图表组件 chartType 必须为非空字符串");
+                    }
+                    chartType = rawChartType.toUpperCase(Locale.ROOT);
+                } else if (existingChart != null && existingChart.path("chartType").isTextual()) {
+                    chartType = existingChart.path("chartType").asText().toUpperCase(Locale.ROOT);
+                } else {
+                    return ToolResult.fail("图表组件缺少有效的 chartType 参数");
+                }
+                if (!BiChartModels.CHART_TYPES.contains(chartType)) {
+                    return ToolResult.fail("不支持的图表类型: " + chartType);
+                }
+
+                if (args.has("datasetId")) {
+                    datasetId = parsePositiveLong(args, "datasetId");
+                    if (datasetId == null) {
+                        return ToolResult.fail("图表组件 datasetId 必须为正整数");
+                    }
+                } else if (existingChart != null && existingChart.path("datasetId").isIntegralNumber()) {
+                    datasetId = existingChart.path("datasetId").asLong();
+                } else {
+                    return ToolResult.fail("图表组件缺少有效的 datasetId 参数");
+                }
+                if (datasetStore.find(datasetId).isEmpty()) {
+                    return ToolResult.fail("数据集不存在: " + datasetId);
+                }
             }
 
             ArrayNode items = targetPage.has("items") && targetPage.get("items").isArray()
                     ? (ArrayNode) targetPage.get("items")
                     : targetPage.putArray("items");
 
-            String widgetId = optionalText(args, "widgetId");
-            ObjectNode existingItem = widgetId == null ? null : findItemById(items, widgetId);
             boolean updated = existingItem != null;
             ObjectNode item = updated ? existingItem : items.addObject();
             String finalWidgetId = widgetId != null ? widgetId : randomHexId();
@@ -659,26 +756,46 @@ public class BiScreenTools {
             item.put("height", height);
 
             if ("chart".equals(widgetType)) {
-                ObjectNode chart = objectMapper.createObjectNode();
+                item.remove("text");
+                ObjectNode chart = existingChart != null ? existingChart.deepCopy() : objectMapper.createObjectNode();
                 chart.put("name", title);
                 chart.put("datasetId", datasetId);
                 chart.put("chartType", chartType);
-                chart.set("queryConfig", buildQueryConfig(objectMapper, args));
-                if (args.hasNonNull("styleConfig") && args.get("styleConfig").isObject()) {
-                    chart.set("styleConfig", args.get("styleConfig").deepCopy());
+
+                JsonNode existingQuery = existingChart != null ? existingChart.path("queryConfig") : null;
+                if (hasQueryPatch(args) || existingQuery == null || !existingQuery.isObject()) {
+                    chart.set("queryConfig", mergeQueryConfig(objectMapper, existingQuery, args));
+                }
+
+                ObjectNode style;
+                if (existingChart != null && existingChart.path("styleConfig").isObject()) {
+                    style = ((ObjectNode) existingChart.path("styleConfig")).deepCopy();
                 } else {
-                    ObjectNode style = chart.putObject("styleConfig");
+                    style = objectMapper.createObjectNode();
                     style.put("showTitle", true);
                     style.put("showLegend", true);
                     style.put("legendPosition", "top");
                 }
+                if (args.hasNonNull("styleConfig") && args.get("styleConfig").isObject()) {
+                    args.get("styleConfig").fields().forEachRemaining(
+                            entry -> style.set(entry.getKey(), entry.getValue().deepCopy()));
+                }
+                chart.set("styleConfig", style);
                 item.set("chart", chart);
             } else if ("text".equals(widgetType)) {
-                String text = optionalText(args, "text");
-                item.put("text", text == null ? title : text);
+                item.remove("chart");
+                if (args.has("text")) {
+                    String text = optionalText(args, "text");
+                    item.put("text", text == null ? title : text);
+                } else if (!item.has("text")) {
+                    item.put("text", title);
+                }
                 if (!item.has("fontSize")) {
                     item.put("fontSize", 36);
                 }
+            } else {
+                item.remove("chart");
+                item.remove("text");
             }
 
             try {
@@ -710,10 +827,9 @@ public class BiScreenTools {
                     refreshScreen(screenId));
         }
 
-        private ObjectNode findTargetPage(ArrayNode pages, String pageId) {
-            if (pageId == null) {
-                return pages.get(0).isObject() ? (ObjectNode) pages.get(0) : null;
-            }
+        private record LocatedWidget(ObjectNode page, ObjectNode item) {}
+
+        private ObjectNode findPageById(ArrayNode pages, String pageId) {
             for (JsonNode p : pages) {
                 if (p.isObject() && pageId.equals(p.path("id").asText())) {
                     return (ObjectNode) p;
@@ -722,10 +838,26 @@ public class BiScreenTools {
             return null;
         }
 
-        private ObjectNode findItemById(ArrayNode items, String id) {
+        private ObjectNode findItemOnPage(ObjectNode page, String id) {
+            JsonNode items = page.path("items");
+            if (!items.isArray()) {
+                return null;
+            }
             for (JsonNode n : items) {
                 if (n.isObject() && id.equals(n.path("id").asText())) {
                     return (ObjectNode) n;
+                }
+            }
+            return null;
+        }
+
+        private LocatedWidget locateAcrossPages(ArrayNode pages, String id) {
+            for (JsonNode p : pages) {
+                if (!p.isObject()) continue;
+                ObjectNode pageObj = (ObjectNode) p;
+                ObjectNode found = findItemOnPage(pageObj, id);
+                if (found != null) {
+                    return new LocatedWidget(pageObj, found);
                 }
             }
             return null;
@@ -765,11 +897,14 @@ public class BiScreenTools {
 
         @Override
         public ToolResult execute(JsonNode args, AgentRunContext ctx) {
+            if (args == null || !args.isObject()) {
+                return ToolResult.fail("参数必须为 JSON 对象");
+            }
             Long screenId = parsePositiveLong(args, "screenId");
             if (screenId == null) {
                 return ToolResult.fail("缺少有效的 screenId 参数");
             }
-            if (args == null || !args.hasNonNull("themeId") || !args.get("themeId").isTextual()) {
+            if (!args.hasNonNull("themeId") || !args.get("themeId").isTextual()) {
                 return ToolResult.fail("缺少有效的 themeId 参数");
             }
             String themeId = args.get("themeId").asText();
@@ -839,7 +974,7 @@ public class BiScreenTools {
         @Override
         public ToolPreview preview(JsonNode args, AgentRunContext ctx) {
             Long id = parsePositiveLong(args, "id");
-            boolean publish = !args.hasNonNull("publish") || !args.get("publish").isBoolean()
+            boolean publish = args == null || !args.hasNonNull("publish") || !args.get("publish").isBoolean()
                     || args.get("publish").asBoolean();
             String actionLabel = publish ? "发布" : "撤回发布";
             if (id == null) {

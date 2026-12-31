@@ -4,6 +4,7 @@ import com.example.governance.agent.spi.AgentRunContext;
 import com.example.governance.agent.spi.PlatformAgentTool;
 import com.example.governance.agent.spi.RiskLevel;
 import com.example.governance.agent.spi.ToolResult;
+import com.example.governance.assets.DataSourceDefinition;
 import com.example.governance.assets.DataSourceStore;
 import com.example.governance.bi.dataset.BiDatasetGroupStore;
 import com.example.governance.bi.dataset.BiDatasetModels;
@@ -14,6 +15,8 @@ import com.example.governance.bi.dataset.BiDatasetModels.SqlParam;
 import com.example.governance.bi.dataset.BiDatasetModels.TreeNode;
 import com.example.governance.bi.dataset.BiDatasetModels.UnionNode;
 import com.example.governance.bi.dataset.BiDatasetStore;
+import com.example.governance.bi.engine.BiDialect;
+import com.example.governance.bi.engine.BiSqlGuard;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,6 +24,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -129,6 +133,37 @@ public class BiDatasetTools {
         }
         String value = args.get(field).asText().trim();
         return value.isEmpty() ? null : value;
+    }
+
+    private static Map<String, String> buildCalcRefMap(List<DatasetField> fields) {
+        Map<String, String> refs = new HashMap<>();
+        if (fields == null) {
+            return refs;
+        }
+        for (DatasetField f : fields) {
+            if (f != null && !f.isCalculated() && f.originName() != null && !f.originName().isBlank()) {
+                String origin = f.originName().trim();
+                String qualified = calcSqlRef(f.tableNodeKey(), origin);
+                if (f.tableNodeKey() != null && !f.tableNodeKey().isBlank()) {
+                    refs.putIfAbsent(f.tableNodeKey().trim() + "." + origin, qualified);
+                }
+                refs.putIfAbsent(origin, qualified);
+            }
+        }
+        for (DatasetField f : fields) {
+            if (f != null && !f.isCalculated() && f.displayName() != null && !f.displayName().isBlank()) {
+                String origin = (f.originName() != null && !f.originName().isBlank())
+                        ? f.originName().trim()
+                        : f.displayName().trim();
+                refs.putIfAbsent(f.displayName().trim(), calcSqlRef(f.tableNodeKey(), origin));
+            }
+        }
+        return refs;
+    }
+
+    private static String calcSqlRef(String tableNodeKey, String origin) {
+        String quoted = BiDialect.CALCITE.quote(origin);
+        return (tableNodeKey != null && !tableNodeKey.isBlank()) ? "t." + quoted : quoted;
     }
 
     private final class BiDatasetListTool implements PlatformAgentTool {
@@ -248,7 +283,7 @@ public class BiDatasetTools {
 
         @Override
         public String description() {
-            return "创建新的 BI 数据集（支持传入完整 union 结构，或单表/SQL 快捷参数）";
+            return "创建新的 BI 数据集（支持传入完整 union 结构，或单表/SQL 快捷参数；SQL 节点与计算字段经安全护栏 fail-fast 校验）";
         }
 
         @Override
@@ -284,6 +319,21 @@ public class BiDatasetTools {
                 description = "";
             }
 
+            List<SqlParam> sqlParams = new ArrayList<>();
+            if (args.hasNonNull("sqlParams")) {
+                JsonNode paramsNode = args.get("sqlParams");
+                if (!paramsNode.isArray()) {
+                    return ToolResult.fail("sqlParams 必须为数组");
+                }
+                for (JsonNode pn : paramsNode) {
+                    try {
+                        sqlParams.add(objectMapper.treeToValue(pn, SqlParam.class));
+                    } catch (JsonProcessingException ex) {
+                        return ToolResult.fail("解析 sqlParams 失败: " + ex.getMessage());
+                    }
+                }
+            }
+
             UnionNode union;
             try {
                 union = resolveUnion(args);
@@ -291,7 +341,7 @@ public class BiDatasetTools {
                 return ToolResult.fail("解析数据集关联配置失败: " + ex.getMessage());
             }
 
-            // Validate referenced data sources exist
+            // Validate referenced data sources exist and fail-fast guard every SQL node
             List<UnionNode> flattened;
             try {
                 flattened = BiDatasetModels.flattenNodes(union);
@@ -302,8 +352,17 @@ public class BiDatasetTools {
                 if (node.sourceId() == null || node.sourceId() < 1) {
                     return ToolResult.fail("数据节点缺少有效的 sourceId");
                 }
-                if (dataSourceStore.find(node.sourceId()).isEmpty()) {
+                Optional<DataSourceDefinition> dsOpt = dataSourceStore.find(node.sourceId());
+                if (dsOpt.isEmpty()) {
                     return ToolResult.fail("数据源不存在: " + node.sourceId());
+                }
+                if ("SQL".equalsIgnoreCase(node.tableType())) {
+                    BiDialect dialect = BiDialect.fromSourceType(dsOpt.get().type());
+                    try {
+                        BiSqlGuard.validateAndBindSql(node.sqlText(), dialect, sqlParams, Map.of());
+                    } catch (IllegalArgumentException ex) {
+                        return ToolResult.fail("SQL 节点安全校验未通过: " + ex.getMessage());
+                    }
                 }
             }
 
@@ -348,17 +407,15 @@ public class BiDatasetTools {
                         dataType, fieldGroup, isCalc, expression, checked, sortOrder));
             }
 
-            List<SqlParam> sqlParams = new ArrayList<>();
-            if (args.hasNonNull("sqlParams")) {
-                JsonNode paramsNode = args.get("sqlParams");
-                if (!paramsNode.isArray()) {
-                    return ToolResult.fail("sqlParams 必须为数组");
-                }
-                for (JsonNode pn : paramsNode) {
+            // Fail-fast validate every calculated field expression via BiSqlGuard
+            Map<String, String> calcRefs = buildCalcRefMap(fields);
+            for (DatasetField field : fields) {
+                if (field.isCalculated()) {
                     try {
-                        sqlParams.add(objectMapper.treeToValue(pn, SqlParam.class));
-                    } catch (JsonProcessingException ex) {
-                        return ToolResult.fail("解析 sqlParams 失败: " + ex.getMessage());
+                        BiSqlGuard.compileCalcExpression(field.expression(), calcRefs, BiDialect.CALCITE);
+                    } catch (IllegalArgumentException ex) {
+                        String label = field.displayName() != null ? field.displayName() : field.originName();
+                        return ToolResult.fail("计算字段「" + label + "」校验未通过: " + ex.getMessage());
                     }
                 }
             }

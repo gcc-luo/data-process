@@ -629,6 +629,9 @@ public class SystemTools {
 
         @Override
         public ToolResult execute(JsonNode args, AgentRunContext ctx) {
+            if (args == null || !args.isObject()) {
+                return ToolResult.fail("参数必须为 JSON 对象");
+            }
             Long id = parsePositiveLong(args, "id");
             if (id == null) {
                 return ToolResult.fail("缺少有效的 id 参数");
@@ -639,8 +642,14 @@ public class SystemTools {
             }
             User existing = existingOpt.get();
 
-            String username = optionalText(args, "username");
-            if (username == null) username = existing.username();
+            String username = existing.username();
+            if (args.has("username")) {
+                String parsedUsername = optionalText(args, "username");
+                if (parsedUsername == null) {
+                    return ToolResult.fail("username 必须为非空字符串");
+                }
+                username = parsedUsername;
+            }
             String nickname = args.has("nickname") ? optionalText(args, "nickname") : existing.nickname();
             String email = args.has("email") ? optionalText(args, "email") : existing.email();
             String phone = args.has("phone") ? optionalText(args, "phone") : existing.phone();
@@ -660,11 +669,11 @@ public class SystemTools {
                     return ToolResult.fail("enabled 必须为布尔值");
                 }
                 boolean requestedEnabled = args.get("enabled").asBoolean();
+                if (existing.enabled() && !requestedEnabled) {
+                    return ToolResult.fail("停用账号属于高危操作，请使用 system.user.disable 工具发起确认");
+                }
                 if (requestedEnabled != existing.enabled() && !ctx.permissions().contains(PERM_USER_SET_STATUS)) {
                     return ToolResult.fail("修改账号启停状态需要 " + PERM_USER_SET_STATUS + " 权限");
-                }
-                if (!requestedEnabled && id == ctx.userId()) {
-                    return ToolResult.fail("禁止停用当前登录账号");
                 }
                 enabled = requestedEnabled;
             }
