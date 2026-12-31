@@ -540,50 +540,34 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
   right: 20px;
   bottom: 68px;
   z-index: 45;
-  width: 52px;
-  height: 52px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 50%;
-  background: linear-gradient(135deg, #1668dc 0%, #4f46e5 100%);
+  border: 0;
+  border-radius: 10px;
+  background: var(--color-primary, #1677ff);
   color: #ffffff;
   cursor: pointer;
-  box-shadow: 0 10px 26px rgba(22, 104, 220, 0.38), 0 2px 6px rgba(15, 23, 42, 0.16);
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  box-shadow: 0 4px 12px rgba(22, 119, 255, 0.22);
+  transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .agent-fab:hover {
-  transform: translateY(-2px) scale(1.04);
-  box-shadow: 0 14px 32px rgba(79, 70, 229, 0.45), 0 4px 10px rgba(15, 23, 42, 0.2);
+  background: var(--color-primary-hover, #4096ff);
+  box-shadow: 0 6px 16px rgba(22, 119, 255, 0.26);
 }
 
 .fab-glow {
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  border: 2px solid rgba(99, 102, 241, 0.45);
-  animation: fab-pulse 2.8s ease-in-out infinite;
-  pointer-events: none;
-}
-
-@keyframes fab-pulse {
-  0%, 100% {
-    opacity: 0.25;
-    transform: scale(0.98);
-  }
-  50% {
-    opacity: 0.7;
-    transform: scale(1.08);
-  }
+  display: none;
 }
 
 .fab-icon {
   position: relative;
-  width: 24px;
-  height: 24px;
+  width: 21px;
+  height: 21px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.75;
@@ -593,20 +577,20 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
 
 .fab-badge {
   position: absolute;
-  top: -3px;
-  right: -3px;
-  min-width: 19px;
-  height: 19px;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
   padding: 0 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: #d97706;
+  background: #f5222d;
   border: 2px solid #ffffff;
   color: #ffffff;
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 10px;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -614,7 +598,7 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
   position: fixed;
   inset: 0;
   z-index: 44;
-  background: rgba(15, 23, 42, 0.26);
+  background: rgba(15, 23, 42, 0.32);
 }
 
 .agent-panel {
@@ -626,31 +610,31 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
   display: flex;
   flex-direction: column;
   background: #ffffff;
-  border-left: 1px solid var(--color-border, #e2e8f0);
+  border-left: 1px solid var(--color-border, #ebeef5);
   overflow: hidden;
 }
 
 .agent-panel.is-drawer {
-  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.16);
+  box-shadow: -6px 0 24px rgba(15, 23, 42, 0.08);
 }
 
 .agent-panel.is-split {
   top: var(--agent-top-offset, 0px);
   z-index: 30;
-  box-shadow: -4px 0 18px rgba(15, 23, 42, 0.06);
+  box-shadow: -2px 0 10px rgba(15, 23, 42, 0.04);
 }
 
 .agent-panel-header {
   flex: none;
-  height: 54px;
-  padding: 0 12px 0 14px;
+  height: 52px;
+  padding: 0 10px 0 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  background: linear-gradient(100deg, #0f213b 0%, #173059 60%, #1f3370 100%);
-  color: #f8fafc;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: #ffffff;
+  color: var(--ui-text-primary, #1d2129);
+  border-bottom: 1px solid var(--color-border, #ebeef5);
 }
 
 .header-brand {
@@ -666,16 +650,17 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 7px;
-  background: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
-  color: #ffffff;
+  border-radius: 6px;
+  background: var(--color-primary-soft, #e8f3ff);
+  color: var(--color-primary, #1677ff);
   font-size: 13px;
 }
 
 .header-brand strong {
   font-size: 14px;
-  font-weight: 650;
-  letter-spacing: 0.01em;
+  font-weight: 600;
+  color: var(--ui-text-primary, #1d2129);
+  letter-spacing: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -696,9 +681,9 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
-  color: #cbd5e1;
+  color: #7a8699;
   cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease;
 }
@@ -715,13 +700,13 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
 
 .tool-btn:hover:not(:disabled),
 .tool-btn.active {
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
+  background: #f2f4f7;
+  color: var(--ui-text-primary, #1d2129);
 }
 
 .tool-btn.close:hover {
-  background: rgba(239, 68, 68, 0.28);
-  color: #fecaca;
+  background: #fff1f0;
+  color: #cf1322;
 }
 
 .tool-btn:disabled {
@@ -736,8 +721,8 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #f59e0b;
-  border: 1px solid #0f213b;
+  background: #f5222d;
+  border: 1px solid #ffffff;
 }
 
 .agent-panel-body {
@@ -760,7 +745,7 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
 .sidebar-overlay-scrim {
   position: absolute;
   inset: 0;
-  background: rgba(15, 23, 42, 0.22);
+  background: rgba(15, 23, 42, 0.24);
 }
 
 .sidebar-drawer {
@@ -768,7 +753,7 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
   z-index: 1;
   width: min(268px, 84%);
   height: 100%;
-  box-shadow: 8px 0 24px rgba(15, 23, 42, 0.14);
+  box-shadow: 4px 0 16px rgba(15, 23, 42, 0.08);
 }
 
 .agent-panel-slide-enter-active,
@@ -827,7 +812,7 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
 .agent-resize-handle:hover,
 .agent-resize-handle.dragging,
 .agent-resize-handle:focus-visible {
-  background: rgba(56, 189, 248, 0.55);
+  background: rgba(22, 119, 255, 0.35);
   outline: none;
 }
 

@@ -64,7 +64,7 @@ function select(node) { if (node.kind === 'object') emit('select', node.id); els
 </template>
 
 <style scoped>
-.master-directory{flex:0 0 clamp(220px,22%,300px);min-width:190px;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:#fff;border:1px solid var(--el-border-color-lighter);border-radius:4px}
+.master-directory{flex:0 0 clamp(220px,22%,300px);min-width:190px}
 .master-tree{flex:1;min-height:0;overflow:auto;padding:8px 6px 12px}
 .master-tree-node{display:flex;align-items:center;gap:7px;width:100%;min-width:0;color:var(--ui-text-body)}
 .master-tree-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -72,9 +72,9 @@ function select(node) { if (node.kind === 'object') emit('select', node.id); els
 .directory-folder-icon{width:15px;height:14px;flex:none;color:#c3c9d1;fill:currentColor}
 .folder-highlight{fill:none;stroke:#fff;stroke-opacity:.72;stroke-width:.85}
 .object-table-icon{width:14px;height:14px;flex:none;fill:none;stroke:#8498ae;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}
-.master-tree :deep(.el-tree-node.is-current > .el-tree-node__content){background:#eaf2fc;color:#286eae}
-.master-tree :deep(.el-tree-node.is-current > .el-tree-node__content .object-table-icon){stroke:#367fbd}
-.master-tree :deep(.el-tree-node__content){height:34px;border-radius:4px}
-.master-tree :deep(.el-tree-node__content:hover){background:#f4f7fb}
+.master-tree :deep(.el-tree-node__content:hover){background:#F5F7FA}
+.master-tree :deep(.el-tree-node.is-current > .el-tree-node__content){background:var(--color-sidebar-active);color:var(--color-primary);font-weight:500}
+.master-tree :deep(.el-tree-node.is-current > .el-tree-node__content::before){content:"";position:absolute;left:0;top:50%;width:3px;height:16px;border-radius:0 3px 3px 0;background:var(--color-primary);transform:translateY(-50%)}
+.master-tree :deep(.el-tree-node.is-current > .el-tree-node__content .object-table-icon){stroke:var(--color-primary)}
 @media(max-width:760px){.master-directory{flex:none;width:100%;min-width:0;max-height:270px}}
 </style>

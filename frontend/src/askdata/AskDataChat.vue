@@ -1091,16 +1091,15 @@ onBeforeUnmount(() => {
             <svg viewBox="0 0 48 48" class="hero-bot-svg">
               <defs>
                 <linearGradient id="askdata-hero-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#38bdf8" />
-                  <stop offset="55%" stop-color="#2563eb" />
-                  <stop offset="100%" stop-color="#1d4ed8" />
+                  <stop offset="0%" stop-color="#1677ff" />
+                  <stop offset="55%" stop-color="#1677ff" />
+                  <stop offset="100%" stop-color="#1677ff" />
                 </linearGradient>
               </defs>
               <rect x="4" y="6" width="38" height="38" rx="12" fill="url(#askdata-hero-grad)" />
               <rect x="13" y="16" width="20" height="16" rx="6" fill="#ffffff" fill-opacity="0.22" />
               <rect x="17.5" y="21" width="3.2" height="6" rx="1.6" fill="#ffffff" />
               <rect x="25.3" y="21" width="3.2" height="6" rx="1.6" fill="#ffffff" />
-              <path d="M40 4l1.2 3.2L44.4 8.4l-3.2 1.2L40 12.8l-1.2-3.2-3.2-1.2 3.2-1.2L40 4Z" fill="#2dd4bf" />
             </svg>
           </div>
 
@@ -1460,13 +1459,13 @@ onBeforeUnmount(() => {
 }
 
 .session-item:hover {
-  background: #f0f6fc;
+  background: #f5f7fa;
 }
 
 .session-item.is-current {
-  background: #eaf3fc;
-  color: #246cae;
-  box-shadow: inset 3px 0 #438fd6;
+  background: var(--color-sidebar-active);
+  color: var(--color-primary);
+  box-shadow: inset 3px 0 var(--color-primary);
 }
 
 .session-item-top {
@@ -1488,7 +1487,7 @@ onBeforeUnmount(() => {
 }
 
 .session-item.is-current .session-item-title {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .session-item-time {
@@ -1582,9 +1581,7 @@ onBeforeUnmount(() => {
 }
 
 .chat-main.is-empty {
-  background:
-    radial-gradient(65% 48% at 50% 6%, rgba(59, 130, 246, 0.085) 0%, transparent 72%),
-    linear-gradient(180deg, #fafcff 0%, #f1f6fe 100%);
+  background: #f7f9fc;
 }
 
 .chat-context-bar {
@@ -1595,9 +1592,8 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 10px;
   padding: 10px 16px;
-  border-bottom: 1px solid #eaf0f7;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--color-border, #ebeef5);
+  background: #ffffff;
 }
 
 .context-controls {
@@ -1699,13 +1695,13 @@ onBeforeUnmount(() => {
   padding: 6px 16px;
   border-radius: 999px;
   background: #e5f0ff;
-  color: #2563eb;
+  color: #1677ff;
   font-size: 13px;
   margin-bottom: 28px;
 }
 
 .empty-target-pill strong {
-  color: #1d4ed8;
+  color: #1677ff;
   font-weight: 600;
 }
 
@@ -1728,7 +1724,7 @@ onBeforeUnmount(() => {
   width: 3px;
   height: 14px;
   border-radius: 2px;
-  background: #2563eb;
+  background: #1677ff;
 }
 
 .sample-grid {
@@ -1766,7 +1762,7 @@ onBeforeUnmount(() => {
   height: 20px;
   display: grid;
   place-items: center;
-  color: #3b82f6;
+  color: #1677ff;
 }
 
 .sample-card-icon svg {
@@ -1794,7 +1790,7 @@ onBeforeUnmount(() => {
 }
 
 .sample-card:hover .sample-card-arrow {
-  color: #2563eb;
+  color: #1677ff;
   transform: translateX(3px);
 }
 
@@ -1844,7 +1840,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   display: grid;
   place-items: center;
-  background: #1d4ed8;
+  background: #1677ff;
   color: #ffffff;
   font-size: 12px;
   font-weight: 700;
@@ -1900,7 +1896,7 @@ onBeforeUnmount(() => {
   width: 12px;
   height: 12px;
   border: 2px solid #93c5fd;
-  border-top-color: #2563eb;
+  border-top-color: #1677ff;
   border-radius: 50%;
   animation: askdata-spin 0.8s linear infinite;
 }
@@ -2100,7 +2096,7 @@ onBeforeUnmount(() => {
   border: 1px solid #dbe7f5;
   border-radius: 999px;
   background: #f4f8ff;
-  color: #2563eb;
+  color: #1677ff;
   font-size: 12px;
   cursor: pointer;
   transition: all 0.15s ease;

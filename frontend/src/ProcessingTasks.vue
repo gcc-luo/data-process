@@ -313,10 +313,10 @@ onBeforeUnmount(() => {
 .tree-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .directory-folder-icon{width:15px;height:14px;flex:none;color:#c3c9d1;fill:currentColor}
 .directory-folder-icon .folder-highlight{fill:none;stroke:#fff;stroke-opacity:.72;stroke-width:.85}
-.directory-tree :deep(.el-tree-node__content.is-current) .directory-folder-icon{color:#4282c1}
+.directory-tree :deep(.el-tree-node.is-current > .el-tree-node__content) .directory-folder-icon{color:var(--color-primary)}
 .directory-menu-trigger{display:inline-flex;align-items:center;justify-content:center;width:23px;height:23px;flex:none;margin-left:auto;padding:0;border:0;border-radius:4px;background:transparent;color:#61758e;font-size:19px;line-height:1;opacity:0;cursor:pointer}
 .directory-tree :deep(.el-tree-node__content:hover) .directory-menu-trigger,.directory-tree :deep(.el-tree-node__content:focus-within) .directory-menu-trigger{opacity:1}
-.directory-menu-trigger:hover{background:#eaf1fa;color:#2e6eae}
+.directory-menu-trigger:hover{background:var(--color-primary-soft);color:var(--color-primary)}
 .directory-menu-trigger:focus-visible{opacity:1;outline:2px solid rgba(52,120,190,.35);outline-offset:1px}
 .directory-context-menu{position:fixed;z-index:3000;width:120px;min-width:120px;padding:5px;background:#fff;border:1px solid #dce4ed;border-radius:6px;box-shadow:0 8px 22px rgba(29,48,76,.17)}
 .directory-context-item{display:flex;align-items:center;gap:8px;width:100%;height:34px;padding:0 8px;border:0;border-radius:4px;background:transparent;color:#43566e;text-align:left;white-space:nowrap;font:inherit;font-size:12px;cursor:pointer}

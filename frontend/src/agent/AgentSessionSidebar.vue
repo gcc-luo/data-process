@@ -267,8 +267,8 @@ async function confirmDelete(session) {
   height: 100%;
   min-height: 0;
   min-width: 0;
-  background: #f8fafc;
-  border-right: 1px solid var(--color-border, #e2e8f0);
+  background: #f7f9fc;
+  border-right: 1px solid var(--color-border, #ebeef5);
 }
 
 .sidebar-top {
@@ -277,7 +277,7 @@ async function confirmDelete(session) {
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  border-bottom: 1px solid var(--color-border, #e2e8f0);
+  border-bottom: 1px solid var(--color-border, #ebeef5);
   background: #ffffff;
 }
 
@@ -290,13 +290,13 @@ async function confirmDelete(session) {
   height: 34px;
   padding: 0 12px;
   border: 0;
-  border-radius: 7px;
-  background: linear-gradient(105deg, #1668dc 0%, #3b6de8 100%);
+  border-radius: 6px;
+  background: var(--color-primary, #1677ff);
   color: #ffffff;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
-  transition: filter 0.16s ease, transform 0.16s ease;
+  transition: background 0.15s ease;
 }
 
 .new-chat-btn svg {
@@ -309,11 +309,11 @@ async function confirmDelete(session) {
 }
 
 .new-chat-btn:hover {
-  filter: brightness(1.06);
+  background: var(--color-primary-hover, #4096ff);
 }
 
 .new-chat-btn:active {
-  transform: translateY(1px);
+  background: var(--color-primary-active, #0958d9);
 }
 
 .session-search {
@@ -343,8 +343,8 @@ async function confirmDelete(session) {
 }
 
 .search-trigger:hover {
-  border-color: var(--color-primary, #1668dc);
-  color: var(--color-primary, #1668dc);
+  border-color: var(--color-primary, #1677ff);
+  color: var(--color-primary, #1677ff);
   background: var(--color-primary-soft, #edf5ff);
 }
 
@@ -442,7 +442,7 @@ async function confirmDelete(session) {
 .pin-dot {
   flex: none;
   display: inline-flex;
-  color: var(--color-primary, #1668dc);
+  color: var(--color-primary, #1677ff);
 }
 
 .pin-dot svg {
@@ -463,7 +463,7 @@ async function confirmDelete(session) {
 }
 
 .session-item.active .session-title {
-  color: var(--color-primary-active, #1254b5);
+  color: var(--color-primary-active, #0958d9);
   font-weight: 600;
 }
 
@@ -535,7 +535,7 @@ async function confirmDelete(session) {
 }
 
 .icon-btn.is-active {
-  color: var(--color-primary, #1668dc);
+  color: var(--color-primary, #1677ff);
 }
 
 .icon-btn.is-active svg {
@@ -551,13 +551,13 @@ async function confirmDelete(session) {
   width: 100%;
   height: 26px;
   padding: 0 7px;
-  border: 1px solid var(--color-primary, #1668dc);
+  border: 1px solid var(--color-primary, #1677ff);
   border-radius: 5px;
   background: #ffffff;
   color: var(--ui-text-primary, #0f172a);
   font: inherit;
   font-size: 13px;
   outline: none;
-  box-shadow: 0 0 0 2px rgba(22, 104, 220, 0.14);
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.14);
 }
 </style>

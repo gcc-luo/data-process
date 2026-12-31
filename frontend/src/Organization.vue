@@ -749,12 +749,12 @@ onMounted(load)
 .organization-users-page .users-layout{flex:1;min-height:0}
 .users-layout{display:flex;gap:12px;align-items:stretch}
 .dept-tree-card{width:clamp(180px,15%,210px);flex:none}
-.dept-tree-header{display:flex;align-items:center;justify-content:space-between;padding:8px 8px;border-bottom:1px solid #edf1f6;font-weight:650;color:#4f627b;font-size:12px}
+.dept-tree-header{display:flex;align-items:center;justify-content:space-between;padding:8px 8px;border-bottom:1px solid var(--color-border);font-weight:600;color:var(--ui-text-primary);font-size:13px}
 .dept-tree-tools{display:flex;gap:2px}
 .dept-tree-tools .el-button{font-size:12px;padding:0 4px}
 .dept-tree-scroll{flex:1;min-height:0;overflow:auto;padding:10px 8px}
-.dept-tree-scroll :deep(.el-tree-node__content){height:36px;border-radius:4px}
-.dept-tree-scroll :deep(.el-tree-node.is-current > .el-tree-node__content){background:#eaf3fc;color:#246cae;box-shadow:inset 3px 0 #438fd6}
+.dept-tree-scroll :deep(.el-tree-node__content){height:36px;border-radius:8px}
+.dept-tree-scroll :deep(.el-tree-node.is-current > .el-tree-node__content){background:var(--color-sidebar-active);color:var(--color-primary);font-weight:500}
 .dept-node{display:flex;align-items:center;gap:4px;min-width:0;flex:1;font-size:var(--ui-common-size)}
 .dept-node-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dept-disabled{color:#a8abb2}

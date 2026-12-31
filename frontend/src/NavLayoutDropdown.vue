@@ -77,8 +77,8 @@ function selectLayout(command) {
             aria-hidden="true"
           >
             <rect x="0" y="0" width="42" height="30" fill="#F1F5F9" />
-            <rect x="0" y="0" width="12" height="30" fill="#0F213B" />
-            <rect x="2" y="4" width="8" height="2" rx="1" fill="#4FA3F7" />
+            <rect x="0" y="0" width="12" height="30" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.6" />
+            <rect x="2" y="4" width="8" height="2" rx="1" fill="#1677FF" />
             <rect x="2" y="9" width="7" height="1.8" rx="0.9" fill="#64748B" />
             <rect x="2" y="13" width="8" height="1.8" rx="0.9" fill="#64748B" />
             <rect x="2" y="17" width="6" height="1.8" rx="0.9" fill="#64748B" />
@@ -93,13 +93,13 @@ function selectLayout(command) {
             aria-hidden="true"
           >
             <rect x="0" y="0" width="42" height="30" fill="#F1F5F9" />
-            <rect x="0" y="0" width="42" height="7" fill="#0F213B" />
-            <rect x="3" y="2.5" width="7" height="2" rx="1" fill="#4FA3F7" />
+            <rect x="0" y="0" width="42" height="7" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.6" />
+            <rect x="3" y="2.5" width="7" height="2" rx="1" fill="#1677FF" />
             <rect x="12" y="2.5" width="5" height="2" rx="1" fill="#94A3B8" />
             <rect x="19" y="2.5" width="5" height="2" rx="1" fill="#94A3B8" />
             <rect x="0" y="7" width="11" height="23" fill="#FFFFFF" />
             <line x1="11" y1="7" x2="11" y2="30" stroke="#E2E8F0" stroke-width="1" />
-            <rect x="2" y="10.5" width="7" height="2" rx="1" fill="#1668DC" />
+            <rect x="2" y="10.5" width="7" height="2" rx="1" fill="#1677FF" />
             <rect x="2" y="14.5" width="6" height="1.8" rx="0.9" fill="#CBD5E1" />
             <rect x="2" y="18.5" width="7" height="1.8" rx="0.9" fill="#CBD5E1" />
             <rect x="14" y="10" width="25" height="17" rx="1.5" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.8" />

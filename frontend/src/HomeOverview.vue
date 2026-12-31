@@ -188,8 +188,8 @@ const distributions = computed(() => {
   if (!d) return list
 
   if (d.assets) {
-    const typeColors = { MYSQL: '#1668DC', POSTGRESQL: '#0D9488', ORACLE: '#D97706', DAMENG: '#3B82F6', KINGBASE: '#0284C7', SQLSERVER: '#64748B' }
-    const palette = ['#1668DC', '#0D9488', '#D97706', '#3B82F6', '#64748B']
+    const typeColors = { MYSQL: '#1677FF', POSTGRESQL: '#0D9488', ORACLE: '#D97706', DAMENG: '#3B82F6', KINGBASE: '#0284C7', SQLSERVER: '#64748B' }
+    const palette = ['#1677FF', '#0D9488', '#D97706', '#3B82F6', '#64748B']
     const sourceTotal = d.assets.dataSources || 0
     list.push({
       title: `数据源类型分布（共 ${sourceTotal} 个）`,
@@ -206,7 +206,7 @@ const distributions = computed(() => {
       title: `资产与驱动构成（共 ${assetObjTotal} 项）`,
       total: assetObjTotal,
       parts: [
-        { label: '数据对象', count: d.assets.dataObjects, color: '#1668DC' },
+        { label: '数据对象', count: d.assets.dataObjects, color: '#1677FF' },
         { label: '数据字典', count: d.assets.dictionaries, color: '#0D9488' },
         { label: 'JDBC 驱动', count: d.assets.drivers, color: '#D97706' }
       ]
@@ -231,7 +231,7 @@ const distributions = computed(() => {
       title: `BI 分析资产构成（共 ${biTotal} 项）`,
       total: biTotal,
       parts: [
-        { label: 'BI 数据集', count: d.bi.datasets, color: '#1668DC' },
+        { label: 'BI 数据集', count: d.bi.datasets, color: '#1677FF' },
         { label: '仪表板', count: d.bi.dashboards, color: '#0D9488' },
         { label: '数据大屏', count: d.bi.screens, color: '#D97706' }
       ]
@@ -243,7 +243,7 @@ const distributions = computed(() => {
       title: `智能问数响应分布（近 ${range.value} 日共 ${d.askdata.queriesInRange} 次）`,
       total: d.askdata.queriesInRange,
       parts: [
-        { label: '问答成功', count: d.askdata.successQueriesInRange, color: '#1668DC' },
+        { label: '问答成功', count: d.askdata.successQueriesInRange, color: '#1677FF' },
         { label: 'SQL 异常', count: d.askdata.sqlErrorCount, color: '#D97706' },
         { label: '模型/拦截', count: d.askdata.llmErrorCount + d.askdata.blockedCount, color: '#DC2626' }
       ]
@@ -319,16 +319,16 @@ function buildTrendOption() {
   const d = data.value
   if (!d) return null
 
-  const axisLabelStyle = { color: '#64748B', fontSize: 12, fontFamily: '"Inter", "Fira Sans", "PingFang SC", "Microsoft YaHei", sans-serif' }
-  const splitLineStyle = { lineStyle: { color: '#E2E8F0', type: 'dashed' } }
+  const axisLabelStyle = { color: '#6B7787', fontSize: 12, fontFamily: '"PingFang SC", "Microsoft YaHei", -apple-system, sans-serif' }
+  const splitLineStyle = { lineStyle: { color: '#E9EDF3', type: 'dashed' } }
   const tooltipBase = {
     trigger: 'axis',
     backgroundColor: 'rgba(255, 255, 255, 0.98)',
-    borderColor: '#CBD5E1',
+    borderColor: '#E4E8EF',
     borderWidth: 1,
     padding: [8, 12],
-    textStyle: { color: '#0F172A', fontSize: 12, fontFamily: '"Inter", "Fira Sans", "PingFang SC", "Microsoft YaHei", sans-serif' },
-    axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(22, 104, 220, 0.06)' } }
+    textStyle: { color: '#1D2129', fontSize: 12, fontFamily: '"PingFang SC", "Microsoft YaHei", -apple-system, sans-serif' },
+    axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(22, 119, 255, 0.06)' } }
   }
 
   if (trendTab.value === 'processing' && d.processing) {
@@ -385,7 +385,7 @@ function buildTrendOption() {
           type: 'bar',
           stack: 'runs',
           barMaxWidth: 26,
-          itemStyle: { color: '#1668DC', borderRadius: [2, 2, 0, 0] },
+          itemStyle: { color: '#1677FF', borderRadius: [2, 2, 0, 0] },
           data: pts.map(p => p.success)
         },
         {
@@ -470,12 +470,12 @@ function buildTrendOption() {
           smooth: 0.3,
           symbol: 'circle',
           symbolSize: 6,
-          itemStyle: { color: '#1668DC' },
-          lineStyle: { width: 2.2, color: '#1668DC' },
+          itemStyle: { color: '#1677FF' },
+          lineStyle: { width: 2.2, color: '#1677FF' },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: 'rgba(22, 104, 220, 0.20)' },
-              { offset: 1, color: 'rgba(22, 104, 220, 0.02)' }
+              { offset: 0, color: 'rgba(22, 119, 255, 0.20)' },
+              { offset: 1, color: 'rgba(22, 119, 255, 0.02)' }
             ])
           },
           data: pts.map(p => p.calls)
@@ -534,7 +534,7 @@ function buildTrendOption() {
           name: '问答总数',
           type: 'bar',
           barMaxWidth: 26,
-          itemStyle: { color: '#1668DC', borderRadius: [3, 3, 0, 0] },
+          itemStyle: { color: '#1677FF', borderRadius: [3, 3, 0, 0] },
           data: pts.map(p => p.total)
         },
         {
@@ -707,16 +707,16 @@ onBeforeUnmount(() => {
               </div>
               <div class="chart-legend">
                 <template v-if="trendTab === 'processing'">
-                  <span class="legend-item"><i class="legend-dot" style="background:#1668DC" />成功</span>
+                  <span class="legend-item"><i class="legend-dot" style="background:#1677FF" />成功</span>
                   <span class="legend-item"><i class="legend-dot" style="background:#DC2626" />失败</span>
                   <span class="legend-item"><i class="legend-line" style="background:#059669" />成功率</span>
                 </template>
                 <template v-else-if="trendTab === 'services'">
-                  <span class="legend-item"><i class="legend-line" style="background:#1668DC" />调用量</span>
+                  <span class="legend-item"><i class="legend-line" style="background:#1677FF" />调用量</span>
                   <span class="legend-item"><i class="legend-line" style="background:#D97706" />平均耗时 (ms)</span>
                 </template>
                 <template v-else>
-                  <span class="legend-item"><i class="legend-dot" style="background:#1668DC" />问答总数</span>
+                  <span class="legend-item"><i class="legend-dot" style="background:#1677FF" />问答总数</span>
                   <span class="legend-item"><i class="legend-line" style="background:#059669" />成功响应</span>
                 </template>
               </div>
@@ -1125,8 +1125,8 @@ onBeforeUnmount(() => {
 }
 
 .kpi-icon-box {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 6px;
   display: grid;
   place-items: center;
@@ -1143,7 +1143,7 @@ onBeforeUnmount(() => {
   stroke-linejoin: round;
 }
 
-.tone-blue { background: #EDF5FF; color: #1668DC; }
+.tone-blue { background: #E8F3FF; color: #1677FF; }
 .tone-green { background: #ECFDF5; color: #047857; }
 .tone-orange { background: #FFFBEB; color: #B45309; }
 .tone-indigo { background: #E0F2FE; color: #0369A1; }

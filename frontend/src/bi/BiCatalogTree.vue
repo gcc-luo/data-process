@@ -258,7 +258,11 @@ onBeforeUnmount(() => {
 }
 
 .directory-tree :deep(.el-tree-node.is-current > .el-tree-node__content .directory-folder-icon) {
-  color: #4282c1;
+  color: var(--color-primary);
+}
+
+.directory-tree :deep(.el-tree-node.is-current > .el-tree-node__content .resource-icon) {
+  stroke: var(--color-primary);
 }
 
 .shared-directory-trigger {
@@ -286,8 +290,8 @@ onBeforeUnmount(() => {
 }
 
 .shared-directory-trigger:hover {
-  background: #eaf1fa;
-  color: #2e6eae;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 
 .shared-directory-trigger:focus-visible {

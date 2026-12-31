@@ -1,68 +1,74 @@
+/*
+ * 企业级极简主题（参考 lemon-erp 的界面语言）：
+ * 白色侧边栏与顶栏 + 浅灰画布 + 白色卡片 + 单一品牌蓝强调色。
+ * 不使用大面积渐变、发光阴影或多色高亮，保持克制、清晰、耐看。
+ */
 :root {
   /* Brand & Semantic Colors */
-  --color-primary: #1668DC;
-  --color-primary-hover: #2B7CE9;
-  --color-primary-active: #1254B5;
-  --color-primary-soft: #EDF5FF;
+  --color-primary: #1677FF;
+  --color-primary-hover: #4096FF;
+  --color-primary-active: #0958D9;
+  --color-primary-soft: #E8F3FF;
   --color-accent: #D97706;
   --color-success: #059669;
   --color-danger: #DC2626;
 
   /* Surfaces & Borders */
-  --color-bg-page: #F8FAFC;
+  --color-bg-page: #F4F6FA;
   --color-surface: #FFFFFF;
-  --color-surface-subtle: #F1F5F9;
-  --color-border: #E2E8F0;
-  --color-border-strong: #CBD5E1;
+  --color-surface-subtle: #F6F8FB;
+  --color-border: #EBEEF5;
+  --color-border-strong: #D9DFE9;
 
-  /* Sidebar Palette */
-  --color-sidebar-start: #0F213B;
-  --color-sidebar-end: #142B4D;
-  --color-sidebar-border: #1D375E;
-  --color-sidebar-active: #1B3B6F;
-  --color-sidebar-accent: #4FA3F7;
+  /* Sidebar Palette（与顶栏同色，靠细分隔线区分层次） */
+  --color-sidebar-start: #FFFFFF;
+  --color-sidebar-end: #FFFFFF;
+  --color-sidebar-border: #EEF0F3;
+  --color-sidebar-active: #E8F3FF;
+  --color-sidebar-accent: #1677FF;
 
-  /* Typography Contrast Hierarchy (WCAG AA >= 4.5:1 on white/slate) */
-  --ui-text-primary: #0F172A;
-  --ui-text-body: #334155;
-  --ui-text-secondary: #475569;
-  --ui-text-muted: #64748B;
+  /* Typography Contrast Hierarchy */
+  --ui-text-primary: #1D2129;
+  --ui-text-body: #4E5969;
+  --ui-text-secondary: #526071;
+  --ui-text-muted: #6B7787;
 
   /* Font Families & Scale */
-  --font-sans: "Inter", "Fira Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-mono: "Fira Code", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
-  --ui-navigation-size: clamp(13px, .68vw, 15px);
-  --ui-common-size: clamp(12.5px, .65vw, 14px);
-  --ui-body-size: clamp(13px, calc(12.5px + .12vw), 15px);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --ui-navigation-size: 13.5px;
+  --ui-common-size: 13px;
+  --ui-body-size: 13.5px;
   --ui-control-size: var(--ui-common-size);
 
   /* Radii & Shadows */
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03), 0 1px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px rgba(0, 0, 0, 0.02);
 
   /* Element Plus Theme Overrides */
-  --el-color-primary: #1668DC;
-  --el-color-primary-light-3: #2B7CE9;
-  --el-color-primary-light-5: #69A3F0;
-  --el-color-primary-light-7: #B5D3FA;
-  --el-color-primary-light-8: #D6E6FD;
-  --el-color-primary-light-9: #EDF5FF;
-  --el-color-primary-dark-2: #1254B5;
+  --el-color-primary: #1677FF;
+  --el-color-primary-light-3: #4096FF;
+  --el-color-primary-light-5: #69B1FF;
+  --el-color-primary-light-7: #91CAFF;
+  --el-color-primary-light-8: #BAE0FF;
+  --el-color-primary-light-9: #E8F3FF;
+  --el-color-primary-dark-2: #0958D9;
   --el-color-success: #059669;
   --el-color-warning: #D97706;
   --el-color-danger: #DC2626;
   --el-text-color-primary: var(--ui-text-primary);
   --el-text-color-regular: var(--ui-text-body);
   --el-text-color-secondary: var(--ui-text-secondary);
-  --el-text-color-placeholder: var(--ui-text-muted);
-  --el-text-color-disabled: #94A3B8;
-  --el-border-color: #CBD5E1;
-  --el-border-color-light: #E2E8F0;
-  --el-border-color-lighter: #E2E8F0;
-  --el-fill-color-light: #F8FAFC;
-  --el-bg-color-page: #F8FAFC;
+  --el-text-color-placeholder: #98A3B3;
+  --el-text-color-disabled: #A8B2C1;
+  --el-border-color: #D9DFE9;
+  --el-border-color-light: #E4E8EF;
+  --el-border-color-lighter: #EBEEF5;
+  --el-fill-color-light: #F7F9FC;
+  --el-fill-color-lighter: #FAFBFC;
+  --el-bg-color-page: #F4F6FA;
   --el-border-radius-base: 6px;
   --el-font-size-base: var(--ui-common-size);
   --el-box-shadow-lighter: var(--shadow-card);
@@ -70,8 +76,8 @@
 
 @media (max-width: 650px) {
   :root {
-    --ui-navigation-size: clamp(12.5px, 3.3vw, 14px);
-    --ui-common-size: clamp(12.5px, 3.3vw, 14px);
+    --ui-navigation-size: 13px;
+    --ui-common-size: 13px;
   }
 }
 
