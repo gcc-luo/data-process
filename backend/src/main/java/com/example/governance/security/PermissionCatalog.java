@@ -180,6 +180,7 @@ public final class PermissionCatalog {
         add(values, "askdata.log", "问答日志", "处理反馈", "标记处理点踩反馈");
         add(values, "askdata.log", "问答日志", "沉淀知识", "将问答日志一键沉淀为知识库标准SQL样例");
         add(values, "askdata.log", "问答日志", "删除", "删除或批量清理问答日志");
+        add(values, "agent.copilot", "AI 助手", "使用", "打开全局 AI 助手并进行对话、上传文件与调用本人有权限的工具");
         return List.copyOf(values);
     }
 
@@ -440,6 +441,11 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/askdata/logs/batch-delete", "askdata.log.delete");
         route(routes, "DELETE", "/api/askdata/logs", "askdata.log.delete");
         route(routes, "DELETE", "/api/askdata/logs/*", "askdata.log.delete");
+
+        for (String method : List.of("GET", "POST", "PATCH", "DELETE")) {
+            route(routes, method, "/api/agent", "agent.copilot.use");
+            route(routes, method, "/api/agent/**", "agent.copilot.use");
+        }
         return List.copyOf(routes);
     }
 
