@@ -75,6 +75,12 @@
     <dependency>
       <groupId>org.springframework.ai</groupId>
       <artifactId>spring-ai-starter-model-openai</artifactId>
+      <exclusions>
+        <exclusion>
+          <groupId>org.springframework.ai</groupId>
+          <artifactId>spring-ai-autoconfigure-model-openai</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
   </dependencies>
   <build>
