@@ -844,17 +844,44 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
   bottom: 0;
   left: 0;
   z-index: 20;
-  width: 6px;
+  width: 8px;
   cursor: col-resize;
   touch-action: none;
   background: transparent;
-  transition: background 0.14s ease;
+  outline: none;
 }
 
-.agent-resize-handle:hover,
-.agent-resize-handle.dragging,
+/* 拖拽指示线：默认隐藏，悬停/拖拽时仅显示一条贴边的细线 */
+.agent-resize-handle::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 1px;
+  width: 2px;
+  border-radius: 999px;
+  background: transparent;
+  opacity: 0;
+  transform: scaleY(0.9);
+  transform-origin: center;
+  transition: opacity 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.agent-resize-handle:hover::before,
+.agent-resize-handle:focus-visible::before {
+  opacity: 1;
+  background: rgba(22, 119, 255, 0.32);
+  transform: scaleY(1);
+}
+
+.agent-resize-handle.dragging::before {
+  opacity: 1;
+  background: var(--color-primary, #1677ff);
+  box-shadow: 0 0 0 3px rgba(22, 119, 255, 0.1);
+  transform: scaleY(1);
+}
+
 .agent-resize-handle:focus-visible {
-  background: rgba(22, 119, 255, 0.35);
   outline: none;
 }
 

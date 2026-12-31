@@ -253,20 +253,6 @@ const distributions = computed(() => {
   return list.slice(0, 4)
 })
 
-const quickActions = computed(() => {
-  const list = []
-  if (hasModule('processing')) list.push({ label: '数据处理任务', icon: 'workflow', section: 'processing', child: 'tasks' })
-  if (hasModule('assets')) list.push({ label: '数据源管理', icon: 'database', section: 'assets', child: 'sources' })
-  if (hasModule('assets')) list.push({ label: '数据对象', icon: 'dataObject', section: 'assets', child: 'objects' })
-  if (hasModule('services')) list.push({ label: '服务管理', icon: 'service', section: 'services', child: 'manage' })
-  if (hasModule('bi')) list.push({ label: '仪表板', icon: 'biDashboard', section: 'bi', child: 'dashboards' })
-  if (hasModule('askdata')) list.push({ label: '智能问数', icon: 'askdataChat', section: 'askdata', child: 'chat' })
-  if (hasModule('system') && data.value?.system?.canReadAudit) {
-    list.push({ label: '审计记录', icon: 'audit', section: 'system', child: 'audit' })
-  }
-  return list
-})
-
 const chartSummaryPills = computed(() => {
   const d = data.value
   if (!d) return []
@@ -769,7 +755,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 第 3 行：近期动态明细 + 待关注事项 & 常用快捷入口（7 : 5） -->
+    <!-- 第 3 行：近期动态明细 + 待关注事项（7 : 5） -->
     <div class="split-7-5 bottom-row">
       <div class="ds-card activity-card">
         <template v-if="tableTabs.length">
@@ -870,7 +856,7 @@ onBeforeUnmount(() => {
         </template>
         <template v-else>
           <div class="panel-header-plain"><h2 class="panel-title">近期运行与动态</h2></div>
-          <div class="empty-inline">当前账号主要面向数据分析与智能问数，可从右侧快捷入口或左侧导航进入工作区。</div>
+          <div class="empty-inline">当前账号主要面向数据分析与智能问数，可从左侧导航进入工作区。</div>
         </template>
       </div>
 
@@ -902,27 +888,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="ds-card">
-          <div class="panel-header-plain">
-            <h2 class="panel-title">常用快捷入口</h2>
-            <span class="panel-meta">直达工作台</span>
-          </div>
-          <div class="panel-body">
-            <div v-if="quickActions.length" class="quick-grid">
-              <button
-                v-for="act in quickActions"
-                :key="`${act.section}-${act.child}`"
-                type="button"
-                class="quick-btn"
-                @click="go(act.section, act.child)"
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIconPath(act.icon)" /></svg>
-                <span>{{ act.label }}</span>
-              </button>
-            </div>
-            <div v-else class="empty-inline">暂无可用快捷入口</div>
-          </div>
-        </div>
       </div>
     </div>
   </section>
@@ -1220,7 +1185,7 @@ onBeforeUnmount(() => {
 }
 
 .split-7-5.bottom-row {
-  align-items: start;
+  align-items: stretch;
 }
 
 .right-stack {
@@ -1228,6 +1193,27 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 16px;
   min-width: 0;
+}
+
+.right-stack > .ds-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.right-stack > .ds-card > .panel-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.right-stack .empty-inline {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .panel-header {
@@ -1598,46 +1584,6 @@ onBeforeUnmount(() => {
 
 .attention-action {
   flex: 0 0 auto;
-}
-
-.quick-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
-  gap: 10px;
-}
-
-.quick-btn {
-  border: 1px solid #e6ebf2;
-  border-radius: 5px;
-  background: #fafbfd;
-  padding: 10px 12px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--ui-text-primary);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
-}
-
-.quick-btn:hover {
-  border-color: var(--el-color-primary-light-5);
-  background: var(--el-color-primary-light-9);
-  color: var(--el-color-primary);
-}
-
-.quick-btn svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  flex: 0 0 15px;
-  opacity: 0.85;
 }
 
 .empty-inline {
