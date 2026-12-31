@@ -15,10 +15,11 @@ import com.example.governance.dictionary.DictionaryStore.Entry;
 import com.example.governance.dictionary.DictionaryStore.Input;
 import com.example.governance.dictionary.DictionaryStore.Page;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -32,13 +33,18 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
 /** Data dictionary management and Excel/CSV batch import tools. */
 @Configuration
 public class DictionaryTools {
+
+    public static final int MAX_IMPORT_ROWS = 5000;
+    private static final int MAX_DETAIL_ITEMS = 100;
+    private static final int MAX_PREVIEW_WARNINGS = 100;
+    private static final int MAX_PREVIEW_ROWS = 200;
+    private static final int READ_CHUNK_SIZE = 500;
 
     private static final String PERMISSION_READ = "datasource.dictionary.read";
     private static final String PERMISSION_CREATE = "datasource.dictionary.create";
@@ -48,9 +54,6 @@ public class DictionaryTools {
 
     private static final List<Map<String, Object>> REFRESH_DICTIONARY =
             List.of(Map.of("type", "refresh", "target", "dictionary"));
-
-    private static final int READ_CHUNK_SIZE = 500;
-    private static final int MAX_PREVIEW_ROWS = 200;
 
     private static final String LIST_DIRS_SCHEMA =
             "{\"type\":\"object\",\"properties\":{}}";
@@ -89,8 +92,8 @@ public class DictionaryTools {
                     + "\"name\":{\"type\":\"string\",\"description\":\"新的字典中文名\"},"
                     + "\"meaning\":{\"type\":\"string\",\"description\":\"新的字典含义\"},"
                     + "\"dataType\":{\"type\":\"string\",\"description\":\"新的数据类型\"},"
-                    + "\"length\":{\"type\":\"integer\",\"description\":\"新的字段长度\"},"
-                    + "\"precision\":{\"type\":\"integer\",\"description\":\"新的字段精度\"},"
+                    + "\"length\":{\"type\":\"integer\",\"description\":\"新的字段长度（传 null 清空，省略保留原值）\"},"
+                    + "\"precision\":{\"type\":\"integer\",\"description\":\"新的字段精度（传 null 清空，省略保留原值）\"},"
                     + "\"description\":{\"type\":\"string\",\"description\":\"新的描述\"}"
                     + "},"
                     + "\"required\":[\"id\"]}";
@@ -98,7 +101,7 @@ public class DictionaryTools {
     private static final String BATCH_IMPORT_SCHEMA =
             "{\"type\":\"object\","
                     + "\"properties\":{"
-                    + "\"items\":{\"type\":\"array\",\"description\":\"直接传入的字典条目数组\",\"items\":{\"type\":\"object\",\"properties\":{"
+                    + "\"items\":{\"type\":\"array\",\"description\":\"直接传入的字典条目数组（最多 5000 条）\",\"items\":{\"type\":\"object\",\"properties\":{"
                     + "\"directoryId\":{\"type\":\"integer\"},"
                     + "\"directoryPath\":{\"type\":\"string\"},"
                     + "\"code\":{\"type\":\"string\"},"
@@ -129,19 +132,19 @@ public class DictionaryTools {
     private final DictionaryStore dictionaryStore;
     private final AgentAttachmentStore attachmentStore;
     private final ExcelInspectionService inspectionService;
-    private final ObjectMapper objectMapper;
+    private final TransactionTemplate transactionTemplate;
     private final Path uploadBaseDir;
 
     public DictionaryTools(
             DictionaryStore dictionaryStore,
             AgentAttachmentStore attachmentStore,
             ExcelInspectionService inspectionService,
-            ObjectMapper objectMapper,
+            PlatformTransactionManager transactionManager,
             @Value("${governance.agent.upload-dir:./data/agent-uploads}") String uploadDir) {
         this.dictionaryStore = dictionaryStore;
         this.attachmentStore = attachmentStore;
         this.inspectionService = inspectionService;
-        this.objectMapper = objectMapper;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.uploadBaseDir = Path.of(uploadDir).toAbsolutePath().normalize();
     }
 
@@ -178,6 +181,7 @@ public class DictionaryTools {
     private record CandidateRow(
             int rowNumber,
             Long directoryId,
+            String rawDirectoryId,
             String directoryPath,
             String code,
             String name,
@@ -187,6 +191,8 @@ public class DictionaryTools {
             String rawPrecision,
             String description
     ) {}
+
+    private record LoadResult(List<CandidateRow> candidates, boolean truncated) {}
 
     private record DeleteSelection(List<Entry> targets, List<String> missing) {}
 
@@ -213,33 +219,6 @@ public class DictionaryTools {
         return String.join("/", parts);
     }
 
-    private Long resolveDirectoryId(Long explicitId, String path, Long defaultId, String defaultPath,
-                                    List<Directory> dirs, Map<String, Long> pathToId) {
-        if (explicitId != null) {
-            return explicitId;
-        }
-        if (path != null && !path.isBlank()) {
-            String trimmed = path.trim();
-            Long mapped = pathToId.get(trimmed);
-            if (mapped != null) {
-                return mapped;
-            }
-            return dictionaryStore.directoryByPath(trimmed);
-        }
-        if (defaultId != null) {
-            return defaultId;
-        }
-        if (defaultPath != null && !defaultPath.isBlank()) {
-            String trimmed = defaultPath.trim();
-            Long mapped = pathToId.get(trimmed);
-            if (mapped != null) {
-                return mapped;
-            }
-            return dictionaryStore.directoryByPath(trimmed);
-        }
-        throw new IllegalArgumentException("缺少目录 ID 或目录路径");
-    }
-
     private Map<String, Long> buildPathToIdMap(List<Directory> dirs) {
         Map<Long, String> idToPath = buildDirectoryPaths(dirs);
         Map<String, Long> pathToId = new HashMap<>();
@@ -249,7 +228,69 @@ public class DictionaryTools {
         return pathToId;
     }
 
-    private List<CandidateRow> loadCandidates(JsonNode args, AgentRunContext ctx) throws IOException {
+    private Set<Long> buildValidDirectoryIds(List<Directory> dirs) {
+        Set<Long> ids = new HashSet<>();
+        for (Directory d : dirs) {
+            ids.add(d.id());
+        }
+        return ids;
+    }
+
+    private Long resolveDirectoryId(
+            Long explicitId,
+            String rawExplicitId,
+            String path,
+            Long defaultId,
+            String defaultPath,
+            Set<Long> validDirIds,
+            Map<String, Long> pathToId) {
+        if (explicitId != null) {
+            if (!validDirIds.contains(explicitId)) {
+                throw new IllegalArgumentException("目录不存在: " + explicitId);
+            }
+            return explicitId;
+        }
+        if (rawExplicitId != null && !rawExplicitId.isBlank()) {
+            long parsed = parseStrictLongText(rawExplicitId, "目录 ID");
+            if (!validDirIds.contains(parsed)) {
+                throw new IllegalArgumentException("目录不存在: " + parsed);
+            }
+            return parsed;
+        }
+        if (path != null && !path.isBlank()) {
+            String trimmed = path.trim();
+            Long mapped = pathToId.get(trimmed);
+            if (mapped != null) {
+                return mapped;
+            }
+            Long resolved = dictionaryStore.directoryByPath(trimmed);
+            if (resolved == null || !validDirIds.contains(resolved)) {
+                throw new IllegalArgumentException("目录路径不存在: " + trimmed);
+            }
+            return resolved;
+        }
+        if (defaultId != null) {
+            if (!validDirIds.contains(defaultId)) {
+                throw new IllegalArgumentException("默认目录不存在: " + defaultId);
+            }
+            return defaultId;
+        }
+        if (defaultPath != null && !defaultPath.isBlank()) {
+            String trimmed = defaultPath.trim();
+            Long mapped = pathToId.get(trimmed);
+            if (mapped != null) {
+                return mapped;
+            }
+            Long resolved = dictionaryStore.directoryByPath(trimmed);
+            if (resolved == null || !validDirIds.contains(resolved)) {
+                throw new IllegalArgumentException("默认目录路径不存在: " + trimmed);
+            }
+            return resolved;
+        }
+        throw new IllegalArgumentException("缺少目录 ID 或目录路径");
+    }
+
+    private LoadResult loadCandidates(JsonNode args, AgentRunContext ctx) throws IOException {
         if (args == null || !args.isObject()) {
             throw new IllegalArgumentException("参数必须为 JSON 对象");
         }
@@ -262,14 +303,28 @@ public class DictionaryTools {
             if (itemsNode.isEmpty()) {
                 throw new IllegalArgumentException("items 数组不能为空");
             }
+            if (itemsNode.size() > MAX_IMPORT_ROWS) {
+                throw new IllegalArgumentException(
+                        "单次批量导入最多支持 " + MAX_IMPORT_ROWS + " 条记录，当前传入 " + itemsNode.size() + " 条");
+            }
             List<CandidateRow> candidates = new ArrayList<>(itemsNode.size());
             for (int i = 0; i < itemsNode.size(); i++) {
                 JsonNode item = itemsNode.get(i);
                 if (item == null || !item.isObject()) {
-                    candidates.add(new CandidateRow(i + 1, null, null, "", "", "", "", "", "", ""));
+                    candidates.add(new CandidateRow(i + 1, null, null, null, "", "", "", "", "", "", ""));
                     continue;
                 }
-                Long dirId = optionalLong(item, "directoryId");
+                Long dirId = null;
+                String rawDirId = null;
+                if (item.hasNonNull("directoryId")) {
+                    JsonNode dirNode = item.get("directoryId");
+                    if (dirNode.isIntegralNumber() && dirNode.canConvertToLong()) {
+                        dirId = dirNode.asLong();
+                        rawDirId = dirNode.asText();
+                    } else {
+                        rawDirId = dirNode.asText();
+                    }
+                }
                 String dirPath = optionalText(item, "directoryPath");
                 String code = nonNullTrim(item.get("code"));
                 String name = nonNullTrim(item.get("name"));
@@ -281,12 +336,12 @@ public class DictionaryTools {
                 String rawLen = nonNullTrim(item.get("length"));
                 String rawPrec = nonNullTrim(item.get("precision"));
                 String desc = nonNullTrim(item.get("description"));
-                candidates.add(new CandidateRow(i + 1, dirId, dirPath, code, name, meaning, dataType, rawLen, rawPrec, desc));
+                candidates.add(new CandidateRow(i + 1, dirId, rawDirId, dirPath, code, name, meaning, dataType, rawLen, rawPrec, desc));
             }
-            return candidates;
+            return new LoadResult(candidates, false);
         }
         if (args.hasNonNull("attachmentId")) {
-            Long attachmentId = optionalLong(args, "attachmentId");
+            Long attachmentId = parseStrictOptionalLong(args, "attachmentId", "attachmentId");
             if (attachmentId == null || attachmentId <= 0) {
                 throw new IllegalArgumentException("缺少有效的 attachmentId 参数");
             }
@@ -305,15 +360,24 @@ public class DictionaryTools {
             String sheetName = optionalText(args, "sheetName");
             Map<String, String> mapping = resolveColumnMapping(args.get("columnMapping"));
             List<CandidateRow> candidates = new ArrayList<>();
+            boolean truncated = false;
             int offset = 0;
             while (true) {
                 SheetPage page = inspectionService.readPage(safePath, sheetName, offset, READ_CHUNK_SIZE);
+                if (page.truncated()) {
+                    truncated = true;
+                }
                 List<Map<String, Object>> rows = page.rows();
                 for (int i = 0; i < rows.size(); i++) {
+                    if (candidates.size() >= MAX_IMPORT_ROWS) {
+                        truncated = true;
+                        break;
+                    }
                     Map<String, Object> row = rows.get(i);
                     int rowNumber = offset + i + 2; // 1-based Excel row assuming header is row 1
                     String dirPath = cellText(row, mapping.get("directoryPath"));
-                    Long dirId = parseOptionalLongValue(cellText(row, mapping.get("directoryId")));
+                    String rawDirId = cellText(row, mapping.get("directoryId"));
+                    Long dirId = null;
                     String code = cellText(row, mapping.get("code"));
                     String name = cellText(row, mapping.get("name"));
                     String meaning = cellText(row, mapping.get("meaning"));
@@ -324,9 +388,9 @@ public class DictionaryTools {
                     String rawLen = cellText(row, mapping.get("length"));
                     String rawPrec = cellText(row, mapping.get("precision"));
                     String desc = cellText(row, mapping.get("description"));
-                    candidates.add(new CandidateRow(rowNumber, dirId, dirPath, code, name, meaning, dataType, rawLen, rawPrec, desc));
+                    candidates.add(new CandidateRow(rowNumber, dirId, rawDirId, dirPath, code, name, meaning, dataType, rawLen, rawPrec, desc));
                 }
-                if (!page.hasMore() || rows.isEmpty()) {
+                if (!page.hasMore() || rows.isEmpty() || candidates.size() >= MAX_IMPORT_ROWS) {
                     break;
                 }
                 offset += rows.size();
@@ -334,7 +398,7 @@ public class DictionaryTools {
             if (candidates.isEmpty()) {
                 throw new IllegalArgumentException("附件中没有可导入的数据行");
             }
-            return candidates;
+            return new LoadResult(candidates, truncated);
         }
         throw new IllegalArgumentException("请提供 items 数组或 attachmentId 参数");
     }
@@ -368,14 +432,11 @@ public class DictionaryTools {
         return val == null ? "" : val.toString().trim();
     }
 
-    private static Long parseOptionalLongValue(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
+    private static long parseStrictLongText(String raw, String label) {
         try {
             return Long.parseLong(raw.trim());
         } catch (NumberFormatException ex) {
-            return null;
+            throw new IllegalArgumentException(label + "必须为整数: " + raw);
         }
     }
 
@@ -388,6 +449,53 @@ public class DictionaryTools {
         } catch (NumberFormatException ex) {
             throw new IllegalArgumentException(label + "必须为整数: " + raw);
         }
+    }
+
+    private static Long parseStrictOptionalLong(JsonNode args, String field, String label) {
+        if (args == null || !args.hasNonNull(field)) {
+            return null;
+        }
+        JsonNode node = args.get(field);
+        if (!node.isIntegralNumber() || !node.canConvertToLong()) {
+            throw new IllegalArgumentException(label + "必须为整数");
+        }
+        return node.asLong();
+    }
+
+    private static Integer parseStrictOptionalInt(JsonNode args, String field, String label) {
+        if (args == null || !args.hasNonNull(field)) {
+            return null;
+        }
+        JsonNode node = args.get(field);
+        if (!node.isIntegralNumber() || !node.canConvertToInt()) {
+            throw new IllegalArgumentException(label + "必须为整数");
+        }
+        return node.asInt();
+    }
+
+    private static Integer resolveUpdateOptionalInt(JsonNode args, String field, Integer existingValue, String label) {
+        if (args == null || !args.has(field)) {
+            return existingValue;
+        }
+        JsonNode node = args.get(field);
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (!node.isIntegralNumber() || !node.canConvertToInt()) {
+            throw new IllegalArgumentException(label + "必须为整数或 null");
+        }
+        return node.asInt();
+    }
+
+    private static String resolveUpdateRequiredText(JsonNode args, String field, String existingValue, String label) {
+        if (args == null || !args.has(field)) {
+            return existingValue;
+        }
+        JsonNode node = args.get(field);
+        if (node == null || !node.isTextual() || node.asText().isBlank()) {
+            throw new IllegalArgumentException(label + "必须为非空字符串");
+        }
+        return node.asText().trim();
     }
 
     private static String optionalText(JsonNode args, String field) {
@@ -420,20 +528,35 @@ public class DictionaryTools {
         return node.asLong();
     }
 
-    private static Integer optionalInt(JsonNode args, String field) {
+    private static int parseIntWithDefault(JsonNode args, String field, int defaultValue) {
         if (args == null || !args.hasNonNull(field)) {
-            return null;
+            return defaultValue;
         }
         JsonNode node = args.get(field);
         if (!node.isIntegralNumber() || !node.canConvertToInt()) {
-            return null;
+            return defaultValue;
         }
         return node.asInt();
     }
 
-    private static Integer parseIntWithDefault(JsonNode args, String field, int defaultValue) {
-        Integer parsed = optionalInt(args, field);
-        return parsed == null ? defaultValue : parsed;
+    private static String normalizeCodeKey(String code) {
+        return code == null ? "" : code.toLowerCase(Locale.ROOT);
+    }
+
+    private static void addBoundedWarning(List<String> warnings, int[] omittedCount, String message) {
+        if (warnings.size() < MAX_PREVIEW_WARNINGS) {
+            warnings.add(message);
+        } else {
+            omittedCount[0]++;
+        }
+    }
+
+    private static <T> void addBoundedDetail(List<T> target, boolean[] truncated, T item) {
+        if (target.size() < MAX_DETAIL_ITEMS) {
+            target.add(item);
+        } else {
+            truncated[0] = true;
+        }
     }
 
     private DeleteSelection resolveDeleteTargets(JsonNode args) {
@@ -471,7 +594,7 @@ public class DictionaryTools {
         Map<String, Entry> byCode = new HashMap<>();
         for (Entry e : all) {
             byId.put(e.id(), e);
-            byCode.put(e.code(), e);
+            byCode.put(normalizeCodeKey(e.code()), e);
         }
         List<Entry> targets = new ArrayList<>();
         Set<Long> addedIds = new LinkedHashSet<>();
@@ -485,7 +608,7 @@ public class DictionaryTools {
             }
         }
         for (String code : targetCodes) {
-            Entry e = byCode.get(code);
+            Entry e = byCode.get(normalizeCodeKey(code));
             if (e == null) {
                 missing.add("code=" + code);
             } else if (addedIds.add(e.id())) {
@@ -627,34 +750,41 @@ public class DictionaryTools {
 
         @Override
         public ToolResult execute(JsonNode args, AgentRunContext ctx) {
-            List<Directory> dirs = dictionaryStore.directories();
-            Map<String, Long> pathToId = buildPathToIdMap(dirs);
-            Long directoryId = resolveDirectoryId(
-                    optionalLong(args, "directoryId"),
-                    optionalText(args, "directoryPath"),
-                    null, null, dirs, pathToId);
-            String code = optionalText(args, "code");
-            String name = optionalText(args, "name");
-            String meaning = optionalText(args, "meaning");
-            String dataType = optionalText(args, "dataType");
-            Integer length = optionalInt(args, "length");
-            Integer precision = optionalInt(args, "precision");
-            String description = optionalText(args, "description");
-            if (code == null || name == null || meaning == null || dataType == null) {
-                return ToolResult.fail("缺少必填参数：code、name、meaning、dataType");
+            try {
+                List<Directory> dirs = dictionaryStore.directories();
+                Set<Long> validDirIds = buildValidDirectoryIds(dirs);
+                Map<String, Long> pathToId = buildPathToIdMap(dirs);
+                Long explicitDirId = parseStrictOptionalLong(args, "directoryId", "directoryId");
+                Long directoryId = resolveDirectoryId(
+                        explicitDirId,
+                        null,
+                        optionalText(args, "directoryPath"),
+                        null, null, validDirIds, pathToId);
+                String code = optionalText(args, "code");
+                String name = optionalText(args, "name");
+                String meaning = optionalText(args, "meaning");
+                String dataType = optionalText(args, "dataType");
+                Integer length = parseStrictOptionalInt(args, "length", "length");
+                Integer precision = parseStrictOptionalInt(args, "precision", "precision");
+                String description = optionalText(args, "description");
+                if (code == null || name == null || meaning == null || dataType == null) {
+                    return ToolResult.fail("缺少必填参数：code、name、meaning、dataType");
+                }
+                Input input = new Input(directoryId, code, name, meaning, dataType, length, precision, description);
+                long id = dictionaryStore.create(input);
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("id", id);
+                data.put("directoryId", directoryId);
+                data.put("code", code);
+                data.put("name", name);
+                data.put("meaning", meaning);
+                data.put("dataType", dataType.toLowerCase(Locale.ROOT));
+                data.put("length", length);
+                data.put("precision", precision);
+                return ToolResult.okWithUi("已新增数据字典 " + name + " (" + code + ")", data, REFRESH_DICTIONARY);
+            } catch (IllegalArgumentException ex) {
+                return ToolResult.fail(ex.getMessage());
             }
-            Input input = new Input(directoryId, code, name, meaning, dataType, length, precision, description);
-            long id = dictionaryStore.create(input);
-            Map<String, Object> data = new LinkedHashMap<>();
-            data.put("id", id);
-            data.put("directoryId", directoryId);
-            data.put("code", code);
-            data.put("name", name);
-            data.put("meaning", meaning);
-            data.put("dataType", dataType.toLowerCase(Locale.ROOT));
-            data.put("length", length);
-            data.put("precision", precision);
-            return ToolResult.okWithUi("已新增数据字典 " + name + " (" + code + ")", data, REFRESH_DICTIONARY);
         }
     }
 
@@ -691,43 +821,80 @@ public class DictionaryTools {
 
         @Override
         public ToolResult execute(JsonNode args, AgentRunContext ctx) {
-            Long id = optionalLong(args, "id");
-            if (id == null || id <= 0) {
-                return ToolResult.fail("缺少有效的 id 参数");
+            try {
+                Long id = parseStrictOptionalLong(args, "id", "id");
+                if (id == null || id <= 0) {
+                    return ToolResult.fail("缺少有效的 id 参数");
+                }
+                Optional<Entry> existingOpt = dictionaryStore.entries().stream()
+                        .filter(e -> e.id() == id)
+                        .findFirst();
+                if (existingOpt.isEmpty()) {
+                    return ToolResult.fail("字典不存在: " + id);
+                }
+                Entry existing = existingOpt.get();
+                List<Directory> dirs = dictionaryStore.directories();
+                Set<Long> validDirIds = buildValidDirectoryIds(dirs);
+                Map<String, Long> pathToId = buildPathToIdMap(dirs);
+
+                Long directoryId = existing.directoryId();
+                if (args.has("directoryId")) {
+                    JsonNode dirIdNode = args.get("directoryId");
+                    if (dirIdNode == null || dirIdNode.isNull()) {
+                        return ToolResult.fail("directoryId 不能为空");
+                    }
+                    if (!dirIdNode.isIntegralNumber() || !dirIdNode.canConvertToLong()) {
+                        return ToolResult.fail("directoryId 必须为整数");
+                    }
+                    long requestedDirId = dirIdNode.asLong();
+                    if (!validDirIds.contains(requestedDirId)) {
+                        return ToolResult.fail("目录不存在: " + requestedDirId);
+                    }
+                    directoryId = requestedDirId;
+                } else if (args.has("directoryPath")) {
+                    JsonNode pathNode = args.get("directoryPath");
+                    if (pathNode == null || !pathNode.isTextual() || pathNode.asText().isBlank()) {
+                        return ToolResult.fail("directoryPath 必须为非空字符串");
+                    }
+                    directoryId = resolveDirectoryId(null, null, pathNode.asText().trim(), null, null, validDirIds, pathToId);
+                }
+
+                String code = resolveUpdateRequiredText(args, "code", existing.code(), "code");
+                String name = resolveUpdateRequiredText(args, "name", existing.name(), "name");
+                String meaning = resolveUpdateRequiredText(args, "meaning", existing.meaning(), "meaning");
+                String dataType = resolveUpdateRequiredText(args, "dataType", existing.dataType(), "dataType");
+                Integer length = resolveUpdateOptionalInt(args, "length", existing.length(), "length");
+                Integer precision = resolveUpdateOptionalInt(args, "precision", existing.precision(), "precision");
+                String description;
+                if (!args.has("description")) {
+                    description = existing.description();
+                } else {
+                    JsonNode descNode = args.get("description");
+                    if (descNode == null || descNode.isNull()) {
+                        description = "";
+                    } else if (!descNode.isTextual()) {
+                        return ToolResult.fail("description 必须为字符串或 null");
+                    } else {
+                        description = descNode.asText().trim();
+                    }
+                }
+
+                Input merged = new Input(directoryId, code, name, meaning, dataType, length, precision, description);
+                dictionaryStore.update(id, merged);
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("id", id);
+                data.put("directoryId", directoryId);
+                data.put("code", code);
+                data.put("name", name);
+                data.put("meaning", meaning);
+                data.put("dataType", dataType);
+                data.put("length", length);
+                data.put("precision", precision);
+                data.put("description", description);
+                return ToolResult.okWithUi("已更新数据字典 " + name + " (" + code + ")", data, REFRESH_DICTIONARY);
+            } catch (IllegalArgumentException ex) {
+                return ToolResult.fail(ex.getMessage());
             }
-            Optional<Entry> existingOpt = dictionaryStore.entries().stream()
-                    .filter(e -> e.id() == id)
-                    .findFirst();
-            if (existingOpt.isEmpty()) {
-                return ToolResult.fail("字典不存在: " + id);
-            }
-            Entry existing = existingOpt.get();
-            List<Directory> dirs = dictionaryStore.directories();
-            Map<String, Long> pathToId = buildPathToIdMap(dirs);
-            Long directoryId = (args.hasNonNull("directoryId") || args.hasNonNull("directoryPath"))
-                    ? resolveDirectoryId(optionalLong(args, "directoryId"), optionalText(args, "directoryPath"),
-                    existing.directoryId(), null, dirs, pathToId)
-                    : existing.directoryId();
-            String code = args.hasNonNull("code") ? optionalText(args, "code") : existing.code();
-            String name = args.hasNonNull("name") ? optionalText(args, "name") : existing.name();
-            String meaning = args.hasNonNull("meaning") ? optionalText(args, "meaning") : existing.meaning();
-            String dataType = args.hasNonNull("dataType") ? optionalText(args, "dataType") : existing.dataType();
-            Integer length = args.has("length") ? optionalInt(args, "length") : existing.length();
-            Integer precision = args.has("precision") ? optionalInt(args, "precision") : existing.precision();
-            String description = args.has("description") ? nonNullTrim(args.get("description")) : existing.description();
-            Input merged = new Input(directoryId, code, name, meaning, dataType, length, precision, description);
-            dictionaryStore.update(id, merged);
-            Map<String, Object> data = new LinkedHashMap<>();
-            data.put("id", id);
-            data.put("directoryId", directoryId);
-            data.put("code", code);
-            data.put("name", name);
-            data.put("meaning", meaning);
-            data.put("dataType", dataType);
-            data.put("length", length);
-            data.put("precision", precision);
-            data.put("description", description);
-            return ToolResult.okWithUi("已更新数据字典 " + name + " (" + code + ")", data, REFRESH_DICTIONARY);
         }
     }
 
@@ -744,7 +911,7 @@ public class DictionaryTools {
 
         @Override
         public String description() {
-            return "批量导入数据字典（支持直接传入 items 数组，或从用户已上传的 Excel/CSV 附件映射读取）；自动跳过已存在标识并刷新前端字典视图";
+            return "批量导入数据字典（支持直接传入 items 数组或从用户已上传的 Excel/CSV 附件映射读取，最多 5000 条）；自动跳过已存在标识并刷新前端字典视图";
         }
 
         @Override
@@ -765,9 +932,11 @@ public class DictionaryTools {
         @Override
         public ToolPreview preview(JsonNode args, AgentRunContext ctx) {
             List<String> columns = List.of("行号", "字典标识", "字典名", "字典含义", "类型", "长度", "精度", "目录", "状态");
-            List<CandidateRow> candidates;
+            LoadResult loadResult;
+            Long defaultDirId;
             try {
-                candidates = loadCandidates(args, ctx);
+                defaultDirId = parseStrictOptionalLong(args, "defaultDirectoryId", "defaultDirectoryId");
+                loadResult = loadCandidates(args, ctx);
             } catch (Exception ex) {
                 return new ToolPreview(
                         "批量导入数据字典预览",
@@ -777,15 +946,16 @@ public class DictionaryTools {
                         List.of(ex.getMessage() == null ? "解析失败" : ex.getMessage()));
             }
 
+            List<CandidateRow> candidates = loadResult.candidates();
             List<Directory> dirs = dictionaryStore.directories();
+            Set<Long> validDirIds = buildValidDirectoryIds(dirs);
             Map<Long, String> idToPath = buildDirectoryPaths(dirs);
             Map<String, Long> pathToId = buildPathToIdMap(dirs);
-            Long defaultDirId = optionalLong(args, "defaultDirectoryId");
             String defaultDirPath = optionalText(args, "defaultDirectoryPath");
 
             Set<String> existingCodes = new HashSet<>();
             for (Entry e : dictionaryStore.entries()) {
-                existingCodes.add(e.code());
+                existingCodes.add(normalizeCodeKey(e.code()));
             }
             Set<String> seenInBatch = new HashSet<>();
 
@@ -795,28 +965,41 @@ public class DictionaryTools {
             int skipInvalid = 0;
             List<Map<String, Object>> previewRows = new ArrayList<>();
             List<String> warnings = new ArrayList<>();
+            int[] omittedWarnings = {0};
+
+            if (loadResult.truncated()) {
+                addBoundedWarning(warnings, omittedWarnings,
+                        "文件超过 " + MAX_IMPORT_ROWS + " 行，已截断仅读取前 " + MAX_IMPORT_ROWS + " 行");
+            }
 
             for (CandidateRow c : candidates) {
                 String status;
+                String codeKey = normalizeCodeKey(c.code());
                 String dirLabel = c.directoryPath() != null && !c.directoryPath().isBlank()
                         ? c.directoryPath()
                         : c.directoryId() != null
                         ? idToPath.getOrDefault(c.directoryId(), "ID:" + c.directoryId())
+                        : c.rawDirectoryId() != null && !c.rawDirectoryId().isBlank()
+                        ? "ID:" + c.rawDirectoryId()
                         : defaultDirPath != null && !defaultDirPath.isBlank()
                         ? defaultDirPath
                         : defaultDirId != null ? idToPath.getOrDefault(defaultDirId, "ID:" + defaultDirId) : "";
 
-                if (!c.code().isEmpty() && existingCodes.contains(c.code())) {
+                if (!codeKey.isEmpty() && existingCodes.contains(codeKey)) {
                     status = "已存在跳过";
                     skipExisting++;
-                    warnings.add("第 " + c.rowNumber() + " 行字典标识 \"" + c.code() + "\" 已存在，将跳过");
-                } else if (!c.code().isEmpty() && !seenInBatch.add(c.code())) {
+                    addBoundedWarning(warnings, omittedWarnings,
+                            "第 " + c.rowNumber() + " 行字典标识 \"" + c.code() + "\" 已存在，将跳过");
+                } else if (!codeKey.isEmpty() && !seenInBatch.add(codeKey)) {
                     status = "批次内重复跳过";
                     skipDuplicate++;
-                    warnings.add("第 " + c.rowNumber() + " 行字典标识 \"" + c.code() + "\" 在本批次内重复，将跳过");
+                    addBoundedWarning(warnings, omittedWarnings,
+                            "第 " + c.rowNumber() + " 行字典标识 \"" + c.code() + "\" 在本批次内重复，将跳过");
                 } else {
                     try {
-                        Long dirId = resolveDirectoryId(c.directoryId(), c.directoryPath(), defaultDirId, defaultDirPath, dirs, pathToId);
+                        Long dirId = resolveDirectoryId(
+                                c.directoryId(), c.rawDirectoryId(), c.directoryPath(),
+                                defaultDirId, defaultDirPath, validDirIds, pathToId);
                         Integer len = parseOptionalIntValue(c.rawLength(), "长度");
                         Integer prec = parseOptionalIntValue(c.rawPrecision(), "精度");
                         Input input = new Input(dirId, c.code(), c.name(), c.meaning(), c.dataType(), len, prec, c.description());
@@ -827,7 +1010,8 @@ public class DictionaryTools {
                     } catch (IllegalArgumentException ex) {
                         status = "校验失败跳过";
                         skipInvalid++;
-                        warnings.add("第 " + c.rowNumber() + " 行校验失败：" + ex.getMessage());
+                        addBoundedWarning(warnings, omittedWarnings,
+                                "第 " + c.rowNumber() + " 行校验失败：" + ex.getMessage());
                     }
                 }
 
@@ -847,70 +1031,103 @@ public class DictionaryTools {
             }
 
             if (candidates.size() > MAX_PREVIEW_ROWS) {
-                warnings.add("总计 " + candidates.size() + " 行，预览仅展示前 " + MAX_PREVIEW_ROWS + " 行");
+                warnings.add("总计 " + candidates.size() + " 行，预览表格仅展示前 " + MAX_PREVIEW_ROWS + " 行");
+            }
+            if (omittedWarnings[0] > 0) {
+                warnings.add("告警过多，已省略 " + omittedWarnings[0] + " 条告警");
             }
             String summary = "共 " + candidates.size() + " 条：待新增 " + toCreate
                     + " 条，已存在跳过 " + skipExisting + " 条，批次内重复跳过 " + skipDuplicate
-                    + " 条，校验失败跳过 " + skipInvalid + " 条";
+                    + " 条，校验失败跳过 " + skipInvalid + " 条"
+                    + (loadResult.truncated() ? "（文件超限，仅读取前 " + MAX_IMPORT_ROWS + " 行）" : "");
             return new ToolPreview("批量导入数据字典预览", summary, columns, previewRows, warnings);
         }
 
         @Override
         public ToolResult execute(JsonNode args, AgentRunContext ctx) {
-            List<CandidateRow> candidates;
+            LoadResult loadResult;
+            Long defaultDirId;
             try {
-                candidates = loadCandidates(args, ctx);
+                defaultDirId = parseStrictOptionalLong(args, "defaultDirectoryId", "defaultDirectoryId");
+                loadResult = loadCandidates(args, ctx);
             } catch (SecurityException | IllegalArgumentException ex) {
                 return ToolResult.fail(ex.getMessage());
             } catch (IOException ex) {
                 return ToolResult.fail("读取导入文件失败: " + ex.getMessage());
             }
 
+            List<CandidateRow> candidates = loadResult.candidates();
             List<Directory> dirs = dictionaryStore.directories();
+            Set<Long> validDirIds = buildValidDirectoryIds(dirs);
             Map<String, Long> pathToId = buildPathToIdMap(dirs);
-            Long defaultDirId = optionalLong(args, "defaultDirectoryId");
             String defaultDirPath = optionalText(args, "defaultDirectoryPath");
 
             Set<String> existingCodes = new HashSet<>();
             for (Entry e : dictionaryStore.entries()) {
-                existingCodes.add(e.code());
+                existingCodes.add(normalizeCodeKey(e.code()));
             }
             Set<String> seenInBatch = new HashSet<>();
 
+            int createdCount = 0;
+            int skippedCount = 0;
+            int failedCount = 0;
             List<Map<String, Object>> created = new ArrayList<>();
             List<Map<String, Object>> skipped = new ArrayList<>();
             List<Map<String, Object>> failed = new ArrayList<>();
+            boolean[] detailsTruncated = {false};
 
             for (CandidateRow c : candidates) {
-                if (!c.code().isEmpty() && existingCodes.contains(c.code())) {
-                    skipped.add(Map.of("row", c.rowNumber(), "code", c.code(), "reason", "已存在跳过"));
+                String codeKey = normalizeCodeKey(c.code());
+                if (!codeKey.isEmpty() && existingCodes.contains(codeKey)) {
+                    skippedCount++;
+                    addBoundedDetail(skipped, detailsTruncated,
+                            Map.of("row", c.rowNumber(), "code", c.code(), "reason", "已存在跳过"));
                     continue;
                 }
-                if (!c.code().isEmpty() && !seenInBatch.add(c.code())) {
-                    skipped.add(Map.of("row", c.rowNumber(), "code", c.code(), "reason", "批次内重复跳过"));
+                if (!codeKey.isEmpty() && !seenInBatch.add(codeKey)) {
+                    skippedCount++;
+                    addBoundedDetail(skipped, detailsTruncated,
+                            Map.of("row", c.rowNumber(), "code", c.code(), "reason", "批次内重复跳过"));
                     continue;
                 }
                 try {
-                    Long dirId = resolveDirectoryId(c.directoryId(), c.directoryPath(), defaultDirId, defaultDirPath, dirs, pathToId);
+                    Long dirId = resolveDirectoryId(
+                            c.directoryId(), c.rawDirectoryId(), c.directoryPath(),
+                            defaultDirId, defaultDirPath, validDirIds, pathToId);
                     Integer len = parseOptionalIntValue(c.rawLength(), "长度");
                     Integer prec = parseOptionalIntValue(c.rawPrecision(), "精度");
                     Input input = new Input(dirId, c.code(), c.name(), c.meaning(), c.dataType(), len, prec, c.description());
                     long id = dictionaryStore.create(input);
-                    existingCodes.add(c.code());
-                    created.add(Map.of("row", c.rowNumber(), "id", id, "code", c.code(), "name", c.name()));
+                    existingCodes.add(codeKey);
+                    createdCount++;
+                    addBoundedDetail(created, detailsTruncated,
+                            Map.of("row", c.rowNumber(), "id", id, "code", c.code(), "name", c.name()));
                 } catch (IllegalArgumentException ex) {
-                    failed.add(Map.of("row", c.rowNumber(), "code", c.code(), "reason", ex.getMessage()));
+                    failedCount++;
+                    addBoundedDetail(failed, detailsTruncated,
+                            Map.of("row", c.rowNumber(), "code", c.code(), "reason", ex.getMessage()));
                 }
             }
 
             Map<String, Object> data = new LinkedHashMap<>();
-            data.put("createdCount", created.size());
-            data.put("skippedCount", skipped.size());
-            data.put("failedCount", failed.size());
+            data.put("createdCount", createdCount);
+            data.put("skippedCount", skippedCount);
+            data.put("failedCount", failedCount);
             data.put("created", created);
             data.put("skipped", skipped);
             data.put("failed", failed);
-            String summary = "批量导入完成：新增 " + created.size() + " 条，跳过 " + skipped.size() + " 条，失败 " + failed.size() + " 条";
+            if (detailsTruncated[0]) {
+                data.put("detailsTruncated", true);
+            }
+            if (loadResult.truncated()) {
+                data.put("truncated", true);
+                data.put("warning", "文件超过 " + MAX_IMPORT_ROWS + " 行，已截断仅读取前 " + MAX_IMPORT_ROWS + " 行");
+            }
+            String summary = "批量导入完成：新增 " + createdCount + " 条，跳过 " + skippedCount + " 条，失败 " + failedCount + " 条"
+                    + (loadResult.truncated() ? "（注意：文件超过 " + MAX_IMPORT_ROWS + " 行，仅读取前 " + MAX_IMPORT_ROWS + " 行）" : "");
+            if (createdCount == 0 && failedCount > 0) {
+                return new ToolResult(false, summary, data, List.of());
+            }
             return ToolResult.okWithUi(summary, data, REFRESH_DICTIONARY);
         }
     }
@@ -978,18 +1195,22 @@ public class DictionaryTools {
             if (selection.targets().isEmpty()) {
                 return ToolResult.fail("未找到可删除的数据字典: " + String.join("、", selection.missing()));
             }
-            List<Map<String, Object>> deleted = new ArrayList<>();
-            for (Entry e : selection.targets()) {
-                dictionaryStore.delete(e.id());
-                deleted.add(Map.of("id", e.id(), "code", e.code(), "name", e.name()));
-            }
+            List<Map<String, Object>> deleted = transactionTemplate.execute(status -> {
+                List<Map<String, Object>> items = new ArrayList<>(selection.targets().size());
+                for (Entry e : selection.targets()) {
+                    dictionaryStore.delete(e.id());
+                    items.add(Map.of("id", e.id(), "code", e.code(), "name", e.name()));
+                }
+                return items;
+            });
+            List<Map<String, Object>> deletedList = deleted == null ? List.of() : deleted;
             Map<String, Object> data = new LinkedHashMap<>();
-            data.put("deletedCount", deleted.size());
-            data.put("deleted", deleted);
+            data.put("deletedCount", deletedList.size());
+            data.put("deleted", deletedList);
             if (!selection.missing().isEmpty()) {
                 data.put("missing", selection.missing());
             }
-            return ToolResult.okWithUi("已删除 " + deleted.size() + " 条数据字典", data, REFRESH_DICTIONARY);
+            return ToolResult.okWithUi("已删除 " + deletedList.size() + " 条数据字典", data, REFRESH_DICTIONARY);
         }
     }
 }

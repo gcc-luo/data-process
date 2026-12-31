@@ -5,7 +5,6 @@ import com.example.governance.agent.spi.PlatformAgentTool;
 import com.example.governance.agent.spi.RiskLevel;
 import com.example.governance.agent.spi.ToolResult;
 import com.example.governance.masterdata.MasterDataRecordService;
-import com.example.governance.masterdata.MasterDataService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
@@ -59,11 +58,9 @@ public class MasterDataTools {
                     + "},"
                     + "\"required\":[\"objectId\",\"key\",\"values\"]}";
 
-    private final MasterDataService masterDataService;
     private final MasterDataRecordService recordService;
 
-    public MasterDataTools(MasterDataService masterDataService, MasterDataRecordService recordService) {
-        this.masterDataService = masterDataService;
+    public MasterDataTools(MasterDataRecordService recordService) {
         this.recordService = recordService;
     }
 

@@ -8,6 +8,8 @@ import com.example.governance.dataobject.ObjectMetadata;
 import com.example.governance.dataobject.ObjectPreviewService;
 import com.example.governance.dataobject.ObjectStore;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -21,6 +23,11 @@ import java.util.Set;
 /** Data object discovery, preview, and registration tools. */
 @Configuration
 public class DataObjectTools {
+
+    private static final Logger log = LoggerFactory.getLogger(DataObjectTools.class);
+
+    private static final Set<String> ALLOWED_FILTER_OPERATORS = Set.of(
+            "CONTAINS", "STARTS_WITH", "EQ", "NE", "GT", "GTE", "LT", "LTE", "IS_NULL", "NOT_NULL");
 
     private static final String PERMISSION_OBJECT_READ = "datasource.object.read";
     private static final String PERMISSION_OBJECT_PREVIEW = "datasource.object.preview";
@@ -238,12 +245,25 @@ public class DataObjectTools {
             if (args.hasNonNull("filters") && args.get("filters").isArray()) {
                 filters = new ArrayList<>();
                 for (JsonNode f : args.get("filters")) {
-                    if (f != null && f.isObject()) {
-                        filters.add(new ObjectPreviewService.Filter(
-                                optionalText(f, "field"),
-                                optionalText(f, "operator"),
-                                f.hasNonNull("value") ? f.get("value").asText() : null));
+                    if (f == null || !f.isObject()) {
+                        return ToolResult.fail("filters 项必须为 JSON 对象");
                     }
+                    String field = optionalText(f, "field");
+                    String rawOp = optionalText(f, "operator");
+                    if (field == null) {
+                        return ToolResult.fail("筛选条件缺少有效的 field 参数");
+                    }
+                    if (rawOp == null) {
+                        return ToolResult.fail("筛选条件缺少有效的 operator 参数");
+                    }
+                    String operator = rawOp.toUpperCase(Locale.ROOT);
+                    if (!ALLOWED_FILTER_OPERATORS.contains(operator)) {
+                        return ToolResult.fail("不支持的筛选操作符: " + rawOp);
+                    }
+                    filters.add(new ObjectPreviewService.Filter(
+                            field,
+                            operator,
+                            f.hasNonNull("value") ? f.get("value").asText() : null));
                 }
             }
             try {
@@ -259,7 +279,8 @@ public class DataObjectTools {
             } catch (IllegalArgumentException | SecurityException ex) {
                 return ToolResult.fail(ex.getMessage());
             } catch (Exception ex) {
-                return ToolResult.fail("预览数据对象失败: " + ex.getMessage());
+                log.warn("Failed to preview data object {}: {}", objectId, ex.getMessage(), ex);
+                return ToolResult.fail("预览数据对象失败，请检查数据源连接或筛选条件");
             }
         }
     }
