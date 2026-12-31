@@ -12,6 +12,12 @@ import AgentSessionSidebar from './AgentSessionSidebar.vue'
 import AgentChatPanel from './AgentChatPanel.vue'
 
 const NARROW_BREAKPOINT = 1200
+const WIDTH_STORAGE_KEY = 'agent-copilot-width'
+const DEFAULT_DRAWER_WIDTH = 420
+const DEFAULT_SPLIT_WIDTH = 390
+const MIN_PANEL_WIDTH = 360
+const MAX_PANEL_WIDTH = 760
+const KEY_STEP = 16
 
 const props = defineProps({
   topOffset: { type: Number, default: 0 },
@@ -55,9 +61,101 @@ const totalPendingCount = computed(() =>
   allSessions.value.reduce((sum, item) => sum + (Number(item?.pendingCount) || 0), 0),
 )
 
-const panelStyle = computed(() =>
-  props.topOffset > 0 ? { top: `${props.topOffset}px` } : undefined,
+function readStoredWidth() {
+  try {
+    const raw = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY))
+    return Number.isFinite(raw) && raw > 0 ? raw : null
+  } catch {
+    return null
+  }
+}
+
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1440)
+// null = 使用当前模式的默认宽度；drawer 与 split 共用用户拖拽后的宽度
+const customWidth = ref(typeof window !== 'undefined' ? readStoredWidth() : null)
+const dragging = ref(false)
+
+function maxPanelWidth() {
+  return Math.max(Math.min(viewportWidth.value * 0.5, MAX_PANEL_WIDTH), MIN_PANEL_WIDTH)
+}
+
+function clampWidth(value) {
+  const max = Math.min(maxPanelWidth(), viewportWidth.value)
+  const min = Math.min(MIN_PANEL_WIDTH, viewportWidth.value)
+  return Math.round(Math.min(Math.max(value, min), max))
+}
+
+const defaultWidth = computed(() =>
+  effectiveMode.value === 'split' ? DEFAULT_SPLIT_WIDTH : DEFAULT_DRAWER_WIDTH,
 )
+
+const panelWidth = computed(() => {
+  if (customWidth.value === null) return Math.min(defaultWidth.value, viewportWidth.value)
+  return clampWidth(customWidth.value)
+})
+
+const panelStyle = computed(() => {
+  const style = { width: `${panelWidth.value}px` }
+  if (props.topOffset > 0) style.top = `${props.topOffset}px`
+  return style
+})
+
+function persistWidth() {
+  try {
+    if (customWidth.value === null) window.localStorage.removeItem(WIDTH_STORAGE_KEY)
+    else window.localStorage.setItem(WIDTH_STORAGE_KEY, String(customWidth.value))
+  } catch {
+    // localStorage 不可用时仅本次会话生效
+  }
+}
+
+function syncWidthVar() {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  if (effectiveMode.value === 'split') root.style.setProperty('--agent-panel-width', `${panelWidth.value}px`)
+  else root.style.removeProperty('--agent-panel-width')
+}
+
+watch([effectiveMode, panelWidth], syncWidthVar, { immediate: true })
+
+let dragStartX = 0
+let dragStartWidth = 0
+
+function onHandlePointerDown(event) {
+  if (event.button !== undefined && event.button !== 0) return
+  dragging.value = true
+  dragStartX = event.clientX
+  dragStartWidth = panelWidth.value
+  event.currentTarget.setPointerCapture?.(event.pointerId)
+  document.body.classList.add('agent-resizing')
+  event.preventDefault()
+}
+
+function onHandlePointerMove(event) {
+  if (!dragging.value) return
+  customWidth.value = clampWidth(dragStartWidth + (dragStartX - event.clientX))
+}
+
+function endDrag(event) {
+  if (!dragging.value) return
+  dragging.value = false
+  event?.currentTarget?.releasePointerCapture?.(event.pointerId)
+  document.body.classList.remove('agent-resizing')
+  persistWidth()
+}
+
+function resetWidth() {
+  customWidth.value = null
+  persistWidth()
+}
+
+function onHandleKeydown(event) {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  const delta = event.key === 'ArrowLeft' ? KEY_STEP : -KEY_STEP
+  customWidth.value = clampWidth(panelWidth.value + delta)
+  persistWidth()
+}
 
 watch(
   effectiveMode,
@@ -262,6 +360,7 @@ function onGlobalKeydown(event) {
 
 function onResize() {
   isNarrow.value = window.innerWidth < NARROW_BREAKPOINT
+  viewportWidth.value = window.innerWidth
 }
 
 onMounted(() => {
@@ -276,6 +375,8 @@ onBeforeUnmount(() => {
   }
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('resize', onResize)
+  document.body.classList.remove('agent-resizing')
+  document.documentElement.style.removeProperty('--agent-panel-width')
   emit('mode-change', 'closed')
 })
 
@@ -320,8 +421,26 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
         role="complementary"
         aria-label="DataSphere AI 助手"
       >
-        <header class="agent-panel-header">
-          <div class="header-brand">
+        <div
+          class="agent-resize-handle"
+          :class="{ dragging }"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整 AI 助手宽度（左右方向键微调，双击恢复默认）"
+          :aria-valuenow="panelWidth"
+          :aria-valuemin="MIN_PANEL_WIDTH"
+          :aria-valuemax="Math.round(maxPanelWidth())"
+          tabindex="0"
+          title="拖拽调整宽度，双击恢复默认"
+          @pointerdown="onHandlePointerDown"
+          @pointermove="onHandlePointerMove"
+          @pointerup="endDrag"
+          @pointercancel="endDrag"
+          @dblclick="resetWidth"
+          @keydown="onHandleKeydown"
+        ></div>
+        <div v-if="dragging" class="agent-resize-shield" aria-hidden="true"></div>
+        <header class="agent-panel-header">          <div class="header-brand">
             <span class="brand-spark" aria-hidden="true">✦</span>
             <strong>DataSphere AI 助手</strong>
           </div>
@@ -512,13 +631,11 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
 }
 
 .agent-panel.is-drawer {
-  width: min(420px, 100vw);
   box-shadow: -12px 0 36px rgba(15, 23, 42, 0.16);
 }
 
 .agent-panel.is-split {
   top: var(--agent-top-offset, 0px);
-  width: 390px;
   z-index: 30;
   box-shadow: -4px 0 18px rgba(15, 23, 42, 0.06);
 }
@@ -692,6 +809,38 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
 .sidebar-slide-enter-from .sidebar-drawer,
 .sidebar-slide-leave-to .sidebar-drawer {
   transform: translateX(-100%);
+}
+
+.agent-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+  transition: background 0.14s ease;
+}
+
+.agent-resize-handle:hover,
+.agent-resize-handle.dragging,
+.agent-resize-handle:focus-visible {
+  background: rgba(56, 189, 248, 0.55);
+  outline: none;
+}
+
+.agent-resize-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  cursor: col-resize;
+}
+
+:global(body.agent-resizing) {
+  user-select: none;
+  cursor: col-resize;
 }
 
 @media (prefers-reduced-motion: reduce) {

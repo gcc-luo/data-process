@@ -635,7 +635,7 @@ button{font:inherit}
 .mix-top-bar .agent-header-btn:hover{background:rgba(99,102,241,.36);color:#ffffff}
 .mix-top-bar .agent-header-btn.active{background:linear-gradient(135deg,#2563eb 0%,#6366f1 100%);border-color:transparent;color:#ffffff}
 .workspace{transition:margin-right .22s cubic-bezier(.22,1,.36,1)}
-.workspace.agent-split-open{margin-right:390px}
+.workspace.agent-split-open{margin-right:var(--agent-panel-width,390px)}
 .shell.is-mix-layout{--agent-top-offset:clamp(58px,3.4vw,68px)}
 @media(max-width:760px){.shell.is-mix-layout{--agent-top-offset:0px}}
 @media(max-width:1199px){.workspace.agent-split-open{margin-right:0}}
