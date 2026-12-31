@@ -22,6 +22,7 @@ import AskDataModels from './askdata/AskDataModels.vue'
 import AskDataLogs from './askdata/AskDataLogs.vue'
 import { menuIconPath } from './menu-icons.js'
 import NavLayoutDropdown from './NavLayoutDropdown.vue'
+import MenuSearch from './MenuSearch.vue'
 
 const shareToken = ref(
   typeof window !== 'undefined' ? (new URLSearchParams(window.location.search).get('share') || '').trim() : '',
@@ -160,6 +161,9 @@ const sectionLabel = computed(() => sectionItem.value?.label ?? '工作空间')
 const sectionChildren = computed(() => sectionItem.value?.children || [])
 const activeChildLabel = computed(() => sectionChildren.value.find(child => pageKey(child.component) === groupPages.value[section.value])?.label ?? '')
 const pendingMenus = new Set(['overview', 'operations'])
+function onSearchSelect(target) {
+  if (target) void navigateToTarget(target)
+}
 async function loadNavigation() {
   try {
     const response = await fetch('/api/navigation', { credentials: 'same-origin' })
@@ -384,12 +388,13 @@ onMounted(async () => {
         </nav>
       </div>
       <div class="header-actions">
+        <MenuSearch :menus="menu" compact @select="onSearchSelect" />
         <button
           v-if="canUseAgent"
           type="button"
           class="agent-header-btn"
           :class="{ active: agentMode !== 'closed' }"
-          title="AI 助手 · Ctrl+K"
+          title="AI 助手 · Ctrl+I"
           @click="agentCopilot?.toggle()"
         >
           <span aria-hidden="true">✦</span>
@@ -442,12 +447,13 @@ onMounted(async () => {
             <div class="breadcrumbs"><span>工作空间</span><span class="slash">/</span><strong>{{ sectionLabel }}</strong><template v-if="sectionChildren.length"><span class="slash">/</span><strong>{{ activeChildLabel }}</strong></template></div>
           </div>
           <div class="header-actions">
+            <MenuSearch :menus="menu" @select="onSearchSelect" />
             <button
               v-if="canUseAgent"
               type="button"
               class="agent-header-btn"
               :class="{ active: agentMode !== 'closed' }"
-              title="AI 助手 · Ctrl+K"
+              title="AI 助手 · Ctrl+I"
               @click="agentCopilot?.toggle()"
             >
               <span aria-hidden="true">✦</span>

@@ -350,7 +350,7 @@ function onGlobalKeydown(event) {
     !event.shiftKey &&
     !event.altKey &&
     !event.isComposing &&
-    event.key?.toLowerCase() === 'k'
+    event.key?.toLowerCase() === 'i'
   ) {
     if (hasBlockingOverlayOrEditor(event.target)) return
     event.preventDefault()
@@ -389,8 +389,8 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
       v-if="effectiveMode === 'closed'"
       type="button"
       class="agent-fab"
-      title="AI 助手 · Ctrl+K"
-      aria-label="打开 DataSphere AI 助手（Ctrl+K）"
+      title="AI 助手 · Ctrl+I"
+      aria-label="打开 DataSphere AI 助手（Ctrl+I）"
       @click="open('drawer')"
     >
       <span class="fab-glow" aria-hidden="true"></span>
@@ -489,7 +489,7 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
             <button
               type="button"
               class="tool-btn close"
-              title="关闭（Ctrl+K）"
+              title="关闭（Ctrl+I）"
               aria-label="关闭 AI 助手"
               @click="close"
             >
