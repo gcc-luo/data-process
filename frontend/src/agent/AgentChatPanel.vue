@@ -64,6 +64,9 @@ let activeAbortController = null
 let localSeq = 1
 let historyRequestSeq = 0
 let userPinnedBottom = true
+let sendingLock = false
+let skipNextHistoryLoadForId = null
+let dragDepth = 0
 
 const contextLabel = computed(() => {
   const ctx = pageContext.value
@@ -89,20 +92,48 @@ function escapeHtml(text) {
 
 /**
  * Safe escaped Markdown renderer.
- * Always escapes HTML entities BEFORE introducing fixed allowlisted tags.
+ * Strips NUL bytes, escapes HTML entities BEFORE introducing fixed allowlisted tags,
+ * scans fenced code blocks linearly to avoid backtracking, and restores all
+ * placeholders in a single pass.
  */
 function renderSafeMarkdown(raw) {
   if (!raw) return ''
-  let text = escapeHtml(raw).replace(/\r\n/g, '\n')
+  const normalized = String(raw).replace(/\u0000/g, '').replace(/\r\n?/g, '\n')
   const codeBlocks = []
-  text = text.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+  const inlineCodes = []
+
+  // Linearly scan fenced code blocks before escaping text outside them
+  const parts = []
+  let cursor = 0
+  while (cursor < normalized.length) {
+    const openIdx = normalized.indexOf('```', cursor)
+    if (openIdx === -1) {
+      parts.push(escapeHtml(normalized.slice(cursor)))
+      break
+    }
+    if (openIdx > cursor) {
+      parts.push(escapeHtml(normalized.slice(cursor, openIdx)))
+    }
+    const lineEnd = normalized.indexOf('\n', openIdx + 3)
+    const headerEnd = lineEnd === -1 ? normalized.length : lineEnd
+    const rawLang = normalized.slice(openIdx + 3, headerEnd).trim()
+    const lang = /^[a-zA-Z0-9_-]{1,24}$/.test(rawLang) ? rawLang : ''
+    const codeStart = lineEnd === -1 ? normalized.length : lineEnd + 1
+    const closeIdx = normalized.indexOf('```', codeStart)
+    if (closeIdx === -1) {
+      // Unclosed fence: render remainder literally as escaped text without catastrophic backtracking
+      parts.push(escapeHtml(normalized.slice(openIdx)))
+      break
+    }
+    const codeBody = escapeHtml(normalized.slice(codeStart, closeIdx).replace(/\n$/, ''))
     const token = `\u0000CB${codeBlocks.length}\u0000`
     const langTag = lang ? `<span class="md-code-lang">${lang}</span>` : ''
-    codeBlocks.push(`<pre class="md-code-block">${langTag}<code>${code.replace(/\n$/, '')}</code></pre>`)
-    return token
-  })
+    codeBlocks.push(`<pre class="md-code-block">${langTag}<code>${codeBody}</code></pre>`)
+    parts.push(`\n${token}\n`)
+    cursor = closeIdx + 3
+  }
 
-  const inlineCodes = []
+  let text = parts.join('')
   text = text.replace(/`([^`\n]+)`/g, (_, code) => {
     const token = `\u0000IC${inlineCodes.length}\u0000`
     inlineCodes.push(`<code class="md-inline-code">${code}</code>`)
@@ -177,8 +208,9 @@ function renderSafeMarkdown(raw) {
 
   return html
     .join('')
-    .replace(/\u0000CB(\d+)\u0000/g, (_, idx) => codeBlocks[Number(idx)] || '')
-    .replace(/\u0000IC(\d+)\u0000/g, (_, idx) => inlineCodes[Number(idx)] || '')
+    .replace(/\u0000(CB|IC)(\d+)\u0000/g, (_, kind, idx) =>
+      (kind === 'CB' ? codeBlocks : inlineCodes)[Number(idx)] || '',
+    )
 }
 
 function safeJsonParse(raw, fallback = null) {
@@ -464,8 +496,13 @@ watch(
   () => props.sessionId,
   (nextId, prevId) => {
     if (String(nextId ?? '') === String(prevId ?? '')) return
+    if (skipNextHistoryLoadForId !== null && String(nextId) === String(skipNextHistoryLoadForId)) {
+      skipNextHistoryLoadForId = null
+      return
+    }
     if (streaming.value) stopActiveStream(false)
     attachments.value = []
+    messages.value = []
     void loadHistory(nextId)
   },
   { immediate: true },
@@ -546,10 +583,7 @@ function buildSseHandlers(assistantMsg) {
         submitting: false,
       })
       assistantMsg.streaming = false
-      streaming.value = false
-      activeRunId.value = null
       emit('pending-change')
-      emit('session-updated')
       scrollToBottom(true)
     },
     content_delta(data) {
@@ -591,56 +625,60 @@ async function resolveSessionId() {
   if (props.sessionId) return props.sessionId
   if (typeof props.ensureSession === 'function') {
     const id = await props.ensureSession()
+    if (id) skipNextHistoryLoadForId = id
     return id || null
   }
   return null
 }
 
 async function sendMessage(presetText) {
-  if (streaming.value) return
+  if (streaming.value || sendingLock) return
   const text = (typeof presetText === 'string' ? presetText : draft.value).trim()
   if (!text) return
 
+  sendingLock = true
   let targetSessionId = props.sessionId
+  let controller = null
+  let assistantMsg = null
   try {
-    targetSessionId = await resolveSessionId()
-  } catch (err) {
-    ElMessage.error(err?.message || '创建会话失败')
-    return
-  }
-  if (!targetSessionId) {
-    ElMessage.warning('请先新建或选择一个会话')
-    return
-  }
+    try {
+      targetSessionId = await resolveSessionId()
+    } catch (err) {
+      ElMessage.error(err?.message || '创建会话失败')
+      return
+    }
+    if (!targetSessionId) {
+      ElMessage.warning('请先新建或选择一个会话')
+      return
+    }
 
-  const sendingAttachments = [...attachments.value]
-  draft.value = ''
-  attachments.value = []
-  resetTextareaHeight()
+    const sendingAttachments = [...attachments.value]
+    draft.value = ''
+    attachments.value = []
+    resetTextareaHeight()
 
-  const userMsg = {
-    key: nextKey('user'),
-    role: 'USER',
-    content: text,
-    attachments: sendingAttachments,
-    toolSteps: [],
-    previews: [],
-    confirmCards: [],
-    uiActions: [],
-    error: '',
-    streaming: false,
-  }
-  const assistantMsg = createAssistantMessage({ streaming: true })
+    const userMsg = {
+      key: nextKey('user'),
+      role: 'USER',
+      content: text,
+      attachments: sendingAttachments,
+      toolSteps: [],
+      previews: [],
+      confirmCards: [],
+      uiActions: [],
+      error: '',
+      streaming: false,
+    }
+    assistantMsg = createAssistantMessage({ streaming: true })
 
-  messages.value.push(userMsg, assistantMsg)
-  userPinnedBottom = true
-  scrollToBottom(true)
+    messages.value.push(userMsg, assistantMsg)
+    userPinnedBottom = true
+    scrollToBottom(true)
 
-  const controller = new AbortController()
-  activeAbortController = controller
-  streaming.value = true
+    controller = new AbortController()
+    activeAbortController = controller
+    streaming.value = true
 
-  try {
     await streamChat(
       targetSessionId,
       {
@@ -652,6 +690,7 @@ async function sendMessage(presetText) {
       controller.signal,
     )
   } catch (err) {
+    if (!assistantMsg) return
     if (err?.name === 'AbortError') {
       if (!assistantMsg.content && !assistantMsg.error) {
         assistantMsg.content = '已停止生成。'
@@ -660,11 +699,12 @@ async function sendMessage(presetText) {
       assistantMsg.error = err?.message || '发送失败，请稍后重试'
     }
   } finally {
-    assistantMsg.streaming = false
-    streaming.value = false
-    activeRunId.value = null
-    if (activeAbortController === controller) {
+    sendingLock = false
+    if (assistantMsg) assistantMsg.streaming = false
+    if (controller && activeAbortController === controller) {
       activeAbortController = null
+      streaming.value = false
+      activeRunId.value = null
     }
     emit('session-updated')
     scrollToBottom()
@@ -703,17 +743,26 @@ async function handleDecision(card, decision) {
 
   const handlers = buildSseHandlers(assistantMsg)
   const baseToolResult = handlers.tool_result
+  const baseRunError = handlers.run_error
+  let sawError = false
+  let shouldReloadHistory = false
   try {
     await streamDecision(card.actionId, decision, {
       ...handlers,
       tool_result(data) {
         baseToolResult(data)
-        if (decision === 'APPROVE' && data?.ok) {
+        if (data?.ok === false) {
+          sawError = true
+        } else if (decision === 'APPROVE' && data?.ok) {
           card.status = 'EXECUTED'
         }
       },
+      run_error(data) {
+        sawError = true
+        baseRunError(data)
+      },
     }, controller.signal)
-    if (card.status === 'PENDING') {
+    if (card.status === 'PENDING' && !sawError) {
       card.status = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED'
     }
   } catch (err) {
@@ -722,19 +771,29 @@ async function handleDecision(card, decision) {
     } else {
       const msg = err?.message || '操作提交失败'
       assistantMsg.error = msg
-      if (msg.includes('过期')) card.status = 'EXPIRED'
-      else if (err?.status === 409) card.status = 'EXECUTED'
+      if (err?.status === 409) {
+        if (msg.includes('过期')) {
+          card.status = 'EXPIRED'
+        } else {
+          ElMessage.warning(msg || '该操作状态已变更（已处理或已过期）')
+          shouldReloadHistory = true
+        }
+      } else if (msg.includes('过期')) {
+        card.status = 'EXPIRED'
+      }
     }
   } finally {
     card.submitting = false
     assistantMsg.streaming = false
-    streaming.value = false
-    activeRunId.value = null
     if (activeAbortController === controller) {
       activeAbortController = null
+      streaming.value = false
+      activeRunId.value = null
     }
     emit('pending-change')
-    emit('session-updated')
+    if (shouldReloadHistory && props.sessionId) {
+      void loadHistory(props.sessionId)
+    }
     scrollToBottom()
   }
 }
@@ -787,8 +846,21 @@ function onFileChange(event) {
   if (file) void processFileUpload(file)
 }
 
+function onDragEnter() {
+  if (uploading.value || streaming.value) return
+  dragDepth += 1
+  dragActive.value = true
+}
+
+function onDragLeave() {
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) dragActive.value = false
+}
+
 function onDropFiles(event) {
+  dragDepth = 0
   dragActive.value = false
+  if (uploading.value || streaming.value) return
   const file = event.dataTransfer?.files?.[0]
   if (file) void processFileUpload(file)
 }
@@ -834,8 +906,9 @@ onBeforeUnmount(() => {
   <div
     class="agent-chat-panel"
     :class="{ 'is-dragging': dragActive }"
-    @dragover.prevent="dragActive = true"
-    @dragleave.self="dragActive = false"
+    @dragenter.prevent="onDragEnter"
+    @dragover.prevent="dragActive = !uploading && !streaming"
+    @dragleave.prevent="onDragLeave"
     @drop.prevent="onDropFiles"
   >
     <div v-if="dragActive" class="drop-overlay">

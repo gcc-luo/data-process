@@ -11,7 +11,7 @@ import { getPageContext } from './agent-bridge.js'
 import AgentSessionSidebar from './AgentSessionSidebar.vue'
 import AgentChatPanel from './AgentChatPanel.vue'
 
-const NARROW_BREAKPOINT = 960
+const NARROW_BREAKPOINT = 1200
 
 const props = defineProps({
   topOffset: { type: Number, default: 0 },
@@ -23,11 +23,18 @@ const emit = defineEmits(['mode-change'])
 const mode = ref('closed')
 const isNarrow = ref(typeof window !== 'undefined' ? window.innerWidth < NARROW_BREAKPOINT : false)
 const sidebarOpen = ref(false)
-const sessions = ref([])
+const allSessions = ref([])
+const filteredSessions = ref([])
 const sessionsLoading = ref(false)
 const sessionKeyword = ref('')
 const activeSessionId = ref(null)
 let sessionsLoaded = false
+let sessionsRequestSeq = 0
+let refreshTimer = null
+
+const displayedSessions = computed(() =>
+  sessionKeyword.value.trim() ? filteredSessions.value : allSessions.value,
+)
 
 const effectiveMode = computed(() => {
   if (mode.value === 'closed') return 'closed'
@@ -35,12 +42,17 @@ const effectiveMode = computed(() => {
   return mode.value
 })
 
-const activeSession = computed(
-  () => sessions.value.find(item => String(item.id) === String(activeSessionId.value)) || null,
-)
+const activeSession = computed(() => {
+  const id = String(activeSessionId.value)
+  return (
+    allSessions.value.find(item => String(item.id) === id) ||
+    filteredSessions.value.find(item => String(item.id) === id) ||
+    null
+  )
+})
 
 const totalPendingCount = computed(() =>
-  sessions.value.reduce((sum, item) => sum + (Number(item?.pendingCount) || 0), 0),
+  allSessions.value.reduce((sum, item) => sum + (Number(item?.pendingCount) || 0), 0),
 )
 
 const panelStyle = computed(() =>
@@ -56,29 +68,68 @@ watch(
 )
 
 async function loadSessions(keyword = sessionKeyword.value) {
+  const seq = ++sessionsRequestSeq
+  const trimmed = String(keyword || '').trim()
   sessionsLoading.value = true
   try {
-    const res = await listSessions({ keyword: keyword || undefined, page: 1, size: 50 })
+    const res = await listSessions({ keyword: trimmed || undefined, page: 1, size: 50 })
+    if (seq !== sessionsRequestSeq) return
     const items = Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : [])
-    sessions.value = items
-    sessionsLoaded = true
-    if (activeSessionId.value && !items.some(s => String(s.id) === String(activeSessionId.value))) {
-      // Only clear if not searching (avoid dropping active session during filtered view)
-      if (!keyword) activeSessionId.value = items[0]?.id ?? null
-    } else if (!activeSessionId.value && items.length > 0) {
-      activeSessionId.value = items[0].id
+    if (trimmed) {
+      filteredSessions.value = items
+      // Also keep full list hydrated if not loaded yet so pending badge stays accurate
+      if (!allSessions.value.length && !sessionsLoaded) {
+        void loadAllSessionsQuietly()
+      }
+    } else {
+      allSessions.value = items
+      filteredSessions.value = items
+      sessionsLoaded = true
+      if (activeSessionId.value && !items.some(s => String(s.id) === String(activeSessionId.value))) {
+        activeSessionId.value = items[0]?.id ?? null
+      } else if (!activeSessionId.value && items.length > 0) {
+        activeSessionId.value = items[0].id
+      }
     }
   } catch (err) {
+    if (seq !== sessionsRequestSeq) return
     ElMessage.error(err?.message || '加载会话列表失败')
   } finally {
-    sessionsLoading.value = false
+    if (seq === sessionsRequestSeq) sessionsLoading.value = false
   }
+}
+
+async function loadAllSessionsQuietly() {
+  try {
+    const res = await listSessions({ page: 1, size: 50 })
+    const items = Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : [])
+    allSessions.value = items
+    sessionsLoaded = true
+  } catch {
+    // Keep existing list on background refresh failure.
+  }
+}
+
+function refreshSessionsSoon() {
+  if (refreshTimer) return
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null
+    if (sessionKeyword.value.trim()) {
+      void loadAllSessionsQuietly()
+      void loadSessions(sessionKeyword.value)
+    } else {
+      void loadSessions('')
+    }
+  }, 80)
 }
 
 async function ensureSession() {
   if (activeSessionId.value) return activeSessionId.value
   const created = await createSession({ context: getPageContext() || undefined })
-  sessions.value = [created, ...sessions.value.filter(item => item.id !== created.id)]
+  // Invalidate any in-flight listSessions response so it cannot overwrite the newly created session
+  sessionsRequestSeq += 1
+  allSessions.value = [created, ...allSessions.value.filter(item => item.id !== created.id)]
+  if (!sessionKeyword.value.trim()) filteredSessions.value = allSessions.value
   activeSessionId.value = created.id
   return created.id
 }
@@ -86,7 +137,9 @@ async function ensureSession() {
 async function handleCreateSession() {
   try {
     const created = await createSession({ context: getPageContext() || undefined })
-    sessions.value = [created, ...sessions.value.filter(item => item.id !== created.id)]
+    sessionsRequestSeq += 1
+    allSessions.value = [created, ...allSessions.value.filter(item => item.id !== created.id)]
+    if (!sessionKeyword.value.trim()) filteredSessions.value = allSessions.value
     activeSessionId.value = created.id
     sidebarOpen.value = false
   } catch (err) {
@@ -102,6 +155,7 @@ function handleSelectSession(session) {
 async function handleTogglePin(session) {
   try {
     await updateSession(session.id, { pinned: !session.pinned })
+    if (sessionKeyword.value.trim()) void loadAllSessionsQuietly()
     await loadSessions()
   } catch (err) {
     ElMessage.error(err?.message || '更新置顶状态失败')
@@ -111,6 +165,7 @@ async function handleTogglePin(session) {
 async function handleRename({ id, title }) {
   try {
     await updateSession(id, { title })
+    if (sessionKeyword.value.trim()) void loadAllSessionsQuietly()
     await loadSessions()
     ElMessage.success('会话已重命名')
   } catch (err) {
@@ -125,6 +180,7 @@ async function handleDelete(session) {
     if (String(activeSessionId.value) === String(session.id)) {
       activeSessionId.value = null
     }
+    if (sessionKeyword.value.trim()) void loadAllSessionsQuietly()
     await loadSessions()
   } catch (err) {
     ElMessage.error(err?.message || '删除会话失败')
@@ -166,8 +222,38 @@ function toggleDockMode() {
   mode.value = mode.value === 'split' ? 'drawer' : 'split'
 }
 
+function hasBlockingOverlayOrEditor(target) {
+  const el = target instanceof Element ? target : null
+  const active = document.activeElement instanceof Element ? document.activeElement : null
+  if (el?.closest('.monaco-editor') || active?.closest('.monaco-editor')) {
+    return true
+  }
+  const dialogs = document.querySelectorAll('.el-overlay-dialog')
+  for (const overlay of dialogs) {
+    const style = window.getComputedStyle(overlay)
+    const parentOverlay = overlay.closest('.el-overlay')
+    const parentVisible = !parentOverlay || window.getComputedStyle(parentOverlay).display !== 'none'
+    if (
+      parentVisible &&
+      style.display !== 'none' &&
+      style.visibility !== 'hidden' &&
+      overlay.querySelector('.el-dialog')
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 function onGlobalKeydown(event) {
-  if ((event.ctrlKey || event.metaKey) && event.key?.toLowerCase() === 'k') {
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !event.isComposing &&
+    event.key?.toLowerCase() === 'k'
+  ) {
+    if (hasBlockingOverlayOrEditor(event.target)) return
     event.preventDefault()
     toggle()
   }
@@ -183,6 +269,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (refreshTimer) {
+    clearTimeout(refreshTimer)
+    refreshTimer = null
+  }
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('resize', onResize)
   emit('mode-change', 'closed')
@@ -296,7 +386,7 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
               <div class="sidebar-overlay-scrim" @click="sidebarOpen = false"></div>
               <div class="sidebar-drawer">
                 <AgentSessionSidebar
-                  :sessions="sessions"
+                  :sessions="displayedSessions"
                   :active-id="activeSessionId"
                   :loading="sessionsLoading"
                   v-model:keyword="sessionKeyword"
@@ -315,8 +405,8 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
             :session-id="activeSessionId"
             :session-title="activeSession?.title || ''"
             :ensure-session="ensureSession"
-            @session-updated="() => loadSessions()"
-            @pending-change="() => loadSessions()"
+            @session-updated="refreshSessionsSoon"
+            @pending-change="refreshSessionsSoon"
           />
         </div>
       </section>
@@ -327,8 +417,8 @@ defineExpose({ open, close, toggle, setMode, mode, effectiveMode })
 <style scoped>
 .agent-fab {
   position: fixed;
-  right: 22px;
-  bottom: 22px;
+  right: 20px;
+  bottom: 68px;
   z-index: 45;
   width: 52px;
   height: 52px;

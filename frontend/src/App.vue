@@ -638,6 +638,6 @@ button{font:inherit}
 .workspace.agent-split-open{margin-right:390px}
 .shell.is-mix-layout{--agent-top-offset:clamp(58px,3.4vw,68px)}
 @media(max-width:760px){.shell.is-mix-layout{--agent-top-offset:0px}}
-@media(max-width:959px){.workspace.agent-split-open{margin-right:0}}
+@media(max-width:1199px){.workspace.agent-split-open{margin-right:0}}
 @media(prefers-reduced-motion:reduce){.workspace{transition:none}}
 </style>

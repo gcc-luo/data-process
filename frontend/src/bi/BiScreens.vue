@@ -337,9 +337,18 @@ onMounted(() => {
   offAgentUiAction = onUiAction(async action => {
     if (action?.type !== 'refresh' || action?.target !== 'bi-screen') return
     await loadTree()
+    const isEditingTarget =
+      editMode.value &&
+      (action.id === undefined ||
+        action.id === null ||
+        String(current.value?.screenId) === String(action.id))
+    if (isEditingTarget) {
+      ElMessage.info('AI 已更新大屏数据，退出编辑后可查看最新内容')
+      return
+    }
     if (action.id !== undefined && action.id !== null) {
       const matched = rows.value.find(r => String(r.screenId) === String(action.id))
-      if (matched && (!editMode.value || String(current.value?.screenId) === String(action.id))) {
+      if (matched) {
         current.value = matched
         selectedNodeKey.value = matched.id
         selectedFolder.value = matched
