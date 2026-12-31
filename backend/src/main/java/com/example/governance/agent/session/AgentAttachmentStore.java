@@ -8,7 +8,9 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -17,6 +19,10 @@ import static com.example.governance.agent.session.AgentSessionModels.*;
 
 /** User-isolated persistence store for {@code agent_attachments}, plus system cleanup methods. */
 public class AgentAttachmentStore {
+
+    private static final int DEFAULT_EXPIRED_LIMIT = 500;
+    private static final int MAX_EXPIRED_LIMIT = 5000;
+    private static final int DELETE_BATCH_SIZE = 500;
 
     private static final String ATTACHMENT_COLS =
             "id, session_id, user_id, file_name, content_type, file_size, "
@@ -110,24 +116,42 @@ public class AgentAttachmentStore {
         return updated == 1;
     }
 
-    /** System background cleanup: lists all attachments expired at or before {@code now}. */
+    /** System background cleanup: lists up to default limit of attachments expired at or before {@code now}. */
     public List<AgentAttachment> listExpired(Instant now) {
-        Objects.requireNonNull(now, "now");
-        return jdbc.query(
-                "SELECT " + ATTACHMENT_COLS + " FROM agent_attachments WHERE expires_at <= ? ORDER BY id ASC",
-                attachmentMapper(),
-                toTimestamp(now));
+        return listExpired(now, DEFAULT_EXPIRED_LIMIT);
     }
 
-    /** System background cleanup: deletes attachments by IDs. */
+    /** System background cleanup: lists up to {@code limit} attachments expired at or before {@code now}. */
+    public List<AgentAttachment> listExpired(Instant now, int limit) {
+        Objects.requireNonNull(now, "now");
+        int safeLimit = Math.max(1, Math.min(MAX_EXPIRED_LIMIT, limit));
+        return jdbc.query(
+                "SELECT " + ATTACHMENT_COLS + " FROM agent_attachments "
+                        + "WHERE expires_at <= ? ORDER BY id ASC LIMIT ?",
+                attachmentMapper(),
+                toTimestamp(now),
+                safeLimit);
+    }
+
+    /** System background cleanup: deletes non-null, deduplicated attachment IDs in batches of 500. */
     public int deleteByIds(List<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return 0;
         }
-        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
-        return jdbc.update(
-                "DELETE FROM agent_attachments WHERE id IN (" + placeholders + ")",
-                ids.toArray());
+        List<Long> uniqueIds = new ArrayList<>(new LinkedHashSet<>(ids.stream().filter(Objects::nonNull).toList()));
+        if (uniqueIds.isEmpty()) {
+            return 0;
+        }
+        int totalDeleted = 0;
+        for (int from = 0; from < uniqueIds.size(); from += DELETE_BATCH_SIZE) {
+            int to = Math.min(from + DELETE_BATCH_SIZE, uniqueIds.size());
+            List<Long> batch = uniqueIds.subList(from, to);
+            String placeholders = String.join(",", Collections.nCopies(batch.size(), "?"));
+            totalDeleted += jdbc.update(
+                    "DELETE FROM agent_attachments WHERE id IN (" + placeholders + ")",
+                    batch.toArray());
+        }
+        return totalDeleted;
     }
 
     private static RowMapper<AgentAttachment> attachmentMapper() {

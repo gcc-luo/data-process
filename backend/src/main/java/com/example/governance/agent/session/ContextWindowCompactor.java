@@ -3,6 +3,7 @@ package com.example.governance.agent.session;
 import com.example.governance.agent.session.AgentSessionModels.AgentMessage;
 
 import java.util.List;
+import java.util.Objects;
 
 /** Conservative token estimator and context-window compaction planner for mixed Chinese/English text. */
 public class ContextWindowCompactor {
@@ -57,30 +58,53 @@ public class ContextWindowCompactor {
     }
 
     public CompactionPlan planCompaction(String existingSummary, List<AgentMessage> messages, int maxTokens) {
-        List<AgentMessage> safeMessages = messages == null ? List.of() : List.copyOf(messages);
+        List<AgentMessage> safeMessages = messages == null
+                ? List.of()
+                : messages.stream().filter(Objects::nonNull).toList();
         int estimated = estimateTotalTokens(existingSummary, safeMessages);
         boolean needed = maxTokens > 0 && estimated > maxTokens * COMPACTION_THRESHOLD_RATIO;
-        if (!needed || safeMessages.size() <= DEFAULT_KEEP_RECENT) {
-            return new CompactionPlan(needed, estimated, "", safeMessages);
+        if (!needed) {
+            return new CompactionPlan(false, estimated, "", safeMessages);
         }
 
-        int splitIndex = safeMessages.size() - DEFAULT_KEEP_RECENT;
-        List<AgentMessage> older = safeMessages.subList(0, splitIndex);
-        List<AgentMessage> kept = List.copyOf(safeMessages.subList(splitIndex, safeMessages.size()));
+        List<AgentMessage> toSummarize;
+        List<AgentMessage> kept;
+        if (safeMessages.size() > DEFAULT_KEEP_RECENT) {
+            int splitIndex = safeMessages.size() - DEFAULT_KEEP_RECENT;
+            toSummarize = safeMessages.subList(0, splitIndex);
+            kept = List.copyOf(safeMessages.subList(splitIndex, safeMessages.size()));
+        } else if (safeMessages.size() > 1) {
+            int splitIndex = safeMessages.size() - 1;
+            toSummarize = safeMessages.subList(0, splitIndex);
+            kept = List.copyOf(safeMessages.subList(splitIndex, safeMessages.size()));
+        } else {
+            toSummarize = safeMessages;
+            kept = safeMessages;
+        }
 
         StringBuilder sb = new StringBuilder();
         if (existingSummary != null && !existingSummary.isBlank()) {
             sb.append("已有摘要：\n").append(existingSummary.trim()).append("\n\n");
         }
-        for (AgentMessage msg : older) {
-            sb.append('[').append(msg.role()).append("] ");
-            if (msg.content() != null && !msg.content().isBlank()) {
-                sb.append(msg.content().trim());
-            } else if (msg.toolCallsJson() != null && !msg.toolCallsJson().isBlank()) {
-                sb.append(msg.toolCallsJson().trim());
-            }
-            sb.append('\n');
+        for (AgentMessage msg : toSummarize) {
+            appendMessageForSummary(sb, msg);
         }
         return new CompactionPlan(true, estimated, sb.toString().trim(), kept);
+    }
+
+    private static void appendMessageForSummary(StringBuilder sb, AgentMessage msg) {
+        boolean hasContent = msg.content() != null && !msg.content().isBlank();
+        boolean hasToolCalls = msg.toolCallsJson() != null && !msg.toolCallsJson().isBlank();
+        if (!hasContent && !hasToolCalls) {
+            return;
+        }
+        sb.append('[').append(msg.role()).append(']');
+        if (hasContent) {
+            sb.append(' ').append(msg.content().trim());
+        }
+        if (hasToolCalls) {
+            sb.append(" [tool_calls] ").append(msg.toolCallsJson().trim());
+        }
+        sb.append('\n');
     }
 }

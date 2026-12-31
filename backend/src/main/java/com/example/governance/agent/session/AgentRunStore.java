@@ -104,26 +104,46 @@ public class AgentRunStore {
                 .findFirst();
     }
 
+    /**
+     * Transitions a non-terminal run owned by {@code userId} to {@code status}.
+     * Terminal states ({@code COMPLETED}, {@code CANCELLED}, {@code FAILED}) are immutable.
+     * Transitioning back to {@code RUNNING} is only allowed from {@code WAITING_CONFIRM}.
+     */
     public boolean markStatus(long runId, long userId, String status, String errorMsg) {
         String safeStatus = normalizeRunStatus(status);
         int updated;
         if (TERMINAL_RUN_STATUSES.contains(safeStatus)) {
             updated = jdbc.update(
                     "UPDATE agent_runs SET status = ?, error_message = ?, finished_at = ? "
-                            + "WHERE id = ? AND user_id = ?",
+                            + "WHERE id = ? AND user_id = ? AND status NOT IN (?, ?, ?)",
                     safeStatus,
                     errorMsg,
                     toTimestamp(Instant.now()),
                     runId,
-                    userId);
-        } else {
+                    userId,
+                    RUN_COMPLETED,
+                    RUN_CANCELLED,
+                    RUN_FAILED);
+        } else if (RUN_RUNNING.equals(safeStatus)) {
             updated = jdbc.update(
                     "UPDATE agent_runs SET status = ?, error_message = ?, finished_at = NULL "
-                            + "WHERE id = ? AND user_id = ?",
+                            + "WHERE id = ? AND user_id = ? AND status = ?",
                     safeStatus,
                     errorMsg,
                     runId,
-                    userId);
+                    userId,
+                    RUN_WAITING_CONFIRM);
+        } else {
+            updated = jdbc.update(
+                    "UPDATE agent_runs SET status = ?, error_message = ?, finished_at = NULL "
+                            + "WHERE id = ? AND user_id = ? AND status NOT IN (?, ?, ?)",
+                    safeStatus,
+                    errorMsg,
+                    runId,
+                    userId,
+                    RUN_COMPLETED,
+                    RUN_CANCELLED,
+                    RUN_FAILED);
         }
         return updated == 1;
     }

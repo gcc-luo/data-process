@@ -66,15 +66,19 @@ public class AgentSessionStore {
     public PagedSessions list(long userId, String keyword, int page, int size) {
         int safePage = Math.max(1, page);
         int safeSize = Math.max(1, Math.min(MAX_PAGE_SIZE, size));
-        int offset = (safePage - 1) * safeSize;
+        long offset = (long) (safePage - 1) * safeSize;
         Timestamp nowTs = toTimestamp(Instant.now());
 
         StringBuilder where = new StringBuilder("WHERE s.user_id = ?");
         List<Object> filterArgs = new ArrayList<>();
         filterArgs.add(userId);
         if (keyword != null && !keyword.isBlank()) {
-            where.append(" AND LOWER(s.title) LIKE ?");
-            filterArgs.add("%" + keyword.trim().toLowerCase(Locale.ROOT) + "%");
+            String escaped = keyword.trim().toLowerCase(Locale.ROOT)
+                    .replace("!", "!!")
+                    .replace("%", "!%")
+                    .replace("_", "!_");
+            where.append(" AND LOWER(s.title) LIKE ? ESCAPE '!'");
+            filterArgs.add("%" + escaped + "%");
         }
 
         Long totalValue = jdbc.queryForObject(
@@ -82,7 +86,7 @@ public class AgentSessionStore {
                 Long.class,
                 filterArgs.toArray());
         long total = totalValue == null ? 0L : totalValue;
-        if (total == 0L || offset >= total) {
+        if (total == 0L || offset >= total || offset > Integer.MAX_VALUE) {
             return new PagedSessions(List.of(), total, safePage, safeSize);
         }
 
@@ -91,7 +95,7 @@ public class AgentSessionStore {
         queryArgs.add(nowTs);
         queryArgs.addAll(filterArgs);
         queryArgs.add(safeSize);
-        queryArgs.add(offset);
+        queryArgs.add((int) offset);
 
         String sql = SELECT_SESSION_WITH_PENDING
                 + where

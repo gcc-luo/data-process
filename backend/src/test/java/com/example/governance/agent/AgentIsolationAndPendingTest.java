@@ -24,6 +24,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -52,7 +53,7 @@ class AgentIsolationAndPendingTest {
                 + "(1,'alice','h',1,TRUE,'v'),(2,'bob','h',1,TRUE,'v')");
 
         sessionStore = new AgentSessionStore(jdbc);
-        messageStore = new AgentMessageStore(jdbc);
+        messageStore = new AgentMessageStore(jdbc, txManager);
         runStore = new AgentRunStore(jdbc, txManager);
         pendingActionStore = new AgentPendingActionStore(jdbc);
         attachmentStore = new AgentAttachmentStore(jdbc);
@@ -302,5 +303,121 @@ class AgentIsolationAndPendingTest {
         // Existing summary pushes over threshold even with few messages
         String longSummary = "历史摘要".repeat(200);
         assertTrue(compactor.needsCompaction(longSummary, List.of(), 400));
+    }
+
+    @Test
+    void escapesLikeWildcardsAndGuardsPageOffsetOverflow() {
+        sessionStore.create(USER_A, "订单_100% 汇总!", null, null);
+        sessionStore.create(USER_A, "订单A1000 汇总", null, null);
+
+        // Literal '_' and '%' and '!' must not act as wildcards
+        PagedSessions exactMatch = sessionStore.list(USER_A, "_100% 汇总!", 1, 20);
+        assertEquals(1L, exactMatch.total());
+        assertEquals("订单_100% 汇总!", exactMatch.items().get(0).title());
+
+        // Huge page must not overflow int offset or throw SQL error
+        PagedSessions hugePage = sessionStore.list(USER_A, null, Integer.MAX_VALUE, 100);
+        assertEquals(2L, hugePage.total());
+        assertTrue(hugePage.items().isEmpty());
+    }
+
+    @Test
+    void enforcesTerminalRunImmutabilityAndAllowsResumeFromWaitingConfirm() {
+        AgentSession session = sessionStore.create(USER_A, "状态机测试", null, null);
+
+        // WAITING_CONFIRM -> RUNNING is allowed
+        AgentRun r1 = runStore.create(session.id(), USER_A);
+        assertTrue(runStore.markStatus(r1.id(), USER_A, AgentSessionModels.RUN_WAITING_CONFIRM, null));
+        assertTrue(runStore.markStatus(r1.id(), USER_A, AgentSessionModels.RUN_RUNNING, null));
+        assertEquals(AgentSessionModels.RUN_RUNNING, runStore.findById(r1.id(), USER_A).orElseThrow().status());
+
+        // COMPLETED cannot be overwritten or resurrected
+        assertTrue(runStore.markStatus(r1.id(), USER_A, AgentSessionModels.RUN_COMPLETED, null));
+        assertFalse(runStore.markStatus(r1.id(), USER_A, AgentSessionModels.RUN_FAILED, "late error"));
+        assertFalse(runStore.markStatus(r1.id(), USER_A, AgentSessionModels.RUN_WAITING_CONFIRM, null));
+        assertFalse(runStore.markStatus(r1.id(), USER_A, AgentSessionModels.RUN_RUNNING, null));
+        assertEquals(AgentSessionModels.RUN_COMPLETED, runStore.findById(r1.id(), USER_A).orElseThrow().status());
+
+        // CANCELLED cannot be overwritten
+        AgentRun r2 = runStore.create(session.id(), USER_A);
+        assertTrue(runStore.markStatus(r2.id(), USER_A, AgentSessionModels.RUN_CANCELLED, "user cancelled"));
+        assertFalse(runStore.markStatus(r2.id(), USER_A, AgentSessionModels.RUN_COMPLETED, null));
+        assertFalse(runStore.markStatus(r2.id(), USER_A, AgentSessionModels.RUN_RUNNING, null));
+        assertEquals(AgentSessionModels.RUN_CANCELLED, runStore.findById(r2.id(), USER_A).orElseThrow().status());
+
+        // FAILED cannot be overwritten
+        AgentRun r3 = runStore.create(session.id(), USER_A);
+        assertTrue(runStore.markStatus(r3.id(), USER_A, AgentSessionModels.RUN_FAILED, "boom"));
+        assertFalse(runStore.markStatus(r3.id(), USER_A, AgentSessionModels.RUN_COMPLETED, null));
+        assertFalse(runStore.markStatus(r3.id(), USER_A, AgentSessionModels.RUN_RUNNING, null));
+        assertEquals(AgentSessionModels.RUN_FAILED, runStore.findById(r3.id(), USER_A).orElseThrow().status());
+    }
+
+    @Test
+    void deletesOverFiveHundredAttachmentsWithNullsAndDuplicatesInBatches() {
+        Instant now = Instant.now();
+        Instant past = now.minus(Duration.ofMinutes(10));
+        List<Long> idsWithNullAndDupes = new ArrayList<>();
+        List<Long> createdIds = new ArrayList<>();
+        for (int i = 0; i < 505; i++) {
+            AgentAttachment att = attachmentStore.create(
+                    null, USER_A, "expired-" + i + ".txt", "text/plain", 1L,
+                    "/tmp/expired-" + i + ".txt", null, past);
+            createdIds.add(att.id());
+            idsWithNullAndDupes.add(att.id());
+            if (i % 100 == 0) {
+                idsWithNullAndDupes.add(null);
+                idsWithNullAndDupes.add(att.id());
+            }
+        }
+
+        // listExpired(now, limit) respects limit
+        assertEquals(200, attachmentStore.listExpired(now, 200).size());
+        assertEquals(500, attachmentStore.listExpired(now).size());
+
+        // deleteByIds handles nulls, duplicates, and >500 batching
+        assertEquals(0, attachmentStore.deleteByIds(Arrays.asList(null, null)));
+        int deleted = attachmentStore.deleteByIds(idsWithNullAndDupes);
+        assertEquals(505, deleted);
+        assertTrue(attachmentStore.listExpired(now).isEmpty());
+        assertTrue(attachmentStore.findById(createdIds.get(504), USER_A).isEmpty());
+    }
+
+    @Test
+    void handlesCompactorEdgeCasesWithNullsFewMessagesToolCallsAndSummaryOnly() {
+        var compactor = new ContextWindowCompactor();
+
+        // 1. Filters null messages and includes both content and toolCallsJson in summary text
+        List<AgentMessage> withNulls = Arrays.asList(
+                null,
+                new AgentMessage(1L, 1L, USER_A, null, AgentSessionModels.ROLE_USER, "请查询", null, null, null, null, Instant.now()),
+                new AgentMessage(2L, 1L, USER_A, null, AgentSessionModels.ROLE_ASSISTANT, "正在调用工具", "{\"name\":\"list_sources\"}", null, null, null, Instant.now()),
+                null,
+                new AgentMessage(3L, 1L, USER_A, null, AgentSessionModels.ROLE_TOOL, "返回3条", null, null, null, null, Instant.now())
+        );
+        CompactionPlan fewPlan = compactor.planCompaction("旧摘要内容", withNulls, 40);
+        assertTrue(fewPlan.needed());
+        assertFalse(fewPlan.textToSummarize().isBlank());
+        assertEquals(1, fewPlan.keptMessages().size());
+        assertEquals(3L, fewPlan.keptMessages().get(0).id());
+        assertTrue(fewPlan.textToSummarize().contains("旧摘要内容"));
+        assertTrue(fewPlan.textToSummarize().contains("正在调用工具"));
+        assertTrue(fewPlan.textToSummarize().contains("list_sources"));
+
+        // 2. Single oversized message still produces non-empty textToSummarize
+        AgentMessage singleLarge = new AgentMessage(
+                10L, 1L, USER_A, null, AgentSessionModels.ROLE_USER,
+                "超长文本".repeat(60), null, null, null, null, Instant.now());
+        CompactionPlan singlePlan = compactor.planCompaction(null, List.of(singleLarge), 50);
+        assertTrue(singlePlan.needed());
+        assertEquals(1, singlePlan.keptMessages().size());
+        assertTrue(singlePlan.textToSummarize().contains("超长文本"));
+
+        // 3. Empty messages + oversized existingSummary still produces non-empty textToSummarize
+        String longSummary = "压缩摘要".repeat(80);
+        CompactionPlan summaryOnlyPlan = compactor.planCompaction(longSummary, List.of(), 50);
+        assertTrue(summaryOnlyPlan.needed());
+        assertTrue(summaryOnlyPlan.keptMessages().isEmpty());
+        assertTrue(summaryOnlyPlan.textToSummarize().contains("压缩摘要"));
     }
 }

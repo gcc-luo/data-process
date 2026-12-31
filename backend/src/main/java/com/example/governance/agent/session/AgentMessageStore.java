@@ -4,6 +4,8 @@ import com.example.governance.agent.session.AgentSessionModels.AgentMessage;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
@@ -25,9 +27,11 @@ public class AgentMessageStore {
                     + "attachments_json, cards_json, token_usage_json, created_at";
 
     private final JdbcTemplate jdbc;
+    private final TransactionTemplate tx;
 
-    public AgentMessageStore(JdbcTemplate jdbc) {
+    public AgentMessageStore(JdbcTemplate jdbc, PlatformTransactionManager txManager) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
+        this.tx = new TransactionTemplate(Objects.requireNonNull(txManager, "txManager"));
     }
 
     public AgentMessage append(
@@ -41,63 +45,73 @@ public class AgentMessageStore {
             String cardsJson,
             String tokenUsageJson) {
         String safeRole = normalizeRole(role);
-        Integer sessionOwned = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM agent_sessions WHERE id = ? AND user_id = ?",
-                Integer.class,
-                sessionId,
-                userId);
-        if (sessionOwned == null || sessionOwned == 0) {
-            throw new IllegalArgumentException("会话不存在或无权访问");
-        }
-        if (runId != null) {
-            Integer runOwned = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM agent_runs WHERE id = ? AND session_id = ? AND user_id = ?",
+        AgentMessage saved = tx.execute(status -> {
+            Integer sessionOwned = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM agent_sessions WHERE id = ? AND user_id = ?",
                     Integer.class,
-                    runId,
                     sessionId,
                     userId);
-            if (runOwned == null || runOwned == 0) {
-                throw new IllegalArgumentException("运行记录不存在或无权访问");
+            if (sessionOwned == null || sessionOwned == 0) {
+                throw new IllegalArgumentException("会话不存在或无权访问");
             }
+            if (runId != null) {
+                Integer runOwned = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM agent_runs WHERE id = ? AND session_id = ? AND user_id = ?",
+                        Integer.class,
+                        runId,
+                        sessionId,
+                        userId);
+                if (runOwned == null || runOwned == 0) {
+                    throw new IllegalArgumentException("运行记录不存在或无权访问");
+                }
+            }
+
+            Timestamp nowTs = toTimestamp(Instant.now());
+            var keyHolder = new GeneratedKeyHolder();
+            jdbc.update(con -> {
+                PreparedStatement ps = con.prepareStatement(
+                        "INSERT INTO agent_messages(session_id, user_id, run_id, role, content, "
+                                + "tool_calls_json, attachments_json, cards_json, token_usage_json, created_at) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        new String[]{"id"});
+                ps.setLong(1, sessionId);
+                ps.setLong(2, userId);
+                setNullableLong(ps, 3, runId);
+                ps.setString(4, safeRole);
+                setNullableClob(ps, 5, content);
+                setNullableClob(ps, 6, toolCallsJson);
+                setNullableClob(ps, 7, attachmentsJson);
+                setNullableClob(ps, 8, cardsJson);
+                setNullableClob(ps, 9, tokenUsageJson);
+                ps.setTimestamp(10, nowTs);
+                return ps;
+            }, keyHolder);
+            long id = extractGeneratedId(keyHolder, "保存 AI 助手消息失败：未返回主键");
+
+            jdbc.update(
+                    "UPDATE agent_sessions "
+                            + "SET last_message_at = GREATEST(COALESCE(last_message_at, ?), ?), "
+                            + "    updated_at = GREATEST(updated_at, ?) "
+                            + "WHERE id = ? AND user_id = ?",
+                    nowTs,
+                    nowTs,
+                    nowTs,
+                    sessionId,
+                    userId);
+
+            return jdbc.query(
+                            "SELECT " + MESSAGE_COLS + " FROM agent_messages WHERE id = ? AND user_id = ?",
+                            messageMapper(),
+                            id,
+                            userId)
+                    .stream()
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException("保存 AI 助手消息后回查失败"));
+        });
+        if (saved == null) {
+            throw new IllegalStateException("保存 AI 助手消息失败");
         }
-
-        Timestamp nowTs = toTimestamp(Instant.now());
-        var keyHolder = new GeneratedKeyHolder();
-        jdbc.update(con -> {
-            PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO agent_messages(session_id, user_id, run_id, role, content, "
-                            + "tool_calls_json, attachments_json, cards_json, token_usage_json, created_at) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    new String[]{"id"});
-            ps.setLong(1, sessionId);
-            ps.setLong(2, userId);
-            setNullableLong(ps, 3, runId);
-            ps.setString(4, safeRole);
-            setNullableClob(ps, 5, content);
-            setNullableClob(ps, 6, toolCallsJson);
-            setNullableClob(ps, 7, attachmentsJson);
-            setNullableClob(ps, 8, cardsJson);
-            setNullableClob(ps, 9, tokenUsageJson);
-            ps.setTimestamp(10, nowTs);
-            return ps;
-        }, keyHolder);
-        long id = extractGeneratedId(keyHolder, "保存 AI 助手消息失败：未返回主键");
-
-        jdbc.update(
-                "UPDATE agent_sessions SET last_message_at = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-                nowTs,
-                nowTs,
-                sessionId,
-                userId);
-
-        return jdbc.query(
-                        "SELECT " + MESSAGE_COLS + " FROM agent_messages WHERE id = ? AND user_id = ?",
-                        messageMapper(),
-                        id,
-                        userId)
-                .stream()
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("保存 AI 助手消息后回查失败"));
+        return saved;
     }
 
     /**
