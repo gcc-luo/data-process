@@ -12,7 +12,11 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,17 +35,22 @@ public class DynamicChatModelFactory {
 
     private final AskDataModelStore modelStore;
     private final Function<Long, ChatModel> testProvider;
-    private final ConcurrentHashMap<String, ChatModel> cache = new ConcurrentHashMap<>();
+    private final HttpClient sharedHttpClient;
+    private final ConcurrentHashMap<Long, CachedModel> cache = new ConcurrentHashMap<>();
 
     public DynamicChatModelFactory(AskDataModelStore modelStore) {
         this.modelStore = Objects.requireNonNull(modelStore, "modelStore");
         this.testProvider = null;
+        this.sharedHttpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(15))
+                .build();
     }
 
     /** Test constructor allowing injection of stub/mock {@link ChatModel} instances. */
     public DynamicChatModelFactory(Function<Long, ChatModel> testProvider) {
         this.modelStore = null;
         this.testProvider = Objects.requireNonNull(testProvider, "testProvider");
+        this.sharedHttpClient = null;
     }
 
     public ChatModel resolveChatModel(Long modelId) {
@@ -79,17 +88,15 @@ public class DynamicChatModelFactory {
         }
 
         String updatedAt = viewOpt.map(ModelView::updatedAt).orElse("");
-        String cacheKey = runtime.id() + ":" + (updatedAt == null ? "" : updatedAt);
-        ChatModel cached = cache.get(cacheKey);
-        if (cached != null) {
-            return cached;
-        }
+        String fingerprint = computeFingerprint(runtime, updatedAt);
 
-        ChatModel built = buildOpenAiChatModel(runtime);
-        String prefix = runtime.id() + ":";
-        cache.keySet().removeIf(k -> k.startsWith(prefix) && !k.equals(cacheKey));
-        cache.put(cacheKey, built);
-        return built;
+        CachedModel entry = cache.compute(runtime.id(), (id, existing) -> {
+            if (existing != null && fingerprint.equals(existing.fingerprint())) {
+                return existing;
+            }
+            return new CachedModel(fingerprint, buildOpenAiChatModel(runtime));
+        });
+        return entry.model();
     }
 
     public int resolveMaxContextTokens(Long modelId) {
@@ -112,13 +119,33 @@ public class DynamicChatModelFactory {
         cache.clear();
     }
 
+    static String computeFingerprint(RuntimeModel runtime, String updatedAt) {
+        String safeUpdatedAt = updatedAt == null ? "" : updatedAt;
+        String safeBaseUrl = runtime.baseUrl() == null ? "" : runtime.baseUrl().trim();
+        String safeModelName = runtime.modelName() == null ? "" : runtime.modelName().trim();
+        String apiKeyHash = sha256Hex(runtime.apiKey() == null ? "" : runtime.apiKey().trim());
+        return safeUpdatedAt
+                + "|" + safeBaseUrl
+                + "|" + safeModelName
+                + "|" + runtime.temperature()
+                + "|" + runtime.maxTokens()
+                + "|" + runtime.timeoutSeconds()
+                + "|" + apiKeyHash;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(md.digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 不可用", ex);
+        }
+    }
+
     private ChatModel buildOpenAiChatModel(RuntimeModel runtime) {
         String normalizedBaseUrl = normalizeBaseUrl(runtime.baseUrl());
         Duration timeout = Duration.ofSeconds(Math.max(5, Math.min(300, runtime.timeoutSeconds())));
-        HttpClient jdkClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(Math.min(15, timeout.toSeconds())))
-                .build();
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(jdkClient);
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(sharedHttpClient);
         requestFactory.setReadTimeout(timeout);
 
         RestClient.Builder restClientBuilder = RestClient.builder().requestFactory(requestFactory);
@@ -156,4 +183,6 @@ public class DynamicChatModelFactory {
         }
         return normalized;
     }
+
+    private record CachedModel(String fingerprint, ChatModel model) {}
 }

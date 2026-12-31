@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.LinkedList;
@@ -33,6 +34,9 @@ import java.util.regex.Pattern;
  * {@link AgentRunStore#saveCheckpoint(long, long, String)}, enforcing strict SQL-level ownership checks.
  */
 public class MysqlCheckpointSaver implements BaseCheckpointSaver {
+
+    public static final int MAX_CHECKPOINTS = 5;
+    public static final int MAX_CHECKPOINT_BYTES = 4 * 1024 * 1024;
 
     private static final int ENVELOPE_VERSION = 1;
     private static final Pattern THREAD_ID_PATTERN = Pattern.compile("^user:(\\d+):run:(\\d+)$");
@@ -131,6 +135,9 @@ public class MysqlCheckpointSaver implements BaseCheckpointSaver {
             } else {
                 checkpoints.push(checkpoint);
             }
+            while (checkpoints.size() > MAX_CHECKPOINTS) {
+                checkpoints.removeLast();
+            }
             saveEnvelope(owner.runId(), owner.userId(), owner.threadId(), checkpoints, data.meta());
             return config.withCheckPointId(checkpoint.getId());
         }
@@ -193,7 +200,7 @@ public class MysqlCheckpointSaver implements BaseCheckpointSaver {
             }
             JsonNode meta = root.hasNonNull("meta") ? root.get("meta") : null;
             return new EnvelopeData(checkpoints, meta);
-        } catch (IOException | ClassNotFoundException ex) {
+        } catch (IOException | ClassNotFoundException | IllegalArgumentException ex) {
             throw new IllegalStateException("反序列化运行检查点失败（runId=" + runId + "）", ex);
         }
     }
@@ -226,7 +233,15 @@ public class MysqlCheckpointSaver implements BaseCheckpointSaver {
                 item.put("stateBase64", encodeState(cp.getState()));
             }
             String json = objectMapper.writeValueAsString(root);
-            runStore.saveCheckpoint(runId, userId, json);
+            int byteSize = json.getBytes(StandardCharsets.UTF_8).length;
+            if (byteSize > MAX_CHECKPOINT_BYTES) {
+                throw new IllegalStateException(
+                        "运行检查点超出大小上限（" + byteSize + " > " + MAX_CHECKPOINT_BYTES + " 字节）");
+            }
+            boolean saved = runStore.saveCheckpoint(runId, userId, json);
+            if (!saved) {
+                throw new IllegalStateException("保存运行检查点失败（runId=" + runId + "）");
+            }
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("序列化运行检查点 JSON 失败（runId=" + runId + "）", ex);
         } catch (IOException ex) {

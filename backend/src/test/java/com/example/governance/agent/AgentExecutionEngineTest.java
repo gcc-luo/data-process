@@ -1,5 +1,7 @@
 package com.example.governance.agent;
 
+import com.alibaba.cloud.ai.graph.RunnableConfig;
+import com.alibaba.cloud.ai.graph.checkpoint.Checkpoint;
 import com.example.governance.agent.runtime.AgentEventSink;
 import com.example.governance.agent.runtime.AgentExecutionEngine;
 import com.example.governance.agent.runtime.DynamicChatModelFactory;
@@ -21,6 +23,9 @@ import com.example.governance.agent.spi.PlatformAgentTool;
 import com.example.governance.agent.spi.RiskLevel;
 import com.example.governance.agent.spi.ToolPreview;
 import com.example.governance.agent.spi.ToolResult;
+import com.example.governance.askdata.model.AskDataModelModels.SaveModelRequest;
+import com.example.governance.askdata.model.AskDataModelStore;
+import com.example.governance.assets.CredentialCipher;
 import com.example.governance.security.AuditLog;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -41,6 +46,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import reactor.core.publisher.Flux;
 
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +69,8 @@ class AgentExecutionEngineTest {
     private static final String PERM_DELETE = "datasource.delete";
 
     private ObjectMapper objectMapper;
+    private JdbcTemplate jdbc;
+    private DataSourceTransactionManager txManager;
     private AgentSessionStore sessionStore;
     private AgentMessageStore messageStore;
     private AgentRunStore runStore;
@@ -85,8 +93,8 @@ class AgentExecutionEngineTest {
     void setUp() {
         var db = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
         Flyway.configure().locations("classpath:db/migration").dataSource(db).load().migrate();
-        var jdbc = new JdbcTemplate(db);
-        var txManager = new DataSourceTransactionManager(db);
+        jdbc = new JdbcTemplate(db);
+        txManager = new DataSourceTransactionManager(db);
 
         jdbc.update("INSERT INTO departments(id,name) VALUES (1,'研发部')");
         jdbc.update("INSERT INTO users(id,username,password_hash,department_id,enabled,security_version) VALUES "
@@ -464,6 +472,160 @@ class AgentExecutionEngineTest {
         assertTrue(resumeSink.eventNames().contains("run_error"));
     }
 
+    @Test
+    void jsonFallbackParsesWrappedJsonAndStringArgsWithoutDoubleStepCount() {
+        AtomicInteger callSeq = new AtomicInteger();
+        modelBehavior = prompt -> {
+            int n = callSeq.incrementAndGet();
+            if (n == 1) {
+                throw new RuntimeException("This model does not support tools");
+            }
+            if (n == 2) {
+                return textResponse("好的，我先查询数据源：{\"tool\":\"assets.list_sources\",\"args\":\"{}\"} 请稍候。");
+            }
+            return textResponse("查询完毕：{\"final\":\"当前共 2 个数据源。\"}");
+        };
+
+        AgentSession session = sessionStore.create(USER_A, "JSON降级测试", null, null);
+        RecordingSink sink = new RecordingSink();
+
+        AgentRun run = engine.startRun(
+                session.id(),
+                USER_A,
+                "alice",
+                "查一下数据源",
+                Set.of(PERM_COPILOT),
+                Map.of(),
+                List.of(),
+                null,
+                sink);
+
+        assertTrue(sink.awaitEvent("run_completed", 10), "events: " + sink.eventNames());
+        assertEquals(1, readToolCalls.get());
+        AgentRun finished = runStore.findById(run.id(), USER_A).orElseThrow();
+        assertEquals(AgentSessionModels.RUN_COMPLETED, finished.status());
+        assertEquals(1, finished.stepCount(), "JSON fallback must not double-increment step_count");
+    }
+
+    @Test
+    void dynamicChatModelFactoryInvalidatesOnSameSecondFingerprintChange() {
+        String key = Base64.getEncoder().encodeToString(new byte[32]);
+        AskDataModelStore modelStore = new AskDataModelStore(jdbc, txManager, new CredentialCipher(key));
+        long modelId = modelStore.create(new SaveModelRequest(
+                "测试模型", "CHAT", "CUSTOM", "https://example.com/v1", "gpt-test-1",
+                "sk-initial-secret", null, 0.2, 2048, 30, 6, 0.35, true), USER_A);
+
+        DynamicChatModelFactory factory = new DynamicChatModelFactory(modelStore);
+        ChatModel first = factory.resolveChatModel(modelId);
+        ChatModel second = factory.resolveChatModel(modelId);
+        assertSame(first, second, "Unchanged model configuration must reuse cached instance");
+
+        // Update within the same second (changing apiKey and modelName without relying on timestamp granularity)
+        modelStore.update(modelId, new SaveModelRequest(
+                "测试模型", "CHAT", "CUSTOM", "https://example.com/v1", "gpt-test-2",
+                "sk-rotated-secret", null, 0.2, 2048, 30, 6, 0.35, true));
+        ChatModel third = factory.resolveChatModel(modelId);
+        assertNotSame(first, third, "Config fingerprint change must invalidate cache even within same second");
+    }
+
+    @Test
+    void mysqlCheckpointSaverRejectsCorruptedBase64CapsHistoryAndOversizedState() throws Exception {
+        AgentSession session = sessionStore.create(USER_A, "检查点测试", null, null);
+        AgentRun run = runStore.create(session.id(), USER_A);
+        String threadId = MysqlCheckpointSaver.threadIdFor(run.id(), USER_A);
+        RunnableConfig cfg = RunnableConfig.builder().threadId(threadId).build();
+
+        // Cap at MAX_CHECKPOINTS (5)
+        for (int i = 1; i <= 7; i++) {
+            Checkpoint cp = Checkpoint.builder()
+                    .id("cp-" + i)
+                    .nodeId("model")
+                    .nextNodeId("tool")
+                    .state(Map.of("seq", i))
+                    .build();
+            checkpointSaver.put(cfg, cp);
+        }
+        assertEquals(MysqlCheckpointSaver.MAX_CHECKPOINTS, checkpointSaver.list(cfg).size());
+        assertEquals("cp-7", checkpointSaver.get(cfg).orElseThrow().getId());
+
+        // Oversized checkpoint (> 4MB) must be rejected
+        String huge = "x".repeat(MysqlCheckpointSaver.MAX_CHECKPOINT_BYTES + 1024);
+        Checkpoint oversized = Checkpoint.builder()
+                .id("cp-huge")
+                .nodeId("model")
+                .nextNodeId("tool")
+                .state(Map.of("blob", huge))
+                .build();
+        assertThrows(IllegalStateException.class, () -> checkpointSaver.put(cfg, oversized));
+
+        // Corrupted Base64 must fail loudly with IllegalStateException
+        runStore.saveCheckpoint(run.id(), USER_A,
+                "{\"version\":1,\"threadId\":\"" + threadId + "\","
+                        + "\"checkpoints\":[{\"id\":\"bad\",\"stateBase64\":\"!!!not-base64!!!\"}]}");
+        assertThrows(IllegalStateException.class, () -> checkpointSaver.get(cfg));
+    }
+
+    @Test
+    void redactsNestedSensitiveArgsInAuditEventsAndMessages() throws Exception {
+        String sensitiveArgs = "{\"name\":\"核心\","
+                + "\"x-api-key\":\"sk-top-secret\","
+                + "\"jdbcUrl\":\"jdbc:mysql://user:pass@db/app\","
+                + "\"nested\":{\"password\":\"p@ss\",\"Authorization\":\"Bearer xyz\"},"
+                + "\"normalField\":\"visible\"}";
+        modelBehavior = prompt -> {
+            if (hasToolResponse(prompt, "assets.create_tag")) {
+                return textResponse("已创建。");
+            }
+            return toolCallResponse("call-redact-1", "assets.create_tag", sensitiveArgs);
+        };
+
+        AgentSession session = sessionStore.create(USER_A, "脱敏测试", null, null);
+        RecordingSink sink = new RecordingSink();
+
+        engine.startRun(
+                session.id(),
+                USER_A,
+                "alice",
+                "创建带参数的标签",
+                Set.of(PERM_COPILOT),
+                Map.of(),
+                List.of(),
+                null,
+                sink);
+
+        assertTrue(sink.awaitEvent("run_completed", 10));
+
+        // Check AuditLog redaction
+        List<AuditLog.Event> auditEvents = auditLog.list("agent.tool.assets.create_tag", null, 5);
+        assertFalse(auditEvents.isEmpty());
+        String auditMsg = auditEvents.get(0).message();
+        assertFalse(auditMsg.contains("sk-top-secret"), auditMsg);
+        assertFalse(auditMsg.contains("jdbc:mysql"), auditMsg);
+        assertFalse(auditMsg.contains("p@ss"), auditMsg);
+        assertFalse(auditMsg.contains("Bearer xyz"), auditMsg);
+
+        // Check SSE tool_start redaction
+        String toolStartJson = objectMapper.writeValueAsString(sink.payloadFor("tool_start"));
+        assertFalse(toolStartJson.contains("sk-top-secret"), toolStartJson);
+        assertFalse(toolStartJson.contains("jdbc:mysql"), toolStartJson);
+        assertFalse(toolStartJson.contains("p@ss"), toolStartJson);
+        assertFalse(toolStartJson.contains("Bearer xyz"), toolStartJson);
+        assertTrue(toolStartJson.contains("visible"), toolStartJson);
+
+        // Check persisted agent_messages.tool_calls_json redaction
+        AgentMessage toolMsg = messageStore.listBySession(session.id(), USER_A, null, 20).stream()
+                .filter(m -> AgentSessionModels.ROLE_TOOL.equals(m.role()))
+                .findFirst()
+                .orElseThrow();
+        String toolCallsJson = toolMsg.toolCallsJson();
+        assertNotNull(toolCallsJson);
+        assertFalse(toolCallsJson.contains("sk-top-secret"), toolCallsJson);
+        assertFalse(toolCallsJson.contains("jdbc:mysql"), toolCallsJson);
+        assertFalse(toolCallsJson.contains("p@ss"), toolCallsJson);
+        assertFalse(toolCallsJson.contains("Bearer xyz"), toolCallsJson);
+        assertTrue(toolCallsJson.contains("visible"), toolCallsJson);
+    }
+
     private static boolean hasToolResponse(Prompt prompt, String toolName) {
         if (prompt == null || prompt.getInstructions() == null) {
             return false;
@@ -507,6 +669,15 @@ class AgentExecutionEngineTest {
                 names.add(r.event());
             }
             return Collections.unmodifiableList(names);
+        }
+
+        Object payloadFor(String eventName) {
+            for (EventRecord r : events) {
+                if (eventName.equals(r.event())) {
+                    return r.payload();
+                }
+            }
+            return null;
         }
 
         boolean awaitEvent(String eventName, int timeoutSeconds) {

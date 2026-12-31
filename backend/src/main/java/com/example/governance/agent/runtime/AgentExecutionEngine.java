@@ -47,6 +47,7 @@ import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
@@ -55,10 +56,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import reactor.core.publisher.Flux;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -70,6 +69,9 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -77,7 +79,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * Isolated execution engine for the AI Agent Copilot.
  * Orchestrates Spring AI Alibaba {@link ReactAgent}, Human-in-the-Loop confirmation,
- * MySQL-backed checkpoints, context compaction, JSON ReAct fallback, cancellation, and audit logging.
+ * MySQL-backed checkpoints, context compaction, JSON ReAct fallback, cancellation,
+ * timeout watchdog, and redacted audit logging.
  */
 public class AgentExecutionEngine implements DisposableBean {
 
@@ -88,10 +91,14 @@ public class AgentExecutionEngine implements DisposableBean {
     private static final int EXECUTOR_THREADS = 16;
     private static final int RECENT_MESSAGE_LIMIT = 40;
     private static final int AUDIT_SUMMARY_MAX = 220;
+    private static final String MULTI_ACTION_REJECT_REASON =
+            "每次仅支持确认一个高危操作，请逐个重新发起";
 
-    private static final Set<String> SENSITIVE_KEYS = Set.of(
-            "password", "passwd", "pwd", "secret", "token", "apikey", "api_key",
-            "authorization", "credential", "privatekey", "private_key", "accesskey", "access_key");
+    private static final Set<String> SENSITIVE_KEYS_NORMALIZED = Set.of(
+            "password", "passwd", "pwd", "secret", "token",
+            "apikey", "accesskey", "privatekey", "authheader",
+            "passphrase", "bearer", "cookie", "signature",
+            "jdbcurl", "connectionstring", "authorization", "credential");
 
     private final DynamicChatModelFactory modelFactory;
     private final AgentDomainRouter domainRouter;
@@ -105,7 +112,8 @@ public class AgentExecutionEngine implements DisposableBean {
     private final AuditLog auditLog;
     private final ObjectMapper objectMapper;
     private final ExecutorService executor;
-    private final ConcurrentHashMap<Long, AtomicBoolean> cancelFlags = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService timeoutScheduler;
+    private final ConcurrentHashMap<Long, RunHandle> activeRuns = new ConcurrentHashMap<>();
 
     public AgentExecutionEngine(
             DynamicChatModelFactory modelFactory,
@@ -137,6 +145,11 @@ public class AgentExecutionEngine implements DisposableBean {
             t.setDaemon(true);
             return t;
         });
+        this.timeoutScheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread t = new Thread(runnable, "agent-timeout");
+            t.setDaemon(true);
+            return t;
+        });
     }
 
     public AgentRun startRun(
@@ -161,8 +174,6 @@ public class AgentExecutionEngine implements DisposableBean {
         Long effectiveModelId = (modelId != null && modelId > 0) ? modelId : session.modelId();
 
         AgentRun run = runStore.create(sessionId, userId);
-        AtomicBoolean cancelFlag = new AtomicBoolean(false);
-        cancelFlags.put(run.id(), cancelFlag);
 
         String attachmentsJson = safeAttachments.isEmpty() ? null : toJsonQuietly(safeAttachments);
         messageStore.append(
@@ -179,7 +190,8 @@ public class AgentExecutionEngine implements DisposableBean {
             sessionStore.touch(sessionId, userId, toJsonQuietly(safePageContext));
         }
 
-        executor.submit(() -> executeInitialRun(
+        RunHandle handle = new RunHandle();
+        submitRun(run.id(), sessionId, userId, sink, handle, () -> executeInitialRun(
                 run.id(),
                 session,
                 userId,
@@ -189,7 +201,7 @@ public class AgentExecutionEngine implements DisposableBean {
                 safePageContext,
                 safeAttachments,
                 effectiveModelId,
-                cancelFlag,
+                handle,
                 sink));
         return run;
     }
@@ -206,18 +218,23 @@ public class AgentExecutionEngine implements DisposableBean {
         if (!"APPROVE".equals(normalizedDecision) && !"REJECT".equals(normalizedDecision)) {
             throw new IllegalArgumentException("decision 必须为 APPROVE 或 REJECT");
         }
+
+        // Pre-validate existence, status, expiration, tool availability, and current permissions before claiming.
         AgentPendingAction action = pendingActionStore.findById(actionId, userId)
                 .orElseThrow(() -> new IllegalStateException("待确认操作不存在或无权访问"));
-        String targetStatus = "APPROVE".equals(normalizedDecision)
-                ? AgentSessionModels.PENDING_APPROVED
-                : AgentSessionModels.PENDING_REJECTED;
-
-        boolean claimed = pendingActionStore.claimDecision(actionId, userId, targetStatus);
-        if (!claimed) {
-            throw new IllegalStateException("该待确认操作已处理、已过期或无权操作");
+        if (!AgentSessionModels.PENDING_PENDING.equals(action.status())) {
+            throw new IllegalStateException("该待确认操作已处理或状态不可操作");
+        }
+        if (action.expiresAt() != null && action.expiresAt().isBefore(Instant.now())) {
+            throw new IllegalStateException("该待确认操作已过期，请重新发起");
         }
 
         if ("REJECT".equals(normalizedDecision)) {
+            boolean claimed = pendingActionStore.claimDecision(
+                    actionId, userId, AgentSessionModels.PENDING_REJECTED);
+            if (!claimed) {
+                throw new IllegalStateException("该待确认操作已处理、已过期或无权操作");
+            }
             handleRejectedAction(action, userId, sink);
             return;
         }
@@ -225,21 +242,30 @@ public class AgentExecutionEngine implements DisposableBean {
         PlatformAgentTool tool = registry.find(action.toolName())
                 .orElseThrow(() -> {
                     String msg = "工具不存在或已下线: " + action.toolName();
-                    runStore.markStatus(action.runId(), userId, AgentSessionModels.RUN_FAILED, msg);
-                    sink.runError(action.runId(), action.sessionId(), msg);
+                    if (runStore.markStatus(action.runId(), userId, AgentSessionModels.RUN_FAILED, msg)) {
+                        sink.runError(action.runId(), action.sessionId(), msg);
+                    }
                     return new IllegalStateException(msg);
                 });
 
         Set<String> safePerms = permissions == null ? Set.of() : Set.copyOf(permissions);
-        if (!safePerms.containsAll(tool.requiredPermissions())) {
+        Set<String> requiredPerms = tool.requiredPermissions() == null ? Set.of() : tool.requiredPermissions();
+        if (!safePerms.containsAll(requiredPerms)) {
             String msg = "当前权限已变更，无权执行高风险工具: " + tool.name();
-            recordToolAudit(userId, username, tool.name(), action.argsJson(), false, msg);
-            runStore.markStatus(action.runId(), userId, AgentSessionModels.RUN_FAILED, msg);
-            messageStore.append(
-                    action.sessionId(), userId, action.runId(),
-                    AgentSessionModels.ROLE_ASSISTANT, msg, null, null, null, null);
-            sink.runError(action.runId(), action.sessionId(), msg);
+            recordToolAudit(userId, username, tool.name(), false, msg);
+            if (runStore.markStatus(action.runId(), userId, AgentSessionModels.RUN_FAILED, msg)) {
+                messageStore.append(
+                        action.sessionId(), userId, action.runId(),
+                        AgentSessionModels.ROLE_ASSISTANT, msg, null, null, null, null);
+                sink.runError(action.runId(), action.sessionId(), msg);
+            }
             throw new IllegalStateException(msg);
+        }
+
+        boolean claimed = pendingActionStore.claimDecision(
+                actionId, userId, AgentSessionModels.PENDING_APPROVED);
+        if (!claimed) {
+            throw new IllegalStateException("该待确认操作已处理、已过期或无权操作");
         }
 
         boolean resumed = runStore.markStatus(
@@ -250,32 +276,87 @@ public class AgentExecutionEngine implements DisposableBean {
             throw new IllegalStateException(msg);
         }
 
-        AtomicBoolean cancelFlag = new AtomicBoolean(false);
-        cancelFlags.put(action.runId(), cancelFlag);
-        executor.submit(() -> executeApprovedResume(
-                action, tool, userId, username, safePerms, cancelFlag, sink));
+        RunHandle handle = new RunHandle();
+        submitRun(action.runId(), action.sessionId(), userId, sink, handle, () -> executeApprovedResume(
+                action, tool, userId, username, safePerms, handle, sink));
     }
 
     public boolean cancel(long runId, long userId) {
         if (runStore.findById(runId, userId).isEmpty()) {
             return false;
         }
-        AtomicBoolean flag = cancelFlags.get(runId);
-        if (flag != null) {
-            flag.set(true);
+        RunHandle handle = activeRuns.get(runId);
+        if (handle != null) {
+            handle.cancelFlag.set(true);
+            handle.cancelTimeout();
+            Future<?> future = handle.future;
+            if (future != null) {
+                future.cancel(true);
+            }
         }
         return runStore.markStatus(runId, userId, AgentSessionModels.RUN_CANCELLED, "用户主动取消");
     }
 
     @Override
     public void destroy() {
+        timeoutScheduler.shutdownNow();
         executor.shutdownNow();
         try {
+            if (!timeoutScheduler.awaitTermination(2, TimeUnit.SECONDS)) {
+                log.warn("Agent timeout scheduler did not terminate within 2 seconds");
+            }
             if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
                 log.warn("Agent execution pool did not terminate within 5 seconds");
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    private void submitRun(
+            long runId,
+            long sessionId,
+            long userId,
+            AgentEventSink sink,
+            RunHandle handle,
+            Runnable task) {
+        activeRuns.put(runId, handle);
+        handle.timeoutFuture = timeoutScheduler.schedule(
+                () -> onRunTimeout(runId, sessionId, userId, handle, sink),
+                RUN_TIMEOUT_SECONDS,
+                TimeUnit.SECONDS);
+        try {
+            handle.future = executor.submit(task);
+        } catch (RuntimeException ex) {
+            handle.cancelTimeout();
+            activeRuns.remove(runId, handle);
+            String msg = "任务提交失败: " + safeErrorMessage(ex);
+            if (runStore.markStatus(runId, userId, AgentSessionModels.RUN_FAILED, msg)
+                    && handle.terminalEmitted.compareAndSet(false, true)) {
+                sink.runError(runId, sessionId, msg);
+            }
+            throw ex;
+        }
+    }
+
+    private void onRunTimeout(
+            long runId,
+            long sessionId,
+            long userId,
+            RunHandle handle,
+            AgentEventSink sink) {
+        if (!handle.timedOut.compareAndSet(false, true)) {
+            return;
+        }
+        handle.cancelFlag.set(true);
+        Future<?> future = handle.future;
+        if (future != null) {
+            future.cancel(true);
+        }
+        String msg = "执行超时（超过 " + RUN_TIMEOUT_SECONDS + " 秒）";
+        if (runStore.markStatus(runId, userId, AgentSessionModels.RUN_FAILED, msg)
+                && handle.terminalEmitted.compareAndSet(false, true)) {
+            sink.runError(runId, sessionId, msg);
         }
     }
 
@@ -289,13 +370,13 @@ public class AgentExecutionEngine implements DisposableBean {
             Map<String, Object> pageContext,
             List<Long> attachmentIds,
             Long modelId,
-            AtomicBoolean cancelFlag,
+            RunHandle handle,
             AgentEventSink sink) {
         long sessionId = session.id();
         long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(RUN_TIMEOUT_SECONDS);
         try {
             sink.runStarted(runId, sessionId);
-            if (isCancelledOrExpired(cancelFlag, deadlineNanos, runId, sessionId, userId, sink)) {
+            if (isCancelledOrExpired(handle, deadlineNanos, runId, sessionId, userId, sink)) {
                 return;
             }
 
@@ -307,32 +388,40 @@ public class AgentExecutionEngine implements DisposableBean {
 
             String activePage = extractActivePage(pageContext);
             List<PlatformAgentTool> routedTools = domainRouter.route(userMessage, permissions, activePage);
+            List<String> routedToolNames = routedTools.stream().map(PlatformAgentTool::name).toList();
             AgentRunContext ctx = new AgentRunContext(runId, sessionId, userId, username, permissions, pageContext);
 
-            List<Message> initialMessages = buildInitialMessages(recent, summaryText, userMessage, attachmentIds, pageContext);
-            saveRunMeta(runId, userId, modelId, pageContext, null, null, null, null, "NATIVE");
+            List<Message> initialMessages = buildInitialMessages(
+                    recent, summaryText, userMessage, attachmentIds, pageContext);
+            saveRunMeta(runId, userId, modelId, pageContext, routedToolNames,
+                    null, null, null, null, "NATIVE", List.of());
 
             try {
                 runWithReactAgent(
-                        runId, sessionId, userId, username, chatModel, routedTools, ctx,
-                        initialMessages, null, null, null, modelId, pageContext,
-                        cancelFlag, deadlineNanos, sink);
+                        runId, sessionId, userId, chatModel, routedTools, routedToolNames, ctx,
+                        initialMessages, null, null, modelId, pageContext,
+                        handle, deadlineNanos, sink);
             } catch (RuntimeException ex) {
+                if (handle.cancelFlag.get() || Thread.currentThread().isInterrupted() || hasInterruptedCause(ex)) {
+                    throw ex;
+                }
                 if (isToolCallUnsupported(ex)) {
                     log.info("Model does not support native tool_calls, falling back to JSON ReAct: runId={}", runId);
-                    saveRunMeta(runId, userId, modelId, pageContext, null, null, null, null, "JSON_FALLBACK");
+                    saveRunMeta(runId, userId, modelId, pageContext, routedToolNames,
+                            null, null, null, null, "JSON_FALLBACK", List.of());
                     runWithJsonFallback(
-                            runId, sessionId, userId, username, chatModel, routedTools, ctx,
+                            runId, sessionId, userId, chatModel, routedTools, routedToolNames, ctx,
                             initialMessages, modelId, pageContext,
-                            cancelFlag, deadlineNanos, sink);
+                            handle, deadlineNanos, sink);
                 } else {
                     throw ex;
                 }
             }
         } catch (Throwable ex) {
-            handleRunFailure(runId, sessionId, userId, cancelFlag, ex, sink);
+            handleRunFailure(runId, sessionId, userId, handle, ex, sink);
         } finally {
-            cancelFlags.remove(runId);
+            handle.cancelTimeout();
+            activeRuns.remove(runId, handle);
         }
     }
 
@@ -342,13 +431,13 @@ public class AgentExecutionEngine implements DisposableBean {
             long userId,
             String username,
             Set<String> permissions,
-            AtomicBoolean cancelFlag,
+            RunHandle handle,
             AgentEventSink sink) {
         long runId = action.runId();
         long sessionId = action.sessionId();
         long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(RUN_TIMEOUT_SECONDS);
         try {
-            if (isCancelledOrExpired(cancelFlag, deadlineNanos, runId, sessionId, userId, sink)) {
+            if (isCancelledOrExpired(handle, deadlineNanos, runId, sessionId, userId, sink)) {
                 return;
             }
             JsonNode meta = checkpointSaver.loadMeta(runId, userId).orElse(null);
@@ -363,25 +452,23 @@ public class AgentExecutionEngine implements DisposableBean {
             String reactMode = (meta != null && meta.hasNonNull("reactMode"))
                     ? meta.get("reactMode").asText()
                     : "NATIVE";
+            List<String> routedToolNames = parseStringList(meta, "routedToolNames");
+            List<RejectedToolCall> extraRejected = parseRejectedToolCalls(meta);
 
             ChatModel chatModel = modelFactory.resolveChatModel(modelId);
             AgentRunContext ctx = new AgentRunContext(runId, sessionId, userId, username, permissions, pageContext);
 
             if ("JSON_FALLBACK".equals(reactMode)) {
                 executeFallbackApprovedResume(
-                        action, tool, ctx, chatModel, cancelFlag, deadlineNanos, sink);
+                        action, tool, ctx, chatModel, handle, deadlineNanos, sink);
                 return;
             }
 
-            // Ensure the approved tool is always included even if keywords changed.
-            String activePage = extractActivePage(pageContext);
-            List<PlatformAgentTool> routedTools = new ArrayList<>(domainRouter.route("", permissions, activePage));
-            if (routedTools.stream().noneMatch(t -> t.name().equals(tool.name()))) {
-                routedTools.add(tool);
-            }
+            List<PlatformAgentTool> routedTools = reconstructRoutedTools(routedToolNames, tool, permissions);
+            List<String> effectiveToolNames = routedTools.stream().map(PlatformAgentTool::name).toList();
 
             ApprovedExecution approved = new ApprovedExecution(action.id(), tool.name(), toolCallId);
-            InterruptionMetadata feedback = InterruptionMetadata.builder()
+            InterruptionMetadata.Builder feedbackBuilder = InterruptionMetadata.builder()
                     .nodeId(hookNodeId)
                     .addToolFeedback(ToolFeedback.builder()
                             .id(toolCallId)
@@ -389,17 +476,26 @@ public class AgentExecutionEngine implements DisposableBean {
                             .arguments(action.argsJson() == null ? "{}" : action.argsJson())
                             .result(FeedbackResult.APPROVED)
                             .description("用户已确认执行")
-                            .build())
-                    .build();
+                            .build());
+            for (RejectedToolCall extra : extraRejected) {
+                feedbackBuilder.addToolFeedback(ToolFeedback.builder()
+                        .id(extra.id())
+                        .name(extra.name())
+                        .arguments(extra.arguments())
+                        .result(FeedbackResult.REJECTED)
+                        .description(MULTI_ACTION_REJECT_REASON)
+                        .build());
+            }
 
             runWithReactAgent(
-                    runId, sessionId, userId, username, chatModel, routedTools, ctx,
-                    null, feedback, approved, null, modelId, pageContext,
-                    cancelFlag, deadlineNanos, sink);
+                    runId, sessionId, userId, chatModel, routedTools, effectiveToolNames, ctx,
+                    null, feedbackBuilder.build(), approved, modelId, pageContext,
+                    handle, deadlineNanos, sink);
         } catch (Throwable ex) {
-            handleRunFailure(runId, sessionId, userId, cancelFlag, ex, sink);
+            handleRunFailure(runId, sessionId, userId, handle, ex, sink);
         } finally {
-            cancelFlags.remove(runId);
+            handle.cancelTimeout();
+            activeRuns.remove(runId, handle);
         }
     }
 
@@ -408,15 +504,15 @@ public class AgentExecutionEngine implements DisposableBean {
             PlatformAgentTool tool,
             AgentRunContext ctx,
             ChatModel chatModel,
-            AtomicBoolean cancelFlag,
+            RunHandle handle,
             long deadlineNanos,
             AgentEventSink sink) {
         JsonNode args = parseArgsJson(action.argsJson());
         ToolResult result = invokeToolWithAudit(
-                tool, args, ctx, action.id(), cancelFlag, sink);
+                tool, args, ctx, action.id(), handle, sink);
         pendingActionStore.markExecuted(action.id(), ctx.userId());
 
-        if (isCancelledOrExpired(cancelFlag, deadlineNanos, ctx.runId(), ctx.sessionId(), ctx.userId(), sink)) {
+        if (isCancelledOrExpired(handle, deadlineNanos, ctx.runId(), ctx.sessionId(), ctx.userId(), sink)) {
             return;
         }
         String summaryPrompt = "用户已确认并执行了操作 " + tool.name()
@@ -429,8 +525,12 @@ public class AgentExecutionEngine implements DisposableBean {
         if (content.isBlank()) {
             content = result.summary();
         }
+        if (handle.cancelFlag.get()) {
+            isCancelledOrExpired(handle, deadlineNanos, ctx.runId(), ctx.sessionId(), ctx.userId(), sink);
+            return;
+        }
         sink.contentDelta(content);
-        persistAssistantAndComplete(ctx.runId(), ctx.sessionId(), ctx.userId(), content, sink);
+        persistAssistantAndComplete(ctx.runId(), ctx.sessionId(), ctx.userId(), content, handle, sink);
     }
 
     private void handleRejectedAction(AgentPendingAction action, long userId, AgentEventSink sink) {
@@ -455,24 +555,23 @@ public class AgentExecutionEngine implements DisposableBean {
             long runId,
             long sessionId,
             long userId,
-            String username,
             ChatModel chatModel,
             List<PlatformAgentTool> routedTools,
+            List<String> routedToolNames,
             AgentRunContext ctx,
             List<Message> initialMessages,
             InterruptionMetadata resumeFeedback,
             ApprovedExecution approved,
-            String extraSystemNote,
             Long modelId,
             Map<String, Object> pageContext,
-            AtomicBoolean cancelFlag,
+            RunHandle handle,
             long deadlineNanos,
             AgentEventSink sink) throws Exception {
         List<ToolCallback> callbacks = new ArrayList<>(routedTools.size());
         HumanInTheLoopHook.Builder hitlBuilder = HumanInTheLoopHook.builder();
         boolean hasHighRisk = false;
         for (PlatformAgentTool tool : routedTools) {
-            callbacks.add(new InstrumentedToolCallback(tool, ctx, approved, cancelFlag, sink));
+            callbacks.add(new InstrumentedToolCallback(tool, ctx, approved, handle, sink));
             if (tool.riskLevel() == RiskLevel.HIGH_RISK) {
                 hitlBuilder.approvalOn(tool.name(), tool.description());
                 hasHighRisk = true;
@@ -494,7 +593,7 @@ public class AgentExecutionEngine implements DisposableBean {
                 .recursionLimit(MAX_STEPS * 3 + 5)
                 .build();
 
-        String systemPrompt = buildSystemPrompt(routedTools, pageContext, extraSystemNote);
+        String systemPrompt = buildSystemPrompt(pageContext);
         ReactAgent agent = ReactAgent.builder()
                 .name("governance_copilot")
                 .description("数据治理平台全局 AI 助手")
@@ -522,7 +621,7 @@ public class AgentExecutionEngine implements DisposableBean {
 
         Iterator<NodeOutput> iterator = stream.toIterable().iterator();
         while (iterator.hasNext()) {
-            if (isCancelledOrExpired(cancelFlag, deadlineNanos, runId, sessionId, userId, sink)) {
+            if (isCancelledOrExpired(handle, deadlineNanos, runId, sessionId, userId, sink)) {
                 return;
             }
             NodeOutput output = iterator.next();
@@ -547,38 +646,47 @@ public class AgentExecutionEngine implements DisposableBean {
             }
         }
 
-        if (isCancelledOrExpired(cancelFlag, deadlineNanos, runId, sessionId, userId, sink)) {
+        if (isCancelledOrExpired(handle, deadlineNanos, runId, sessionId, userId, sink)) {
             return;
         }
 
-        if (interruption != null && !interruption.toolFeedbacks().isEmpty()) {
+        if (interruption != null) {
+            if (interruption.toolFeedbacks().isEmpty()) {
+                String msg = "高风险工具拦截异常：未返回待确认工具详情";
+                if (runStore.markStatus(runId, userId, AgentSessionModels.RUN_FAILED, msg)
+                        && handle.terminalEmitted.compareAndSet(false, true)) {
+                    sink.runError(runId, sessionId, msg);
+                }
+                return;
+            }
             handleInterruption(
-                    runId, sessionId, userId, interruption, ctx, modelId, pageContext, "NATIVE", sink);
+                    runId, sessionId, userId, interruption, ctx, modelId, pageContext,
+                    routedToolNames, "NATIVE", handle, sink);
             return;
         }
 
         String finalContent = streamedContent.toString();
         if (finalContent.isBlank() && lastAssistantMessage != null && lastAssistantMessage.getText() != null) {
             finalContent = lastAssistantMessage.getText();
-            if (!finalContent.isBlank()) {
+            if (!finalContent.isBlank() && !handle.cancelFlag.get()) {
                 sink.contentDelta(finalContent);
             }
         }
-        persistAssistantAndComplete(runId, sessionId, userId, finalContent, sink);
+        persistAssistantAndComplete(runId, sessionId, userId, finalContent, handle, sink);
     }
 
     private void runWithJsonFallback(
             long runId,
             long sessionId,
             long userId,
-            String username,
             ChatModel chatModel,
             List<PlatformAgentTool> routedTools,
+            List<String> routedToolNames,
             AgentRunContext ctx,
             List<Message> initialMessages,
             Long modelId,
             Map<String, Object> pageContext,
-            AtomicBoolean cancelFlag,
+            RunHandle handle,
             long deadlineNanos,
             AgentEventSink sink) {
         Map<String, PlatformAgentTool> toolMap = new LinkedHashMap<>();
@@ -590,18 +698,18 @@ public class AgentExecutionEngine implements DisposableBean {
         conversation.addAll(initialMessages);
 
         for (int step = 0; step < MAX_STEPS; step++) {
-            if (isCancelledOrExpired(cancelFlag, deadlineNanos, runId, sessionId, userId, sink)) {
+            if (isCancelledOrExpired(handle, deadlineNanos, runId, sessionId, userId, sink)) {
                 return;
             }
-            runStore.incrementStep(runId, userId);
             ChatResponse response = chatModel.call(new Prompt(conversation));
+            if (isCancelledOrExpired(handle, deadlineNanos, runId, sessionId, userId, sink)) {
+                return;
+            }
             String rawText = extractAssistantText(response);
             JsonNode parsed = tryParseJsonObject(rawText);
             if (parsed != null && parsed.hasNonNull("tool")) {
                 String toolName = parsed.get("tool").asText();
-                JsonNode args = parsed.has("args") && parsed.get("args").isObject()
-                        ? parsed.get("args")
-                        : objectMapper.createObjectNode();
+                JsonNode args = parseFallbackArgs(parsed.get("args"));
                 PlatformAgentTool tool = toolMap.get(toolName);
                 if (tool == null) {
                     conversation.add(new AssistantMessage(rawText));
@@ -612,10 +720,11 @@ public class AgentExecutionEngine implements DisposableBean {
                     String callId = "fallback-" + System.nanoTime();
                     suspendHighRiskTool(
                             runId, sessionId, userId, tool, callId, args, ctx,
-                            modelId, pageContext, HumanInTheLoopHook.HITL_NODE_NAME, "JSON_FALLBACK", sink);
+                            modelId, pageContext, routedToolNames,
+                            HumanInTheLoopHook.HITL_NODE_NAME, "JSON_FALLBACK", List.of(), handle, sink);
                     return;
                 }
-                ToolResult result = invokeToolWithAudit(tool, args, ctx, null, cancelFlag, sink);
+                ToolResult result = invokeToolWithAudit(tool, args, ctx, null, handle, sink);
                 conversation.add(new AssistantMessage(rawText));
                 conversation.add(new UserMessage("工具 " + toolName + " 返回结果：" + toJsonQuietly(result)));
                 continue;
@@ -624,16 +733,18 @@ public class AgentExecutionEngine implements DisposableBean {
             String finalAnswer = (parsed != null && parsed.hasNonNull("final"))
                     ? parsed.get("final").asText()
                     : rawText;
-            if (!finalAnswer.isBlank()) {
+            if (!finalAnswer.isBlank() && !handle.cancelFlag.get()) {
                 sink.contentDelta(finalAnswer);
             }
-            persistAssistantAndComplete(runId, sessionId, userId, finalAnswer, sink);
+            persistAssistantAndComplete(runId, sessionId, userId, finalAnswer, handle, sink);
             return;
         }
 
         String limitMsg = "已达到最大执行步数（" + MAX_STEPS + " 步），任务自动结束。";
-        sink.contentDelta(limitMsg);
-        persistAssistantAndComplete(runId, sessionId, userId, limitMsg, sink);
+        if (!handle.cancelFlag.get()) {
+            sink.contentDelta(limitMsg);
+        }
+        persistAssistantAndComplete(runId, sessionId, userId, limitMsg, handle, sink);
     }
 
     private void handleInterruption(
@@ -644,17 +755,30 @@ public class AgentExecutionEngine implements DisposableBean {
             AgentRunContext ctx,
             Long modelId,
             Map<String, Object> pageContext,
+            List<String> routedToolNames,
             String reactMode,
+            RunHandle handle,
             AgentEventSink sink) {
-        ToolFeedback feedback = interruption.toolFeedbacks().get(0);
-        PlatformAgentTool tool = registry.find(feedback.getName())
-                .orElseThrow(() -> new IllegalStateException("拦截到的工具不存在: " + feedback.getName()));
-        JsonNode args = parseArgsJson(feedback.getArguments());
-        String callId = feedback.getId() == null ? "call-" + System.nanoTime() : feedback.getId();
+        List<ToolFeedback> allFeedbacks = interruption.toolFeedbacks();
+        ToolFeedback first = allFeedbacks.get(0);
+        PlatformAgentTool tool = registry.find(first.getName())
+                .orElseThrow(() -> new IllegalStateException("拦截到的工具不存在: " + first.getName()));
+        JsonNode args = parseArgsJson(first.getArguments());
+        String callId = first.getId() == null ? "call-" + System.nanoTime() : first.getId();
         String hookNodeId = interruption.node() == null ? HumanInTheLoopHook.HITL_NODE_NAME : interruption.node();
+
+        List<RejectedToolCall> extraRejected = new ArrayList<>();
+        for (int i = 1; i < allFeedbacks.size(); i++) {
+            ToolFeedback extra = allFeedbacks.get(i);
+            extraRejected.add(new RejectedToolCall(
+                    extra.getId() == null ? "call-extra-" + i : extra.getId(),
+                    extra.getName(),
+                    extra.getArguments() == null ? "{}" : extra.getArguments()));
+        }
+
         suspendHighRiskTool(
                 runId, sessionId, userId, tool, callId, args, ctx,
-                modelId, pageContext, hookNodeId, reactMode, sink);
+                modelId, pageContext, routedToolNames, hookNodeId, reactMode, extraRejected, handle, sink);
     }
 
     private void suspendHighRiskTool(
@@ -667,9 +791,18 @@ public class AgentExecutionEngine implements DisposableBean {
             AgentRunContext ctx,
             Long modelId,
             Map<String, Object> pageContext,
+            List<String> routedToolNames,
             String hookNodeId,
             String reactMode,
+            List<RejectedToolCall> extraRejected,
+            RunHandle handle,
             AgentEventSink sink) {
+        // Transition state BEFORE creating the pending action so a racing cancel() never leaves an orphan PENDING row.
+        if (handle.cancelFlag.get()
+                || !runStore.markStatus(runId, userId, AgentSessionModels.RUN_WAITING_CONFIRM, null)) {
+            return;
+        }
+
         ToolPreview preview = tool.preview(args, ctx);
         String argsJson = toJsonQuietly(args);
         String previewJson = toJsonQuietly(preview);
@@ -678,8 +811,8 @@ public class AgentExecutionEngine implements DisposableBean {
         AgentPendingAction pending = pendingActionStore.create(
                 runId, sessionId, userId, tool.name(), tool.riskLevel().name(), argsJson, previewJson, expiresAt);
 
-        saveRunMeta(runId, userId, modelId, pageContext, pending.id(), toolCallId, tool.name(), hookNodeId, reactMode);
-        runStore.markStatus(runId, userId, AgentSessionModels.RUN_WAITING_CONFIRM, null);
+        saveRunMeta(runId, userId, modelId, pageContext, routedToolNames,
+                pending.id(), toolCallId, tool.name(), hookNodeId, reactMode, extraRejected);
 
         Map<String, Object> card = new LinkedHashMap<>();
         card.put("type", "confirm_card");
@@ -690,18 +823,25 @@ public class AgentExecutionEngine implements DisposableBean {
         card.put("expiresAt", expiresAt.toString());
         card.put("status", pending.status());
 
+        String promptText = extraRejected.isEmpty()
+                ? "需要您确认执行高风险操作：" + tool.name()
+                : "需要您确认执行高风险操作：" + tool.name()
+                + "（其余 " + extraRejected.size() + " 个并发高风险请求已暂缓，" + MULTI_ACTION_REJECT_REASON + "）";
+
         messageStore.append(
                 sessionId,
                 userId,
                 runId,
                 AgentSessionModels.ROLE_ASSISTANT,
-                "需要您确认执行高风险操作：" + tool.name(),
+                promptText,
                 null,
                 null,
                 toJsonQuietly(List.of(card)),
                 null);
 
-        sink.confirmRequired(pending.id(), tool.name(), tool.riskLevel().name(), preview, expiresAt, pending.status());
+        if (!handle.cancelFlag.get() && handle.terminalEmitted.compareAndSet(false, true)) {
+            sink.confirmRequired(pending.id(), tool.name(), tool.riskLevel().name(), preview, expiresAt, pending.status());
+        }
     }
 
     private ToolResult invokeToolWithAudit(
@@ -709,9 +849,9 @@ public class AgentExecutionEngine implements DisposableBean {
             JsonNode args,
             AgentRunContext ctx,
             Long approvedActionId,
-            AtomicBoolean cancelFlag,
+            RunHandle handle,
             AgentEventSink sink) {
-        if (cancelFlag.get()) {
+        if (handle.cancelFlag.get()) {
             return ToolResult.fail("任务已取消");
         }
         if (!ctx.hasAllPermissions(tool.requiredPermissions())) {
@@ -719,8 +859,9 @@ public class AgentExecutionEngine implements DisposableBean {
             sink.toolResult(tool.name(), false, denied.summary(), denied.data());
             return denied;
         }
+        JsonNode redactedArgs = redactNode(args);
         runStore.incrementStep(ctx.runId(), ctx.userId());
-        sink.toolStart(tool.name(), tool.riskLevel().name(), args);
+        sink.toolStart(tool.name(), tool.riskLevel().name(), redactedArgs);
 
         ToolResult result;
         Throwable failure = null;
@@ -731,9 +872,7 @@ public class AgentExecutionEngine implements DisposableBean {
             }
         } catch (RuntimeException ex) {
             failure = ex;
-            String errMsg = (ex.getMessage() == null || ex.getMessage().isBlank())
-                    ? ex.getClass().getSimpleName()
-                    : ex.getMessage();
+            String errMsg = safeErrorMessage(ex);
             log.warn("Agent tool failed: runId={}, tool={}, error={}", ctx.runId(), tool.name(), errMsg, ex);
             result = ToolResult.fail("工具执行失败: " + errMsg);
         }
@@ -743,14 +882,15 @@ public class AgentExecutionEngine implements DisposableBean {
         }
 
         if (tool.riskLevel() == RiskLevel.WRITE || tool.riskLevel() == RiskLevel.HIGH_RISK) {
-            String auditMsg = result.summary() + " | args=" + summarizeArgsRedacted(args);
-            recordToolAudit(ctx.userId(), ctx.username(), tool.name(), auditMsg, failure == null && result.ok(), auditMsg);
+            String auditMsg = result.summary() + " | args="
+                    + AgentSessionModels.truncate(toJsonQuietly(redactedArgs), 160);
+            recordToolAudit(ctx.userId(), ctx.username(), tool.name(), failure == null && result.ok(), auditMsg);
         }
 
         Map<String, Object> toolCallRecord = new LinkedHashMap<>();
         toolCallRecord.put("toolName", tool.name());
         toolCallRecord.put("riskLevel", tool.riskLevel().name());
-        toolCallRecord.put("args", args);
+        toolCallRecord.put("args", redactedArgs);
         toolCallRecord.put("ok", result.ok());
         toolCallRecord.put("summary", result.summary());
 
@@ -778,7 +918,18 @@ public class AgentExecutionEngine implements DisposableBean {
             long sessionId,
             long userId,
             String finalContent,
+            RunHandle handle,
             AgentEventSink sink) {
+        if (handle.cancelFlag.get()) {
+            runStore.markStatus(runId, userId, AgentSessionModels.RUN_CANCELLED, "用户主动取消");
+            if (handle.terminalEmitted.compareAndSet(false, true)) {
+                sink.runCompleted(runId, sessionId, AgentSessionModels.RUN_CANCELLED, "任务已取消");
+            }
+            return;
+        }
+        if (!runStore.markStatus(runId, userId, AgentSessionModels.RUN_COMPLETED, null)) {
+            return;
+        }
         String safeContent = finalContent == null ? "" : finalContent;
         messageStore.append(
                 sessionId,
@@ -790,26 +941,33 @@ public class AgentExecutionEngine implements DisposableBean {
                 null,
                 null,
                 null);
-        runStore.markStatus(runId, userId, AgentSessionModels.RUN_COMPLETED, null);
-        sink.runCompleted(runId, sessionId, AgentSessionModels.RUN_COMPLETED, safeContent);
+        if (handle.terminalEmitted.compareAndSet(false, true)) {
+            sink.runCompleted(runId, sessionId, AgentSessionModels.RUN_COMPLETED, safeContent);
+        }
     }
 
     private boolean isCancelledOrExpired(
-            AtomicBoolean cancelFlag,
+            RunHandle handle,
             long deadlineNanos,
             long runId,
             long sessionId,
             long userId,
             AgentEventSink sink) {
-        if (cancelFlag.get() || Thread.currentThread().isInterrupted()) {
-            runStore.markStatus(runId, userId, AgentSessionModels.RUN_CANCELLED, "用户主动取消");
-            sink.runCompleted(runId, sessionId, AgentSessionModels.RUN_CANCELLED, "任务已取消");
-            return true;
-        }
-        if (System.nanoTime() > deadlineNanos) {
+        if (handle.timedOut.get() || System.nanoTime() > deadlineNanos) {
+            handle.timedOut.set(true);
+            handle.cancelFlag.set(true);
             String msg = "执行超时（超过 " + RUN_TIMEOUT_SECONDS + " 秒）";
             runStore.markStatus(runId, userId, AgentSessionModels.RUN_FAILED, msg);
-            sink.runError(runId, sessionId, msg);
+            if (handle.terminalEmitted.compareAndSet(false, true)) {
+                sink.runError(runId, sessionId, msg);
+            }
+            return true;
+        }
+        if (handle.cancelFlag.get() || Thread.currentThread().isInterrupted()) {
+            runStore.markStatus(runId, userId, AgentSessionModels.RUN_CANCELLED, "用户主动取消");
+            if (handle.terminalEmitted.compareAndSet(false, true)) {
+                sink.runCompleted(runId, sessionId, AgentSessionModels.RUN_CANCELLED, "任务已取消");
+            }
             return true;
         }
         return false;
@@ -819,21 +977,55 @@ public class AgentExecutionEngine implements DisposableBean {
             long runId,
             long sessionId,
             long userId,
-            AtomicBoolean cancelFlag,
+            RunHandle handle,
             Throwable ex,
             AgentEventSink sink) {
-        if (cancelFlag.get() || ex instanceof InterruptedException) {
-            Thread.currentThread().interrupt();
-            runStore.markStatus(runId, userId, AgentSessionModels.RUN_CANCELLED, "用户主动取消");
-            sink.runCompleted(runId, sessionId, AgentSessionModels.RUN_CANCELLED, "任务已取消");
+        if (handle.timedOut.get()) {
+            String msg = "执行超时（超过 " + RUN_TIMEOUT_SECONDS + " 秒）";
+            runStore.markStatus(runId, userId, AgentSessionModels.RUN_FAILED, msg);
+            if (handle.terminalEmitted.compareAndSet(false, true)) {
+                sink.runError(runId, sessionId, msg);
+            }
             return;
         }
-        String msg = (ex.getMessage() == null || ex.getMessage().isBlank())
-                ? ex.getClass().getSimpleName()
-                : ex.getMessage();
+        if (ex instanceof InterruptedException
+                || Thread.currentThread().isInterrupted()
+                || hasInterruptedCause(ex)
+                || handle.cancelFlag.get()) {
+            Thread.currentThread().interrupt();
+            runStore.markStatus(runId, userId, AgentSessionModels.RUN_CANCELLED, "用户主动取消");
+            if (handle.terminalEmitted.compareAndSet(false, true)) {
+                sink.runCompleted(runId, sessionId, AgentSessionModels.RUN_CANCELLED, "任务已取消");
+            }
+            return;
+        }
+        String msg = safeErrorMessage(ex);
         log.warn("Agent run failed: runId={}, userId={}, error={}", runId, userId, msg, ex);
-        runStore.markStatus(runId, userId, AgentSessionModels.RUN_FAILED, msg);
-        sink.runError(runId, sessionId, msg);
+        if (runStore.markStatus(runId, userId, AgentSessionModels.RUN_FAILED, msg)
+                && handle.terminalEmitted.compareAndSet(false, true)) {
+            sink.runError(runId, sessionId, msg);
+        }
+    }
+
+    private List<PlatformAgentTool> reconstructRoutedTools(
+            List<String> routedToolNames,
+            PlatformAgentTool approvedTool,
+            Set<String> permissions) {
+        List<PlatformAgentTool> result = new ArrayList<>();
+        if (routedToolNames != null && !routedToolNames.isEmpty()) {
+            for (String name : routedToolNames) {
+                registry.find(name).ifPresent(t -> {
+                    Set<String> req = t.requiredPermissions() == null ? Set.of() : t.requiredPermissions();
+                    if (permissions.containsAll(req)) {
+                        result.add(t);
+                    }
+                });
+            }
+        }
+        if (result.stream().noneMatch(t -> t.name().equals(approvedTool.name()))) {
+            result.add(approvedTool);
+        }
+        return result;
     }
 
     private String maybeCompactContext(
@@ -906,17 +1098,25 @@ public class AgentExecutionEngine implements DisposableBean {
             long userId,
             Long modelId,
             Map<String, Object> pageContext,
+            List<String> routedToolNames,
             Long pendingActionId,
             String pendingToolCallId,
             String pendingToolName,
             String hookNodeId,
-            String reactMode) {
+            String reactMode,
+            List<RejectedToolCall> rejectedToolCalls) {
         ObjectNode meta = objectMapper.createObjectNode();
         if (modelId != null && modelId > 0) {
             meta.put("modelId", modelId);
         }
         if (pageContext != null && !pageContext.isEmpty()) {
             meta.set("pageContext", objectMapper.valueToTree(pageContext));
+        }
+        if (routedToolNames != null && !routedToolNames.isEmpty()) {
+            ArrayNode names = meta.putArray("routedToolNames");
+            for (String n : routedToolNames) {
+                names.add(n);
+            }
         }
         if (pendingActionId != null) {
             meta.put("pendingActionId", pendingActionId);
@@ -931,6 +1131,15 @@ public class AgentExecutionEngine implements DisposableBean {
             meta.put("hookNodeId", hookNodeId);
         }
         meta.put("reactMode", reactMode == null ? "NATIVE" : reactMode);
+        if (rejectedToolCalls != null && !rejectedToolCalls.isEmpty()) {
+            ArrayNode rejected = meta.putArray("rejectedToolCalls");
+            for (RejectedToolCall rc : rejectedToolCalls) {
+                ObjectNode item = rejected.addObject();
+                item.put("id", rc.id());
+                item.put("name", rc.name());
+                item.put("arguments", rc.arguments());
+            }
+        }
         checkpointSaver.saveMeta(runId, userId, meta);
     }
 
@@ -947,11 +1156,39 @@ public class AgentExecutionEngine implements DisposableBean {
         }
     }
 
+    private static List<String> parseStringList(JsonNode meta, String field) {
+        if (meta == null || !meta.has(field) || !meta.get(field).isArray()) {
+            return List.of();
+        }
+        List<String> list = new ArrayList<>();
+        for (JsonNode n : meta.get(field)) {
+            if (n != null && n.isTextual()) {
+                list.add(n.asText());
+            }
+        }
+        return list;
+    }
+
+    private static List<RejectedToolCall> parseRejectedToolCalls(JsonNode meta) {
+        if (meta == null || !meta.has("rejectedToolCalls") || !meta.get("rejectedToolCalls").isArray()) {
+            return List.of();
+        }
+        List<RejectedToolCall> list = new ArrayList<>();
+        for (JsonNode n : meta.get("rejectedToolCalls")) {
+            if (n != null && n.isObject() && n.hasNonNull("name")) {
+                list.add(new RejectedToolCall(
+                        n.path("id").asText(""),
+                        n.path("name").asText(),
+                        n.path("arguments").asText("{}")));
+            }
+        }
+        return list;
+    }
+
     private void recordToolAudit(
             long userId,
             String username,
             String toolName,
-            String rawMessage,
             boolean success,
             String summary) {
         String action = "agent.tool." + toolName;
@@ -960,7 +1197,7 @@ public class AgentExecutionEngine implements DisposableBean {
                 new AccountPrincipal(userId, "", safeUser, "", true, List.of()),
                 null,
                 List.of());
-        String msg = AgentSessionModels.truncate(summary == null ? rawMessage : summary, AUDIT_SUMMARY_MAX);
+        String msg = AgentSessionModels.truncate(summary == null ? "" : summary, AUDIT_SUMMARY_MAX);
         if (success) {
             auditLog.success(auth, action, "agent_tool", toolName, msg);
         } else {
@@ -968,15 +1205,7 @@ public class AgentExecutionEngine implements DisposableBean {
         }
     }
 
-    private String summarizeArgsRedacted(JsonNode args) {
-        if (args == null || args.isNull()) {
-            return "{}";
-        }
-        JsonNode redacted = redactNode(args);
-        return AgentSessionModels.truncate(toJsonQuietly(redacted), 160);
-    }
-
-    private JsonNode redactNode(JsonNode node) {
+    JsonNode redactNode(JsonNode node) {
         if (node == null || node.isNull()) {
             return node;
         }
@@ -1006,27 +1235,23 @@ public class AgentExecutionEngine implements DisposableBean {
         if (key == null) {
             return false;
         }
-        String lower = key.toLowerCase(Locale.ROOT);
-        for (String sensitive : SENSITIVE_KEYS) {
-            if (lower.contains(sensitive)) {
+        String normalized = key.toLowerCase(Locale.ROOT)
+                .replace("-", "")
+                .replace("_", "");
+        for (String sensitive : SENSITIVE_KEYS_NORMALIZED) {
+            if (normalized.contains(sensitive)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static String buildSystemPrompt(
-            List<PlatformAgentTool> routedTools,
-            Map<String, Object> pageContext,
-            String extraNote) {
+    private static String buildSystemPrompt(Map<String, Object> pageContext) {
         StringBuilder sb = new StringBuilder();
         sb.append("你是企业级数据治理平台的全局 AI 助手（Copilot）。请使用简洁、准确的中文回答用户问题。\n");
         sb.append("只允许调用已提供的工具，禁止捏造不存在的 ID、表名或执行结果。\n");
         if (pageContext != null && !pageContext.isEmpty()) {
             sb.append("当前用户所在页面上下文：").append(pageContext).append('\n');
-        }
-        if (extraNote != null && !extraNote.isBlank()) {
-            sb.append(extraNote).append('\n');
         }
         return sb.toString();
     }
@@ -1084,6 +1309,19 @@ public class AgentExecutionEngine implements DisposableBean {
         return text == null ? "" : text;
     }
 
+    private JsonNode parseFallbackArgs(JsonNode argsNode) {
+        if (argsNode == null || argsNode.isNull()) {
+            return objectMapper.createObjectNode();
+        }
+        if (argsNode.isObject()) {
+            return argsNode;
+        }
+        if (argsNode.isTextual()) {
+            return parseArgsJson(argsNode.asText());
+        }
+        return objectMapper.createObjectNode();
+    }
+
     private JsonNode parseArgsJson(String argsJson) {
         if (argsJson == null || argsJson.isBlank()) {
             return objectMapper.createObjectNode();
@@ -1096,7 +1334,7 @@ public class AgentExecutionEngine implements DisposableBean {
         }
     }
 
-    private JsonNode tryParseJsonObject(String text) {
+    JsonNode tryParseJsonObject(String text) {
         if (text == null || text.isBlank()) {
             return null;
         }
@@ -1108,15 +1346,69 @@ public class AgentExecutionEngine implements DisposableBean {
                 trimmed = trimmed.substring(firstNewline + 1, lastFence).trim();
             }
         }
-        if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+        JsonNode direct = tryReadObject(trimmed);
+        if (direct != null) {
+            return direct;
+        }
+        // Extract the first balanced JSON object embedded inside explanatory prose.
+        int len = trimmed.length();
+        for (int i = 0; i < len; i++) {
+            if (trimmed.charAt(i) != '{') {
+                continue;
+            }
+            int end = findBalancedObjectEnd(trimmed, i);
+            if (end > i) {
+                JsonNode candidate = tryReadObject(trimmed.substring(i, end + 1));
+                if (candidate != null) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    private JsonNode tryReadObject(String candidate) {
+        if (!candidate.startsWith("{") || !candidate.endsWith("}")) {
             return null;
         }
         try {
-            JsonNode node = objectMapper.readTree(trimmed);
+            JsonNode node = objectMapper.readTree(candidate);
             return node != null && node.isObject() ? node : null;
         } catch (JsonProcessingException ex) {
             return null;
         }
+    }
+
+    private static int findBalancedObjectEnd(String text, int start) {
+        int depth = 0;
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (escaped) {
+                escaped = false;
+                continue;
+            }
+            if (inString) {
+                if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inString = true;
+            } else if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+        }
+        return -1;
     }
 
     private String toJsonQuietly(Object value) {
@@ -1125,6 +1417,25 @@ public class AgentExecutionEngine implements DisposableBean {
         } catch (JsonProcessingException ex) {
             return "{}";
         }
+    }
+
+    private static String safeErrorMessage(Throwable ex) {
+        if (ex == null) {
+            return "执行失败";
+        }
+        String msg = ex.getMessage();
+        return (msg == null || msg.isBlank()) ? ex.getClass().getSimpleName() : msg;
+    }
+
+    private static boolean hasInterruptedCause(Throwable ex) {
+        Throwable cur = ex;
+        while (cur != null) {
+            if (cur instanceof InterruptedException) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
     }
 
     private static boolean isToolCallUnsupported(Throwable ex) {
@@ -1146,13 +1457,41 @@ public class AgentExecutionEngine implements DisposableBean {
         return false;
     }
 
-    private record ApprovedExecution(long actionId, String toolName, String toolCallId) {}
+    private static final class RunHandle {
+        final AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        final AtomicBoolean timedOut = new AtomicBoolean(false);
+        final AtomicBoolean terminalEmitted = new AtomicBoolean(false);
+        volatile Future<?> future;
+        volatile ScheduledFuture<?> timeoutFuture;
+
+        void cancelTimeout() {
+            ScheduledFuture<?> tf = this.timeoutFuture;
+            if (tf != null) {
+                tf.cancel(false);
+            }
+        }
+    }
+
+    private static final class ApprovedExecution {
+        final long actionId;
+        final String toolName;
+        final String toolCallId;
+        final AtomicBoolean consumed = new AtomicBoolean(false);
+
+        private ApprovedExecution(long actionId, String toolName, String toolCallId) {
+            this.actionId = actionId;
+            this.toolName = toolName;
+            this.toolCallId = toolCallId;
+        }
+    }
+
+    private record RejectedToolCall(String id, String name, String arguments) {}
 
     private final class InstrumentedToolCallback implements ToolCallback {
         private final PlatformAgentTool tool;
         private final AgentRunContext ctx;
         private final ApprovedExecution approved;
-        private final AtomicBoolean cancelFlag;
+        private final RunHandle handle;
         private final AgentEventSink sink;
         private final ToolCallbackAdapter delegate;
 
@@ -1160,12 +1499,12 @@ public class AgentExecutionEngine implements DisposableBean {
                 PlatformAgentTool tool,
                 AgentRunContext ctx,
                 ApprovedExecution approved,
-                AtomicBoolean cancelFlag,
+                RunHandle handle,
                 AgentEventSink sink) {
             this.tool = tool;
             this.ctx = ctx;
             this.approved = approved;
-            this.cancelFlag = cancelFlag;
+            this.handle = handle;
             this.sink = sink;
             this.delegate = new ToolCallbackAdapter(tool, ctx, objectMapper);
         }
@@ -1181,17 +1520,28 @@ public class AgentExecutionEngine implements DisposableBean {
         }
 
         @Override
-        public String call(String toolInput, org.springframework.ai.chat.model.ToolContext toolContext) {
-            // Defense in depth: HIGH_RISK tools may only execute under an explicit approved resume.
+        public String call(String toolInput, ToolContext toolContext) {
             Long approvedActionId = null;
             if (tool.riskLevel() == RiskLevel.HIGH_RISK) {
-                if (approved == null || !tool.name().equals(approved.toolName())) {
+                if (approved == null || !tool.name().equals(approved.toolName)) {
                     return toJsonQuietly(ToolResult.fail("高风险操作需要用户确认后才能执行: " + tool.name()));
                 }
-                approvedActionId = approved.actionId();
+                if (toolContext != null && toolContext.getContext() != null && approved.toolCallId != null) {
+                    Object ctxCallId = toolContext.getContext().get("toolCallId");
+                    if (ctxCallId == null) {
+                        ctxCallId = toolContext.getContext().get("id");
+                    }
+                    if (ctxCallId != null && !approved.toolCallId.equals(ctxCallId.toString())) {
+                        return toJsonQuietly(ToolResult.fail("工具调用标识不匹配，拒绝执行: " + tool.name()));
+                    }
+                }
+                if (!approved.consumed.compareAndSet(false, true)) {
+                    return toJsonQuietly(ToolResult.fail("该高风险操作审批已被消费，请勿重复执行"));
+                }
+                approvedActionId = approved.actionId;
             }
             JsonNode args = parseArgsJson(toolInput);
-            ToolResult result = invokeToolWithAudit(tool, args, ctx, approvedActionId, cancelFlag, sink);
+            ToolResult result = invokeToolWithAudit(tool, args, ctx, approvedActionId, handle, sink);
             return toJsonQuietly(result);
         }
     }
