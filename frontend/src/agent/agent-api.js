@@ -32,7 +32,7 @@ async function parseResponseError(response) {
   return error
 }
 
-function parseSseBlock(block) {
+function parseSseBlock(block, { dropTruncatedJson = false } = {}) {
   if (!block || !block.trim()) return null
   let event = 'message'
   const dataLines = []
@@ -41,7 +41,8 @@ function parseSseBlock(block) {
     const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
     if (!line || line.startsWith(':')) continue
     if (line.startsWith('event:')) {
-      event = line.slice(6).trim() || 'message'
+      const value = line.slice(6)
+      event = (value.startsWith(' ') ? value.slice(1) : value) || 'message'
     } else if (line.startsWith('data:')) {
       const value = line.slice(5)
       dataLines.push(value.startsWith(' ') ? value.slice(1) : value)
@@ -54,20 +55,24 @@ function parseSseBlock(block) {
   try {
     data = JSON.parse(raw)
   } catch {
+    const leading = raw.trimStart()
+    if (dropTruncatedJson && (leading.startsWith('{') || leading.startsWith('['))) {
+      return null
+    }
     data = raw
   }
   return { event, data }
 }
 
-export function parseSseChunk(buffer) {
+export function parseSseChunk(buffer, options) {
   if (!buffer) return { events: [], remainder: '' }
-  const normalized = String(buffer).replace(/\r\n/g, '\n')
+  const normalized = String(buffer).replace(/\r\n/g, '\n').replace(/\r(?!$)/g, '\n')
   const events = []
   let start = 0
   let sepIndex = normalized.indexOf('\n\n', start)
 
   while (sepIndex !== -1) {
-    const parsed = parseSseBlock(normalized.slice(start, sepIndex))
+    const parsed = parseSseBlock(normalized.slice(start, sepIndex), options)
     if (parsed) events.push(parsed)
     start = sepIndex + 2
     sepIndex = normalized.indexOf('\n\n', start)
@@ -78,7 +83,7 @@ export function parseSseChunk(buffer) {
 
 function dispatchSseEvent(handlers, event, data) {
   if (!handlers) return
-  if (typeof handlers[event] === 'function') {
+  if (event !== 'onEvent' && Object.hasOwn(handlers, event) && typeof handlers[event] === 'function') {
     handlers[event](data, event)
   }
   if (typeof handlers.onEvent === 'function') {
@@ -98,17 +103,28 @@ export async function streamSse(url, body, handlers = {}, signal) {
   })
 
   if (!response.ok) throw await parseResponseError(response)
+  const contentType = response.headers?.get?.('content-type') || ''
+  if (!contentType.toLowerCase().includes('text/event-stream')) {
+    await response.body?.cancel?.().catch(() => {})
+    throw new Error(`期望 SSE 流响应，实际 Content-Type 为 ${contentType || '空'}`)
+  }
   if (!response.body) throw new Error('当前浏览器不支持流式响应')
 
   const reader = response.body.getReader()
   const decoder = new TextDecoder('utf-8')
   let buffer = ''
+  let completed = false
+  let isFirstChunk = true
 
   try {
     while (true) {
       const { value, done } = await reader.read()
       if (value) {
         buffer += decoder.decode(value, { stream: true })
+        if (isFirstChunk && buffer.length > 0) {
+          isFirstChunk = false
+          if (buffer.startsWith('\uFEFF')) buffer = buffer.slice(1)
+        }
         const { events, remainder } = parseSseChunk(buffer)
         buffer = remainder
         for (const item of events) {
@@ -116,9 +132,15 @@ export async function streamSse(url, body, handlers = {}, signal) {
         }
       }
       if (done) {
+        completed = true
         buffer += decoder.decode()
-        if (buffer.trim()) {
-          const { events } = parseSseChunk(`${buffer}\n\n`)
+        if (isFirstChunk && buffer.length > 0) {
+          isFirstChunk = false
+          if (buffer.startsWith('\uFEFF')) buffer = buffer.slice(1)
+        }
+        const flushed = buffer.replace(/\r/g, '\n')
+        if (flushed.trim()) {
+          const { events } = parseSseChunk(`${flushed}\n\n`, { dropTruncatedJson: true })
           for (const item of events) {
             dispatchSseEvent(handlers, item.event, item.data)
           }
@@ -127,6 +149,9 @@ export async function streamSse(url, body, handlers = {}, signal) {
       }
     }
   } finally {
+    if (!completed) {
+      await reader.cancel().catch(() => {})
+    }
     reader.releaseLock()
   }
 }

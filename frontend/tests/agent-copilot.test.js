@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { effectScope, reactive } from 'vue'
 import {
   parseSseChunk,
   streamSse,
@@ -220,12 +221,207 @@ test('streamSse forwards AbortSignal to fetch', async () => {
       return jsonResponse({ headerName: 'X-CSRF-TOKEN', token: 't3' })
     }
     capturedSignal = options.signal
-    return new Response(createSseStream([]), { status: 200 })
+    return new Response(createSseStream([]), {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    })
   }, async () => {
     await streamSse('/api/agent/sessions/2/chat/stream', { message: 'test' }, {}, controller.signal)
   })
 
   assert.equal(capturedSignal, controller.signal)
+})
+
+test('streamSse rejects non-SSE Content-Type and cancels response body', async () => {
+  let cancelled = false
+  const fakeResponse = {
+    ok: true,
+    status: 200,
+    headers: { get: name => (name.toLowerCase() === 'content-type' ? 'text/html; charset=utf-8' : null) },
+    body: {
+      cancel: async () => {
+        cancelled = true
+      },
+      getReader: () => {
+        throw new Error('should not read non-SSE body')
+      },
+    },
+  }
+
+  await withMockedFetch(async url => {
+    if (url === '/api/csrf') {
+      return jsonResponse({ headerName: 'X-CSRF-TOKEN', token: 't-html' })
+    }
+    return fakeResponse
+  }, async () => {
+    await assert.rejects(
+      () => streamSse('/api/agent/sessions/1/chat/stream', { message: 'x' }, {}),
+      err => err.message.includes('Content-Type')
+    )
+  })
+
+  assert.equal(cancelled, true)
+})
+
+test('streamSse cancels reader when handler throws or stream aborts', async () => {
+  let cancelCount = 0
+  let releaseCount = 0
+
+  const makeStreamResponse = chunks => {
+    let idx = 0
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: name => (name.toLowerCase() === 'content-type' ? 'text/event-stream' : null) },
+      body: {
+        getReader: () => ({
+          read: async () => {
+            if (idx < chunks.length) {
+              const value = new TextEncoder().encode(chunks[idx])
+              idx += 1
+              return { value, done: false }
+            }
+            return { value: undefined, done: true }
+          },
+          cancel: async () => {
+            cancelCount += 1
+          },
+          releaseLock: () => {
+            releaseCount += 1
+          },
+        }),
+      },
+    }
+  }
+
+  await withMockedFetch(async url => {
+    if (url === '/api/csrf') {
+      return jsonResponse({ headerName: 'X-CSRF-TOKEN', token: 't-cancel' })
+    }
+    return makeStreamResponse(['event: content_delta\ndata: {"delta":"a"}\n\n'])
+  }, async () => {
+    await assert.rejects(
+      () => streamSse('/api/agent/sessions/1/chat/stream', { message: 'x' }, {
+        content_delta: () => {
+          throw new Error('handler failure')
+        },
+      }),
+      /handler failure/
+    )
+  })
+
+  assert.equal(cancelCount, 1)
+  assert.equal(releaseCount, 1)
+
+  const abortError = new DOMException('Aborted', 'AbortError')
+  await withMockedFetch(async url => {
+    if (url === '/api/csrf') {
+      return jsonResponse({ headerName: 'X-CSRF-TOKEN', token: 't-abort' })
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: name => (name.toLowerCase() === 'content-type' ? 'text/event-stream' : null) },
+      body: {
+        getReader: () => ({
+          read: async () => {
+            throw abortError
+          },
+          cancel: async () => {
+            cancelCount += 1
+          },
+          releaseLock: () => {
+            releaseCount += 1
+          },
+        }),
+      },
+    }
+  }, async () => {
+    await assert.rejects(
+      () => streamSse('/api/agent/sessions/1/chat/stream', { message: 'x' }, {}),
+      err => err.name === 'AbortError'
+    )
+  })
+
+  assert.equal(cancelCount, 2)
+  assert.equal(releaseCount, 2)
+})
+
+test('streamSse prevents onEvent double trigger and ignores prototype keys', async () => {
+  const onEventCalls = []
+  const sseBody = [
+    'event: onEvent',
+    'data: {"ok":1}',
+    '',
+    'event: constructor',
+    'data: {"ok":2}',
+    '',
+    'event: toString',
+    'data: {"ok":3}',
+    '',
+  ].join('\n')
+
+  await withMockedFetch(async url => {
+    if (url === '/api/csrf') {
+      return jsonResponse({ headerName: 'X-CSRF-TOKEN', token: 't-proto' })
+    }
+    return new Response(createSseStream([sseBody]), {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    })
+  }, async () => {
+    await streamSse('/api/agent/sessions/1/chat/stream', { message: 'x' }, {
+      onEvent: (event, data) => onEventCalls.push([event, data]),
+    })
+  })
+
+  assert.deepEqual(onEventCalls, [
+    ['onEvent', { ok: 1 }],
+    ['constructor', { ok: 2 }],
+    ['toString', { ok: 3 }],
+  ])
+})
+
+test('parseSseChunk preserves extra leading spaces on event and data lines', () => {
+  const { events } = parseSseChunk('event:  custom\ndata:  two\n\nevent: trimmed\ndata: one\n\n')
+  assert.deepEqual(events, [
+    { event: ' custom', data: ' two' },
+    { event: 'trimmed', data: 'one' },
+  ])
+})
+
+test('streamSse strips leading BOM and drops truncated JSON at EOF', async () => {
+  const received = []
+  const payload = '\uFEFFevent: ok\r\ndata: {"v":1}\r\n\r\nevent: content_delta\ndata: {"delta":"半截'
+
+  await withMockedFetch(async url => {
+    if (url === '/api/csrf') {
+      return jsonResponse({ headerName: 'X-CSRF-TOKEN', token: 't-eof' })
+    }
+    return new Response(createSseStream([payload]), {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    })
+  }, async () => {
+    await streamSse('/api/agent/sessions/1/chat/stream', { message: 'x' }, {
+      onEvent: (event, data) => received.push([event, data]),
+    })
+  })
+
+  assert.deepEqual(received, [['ok', { v: 1 }]])
+})
+
+test('GET 401 triggers sessionExpired', async () => {
+  await withMockedWindow(async events => {
+    await withMockedFetch(async () => jsonResponse({ error: '登录已过期' }, 401), async () => {
+      await assert.rejects(
+        () => listTools(),
+        err => err.status === 401 && err.message === '登录已过期'
+      )
+    })
+    assert.equal(events.length, 1)
+    assert.equal(events[0].type, 'governance:session-expired')
+  })
 })
 
 test('agent-api REST and SSE wrappers call exact backend routes', async () => {
@@ -237,7 +433,10 @@ test('agent-api REST and SSE wrappers call exact backend routes', async () => {
       return jsonResponse({ headerName: 'X-CSRF-TOKEN', token: 'tok' })
     }
     if (url.endsWith('/chat/stream') || url.endsWith('/decision')) {
-      return new Response(createSseStream(['event: run_completed\ndata: {"ok":true}\n\n']), { status: 200 })
+      return new Response(createSseStream(['event: run_completed\ndata: {"ok":true}\n\n']), {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
     }
     if (options?.method === 'DELETE') {
       return new Response(null, { status: 204 })
@@ -337,4 +536,47 @@ test('agent-bridge protects context immutability, clears safely, and isolates li
 
   assert.equal(seen.length, 1)
   assert.deepEqual(seen[0], { type: 'navigate', target: 'dict' })
+})
+
+test('agent-bridge deep clones nested objects/proxies, guards clearPageContext, and auto-disposes in scope', () => {
+  const source = reactive({ page: 'bi-screens', meta: { filters: ['a', 'b'] } })
+  reportPageContext(source)
+  source.meta.filters.push('c')
+  assert.deepEqual(getPageContext().meta.filters, ['a', 'b'])
+
+  const snap = getPageContext()
+  snap.meta.filters.push('d')
+  assert.deepEqual(getPageContext().meta.filters, ['a', 'b'])
+
+  clearPageContext('other-page')
+  assert.equal(getPageContext().page, 'bi-screens')
+  clearPageContext('bi-screens')
+  assert.equal(getPageContext(), null)
+
+  // usePageContext returns the cached readonly ref
+  assert.equal(usePageContext(), usePageContext())
+
+  // Each listener receives an independent deep copy
+  const secondReceived = []
+  const off1 = onUiAction(action => {
+    action.meta.tags.push('mutated')
+  })
+  const off2 = onUiAction(action => {
+    secondReceived.push(action)
+  })
+  emitUiAction(reactive({ type: 'refresh', meta: { tags: ['orig'] } }))
+  off1()
+  off2()
+  assert.deepEqual(secondReceived[0].meta.tags, ['orig'])
+
+  // Auto-unsubscribe inside Vue effectScope
+  const scoped = []
+  const scope = effectScope()
+  scope.run(() => {
+    onUiAction(action => scoped.push(action))
+  })
+  emitUiAction({ type: 'ping', step: 1 })
+  scope.stop()
+  emitUiAction({ type: 'ping', step: 2 })
+  assert.deepEqual(scoped, [{ type: 'ping', step: 1 }])
 })
