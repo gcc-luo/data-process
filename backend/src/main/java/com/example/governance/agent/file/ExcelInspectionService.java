@@ -1,7 +1,9 @@
 package com.example.governance.agent.file;
 
+import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.CellValue;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.usermodel.FormulaEvaluator;
@@ -11,11 +13,20 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.springframework.stereotype.Service;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CoderResult;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -38,11 +49,21 @@ public class ExcelInspectionService {
 
     public static final long MAX_FILE_SIZE_BYTES = 20L * 1024 * 1024;
     public static final int MAX_ROWS_PER_SHEET = 5000;
+    public static final int MAX_COLUMNS = 200;
     public static final int SAMPLE_ROW_COUNT = 3;
     public static final Set<String> SUPPORTED_EXTENSIONS = Set.of("xlsx", "xls", "csv");
 
+    private static final int MAX_CSV_FIELD_CHARS = 65_536;
+    private static final int MAX_CSV_LINE_CHARS = 262_144;
     private static final int TYPE_INFERENCE_LIMIT = 200;
     private static final String CSV_SHEET_NAME = "Sheet1";
+    private static final Charset GB18030 = Charset.forName("GB18030");
+
+    static {
+        ZipSecureFile.setMinInflateRatio(0.05);
+        ZipSecureFile.setMaxEntrySize(64L * 1024 * 1024);
+        ZipSecureFile.setMaxTextSize(16L * 1024 * 1024);
+    }
 
     private static final Pattern INTEGER_PATTERN = Pattern.compile("^-?\\d+$");
     private static final Pattern DECIMAL_PATTERN = Pattern.compile("^-?\\d+\\.\\d+$");
@@ -98,11 +119,19 @@ public class ExcelInspectionService {
         if (!resolved.startsWith(normalizedBase)) {
             throw new SecurityException("非法文件路径：超出允许目录");
         }
-        if (Files.exists(normalizedBase)) {
+        // Reject any symbolic link (including dangling symlinks) at the target or any ancestor below baseDir.
+        Path cursor = resolved;
+        while (cursor != null && !cursor.equals(normalizedBase) && cursor.startsWith(normalizedBase)) {
+            if (Files.isSymbolicLink(cursor)) {
+                throw new SecurityException("非法文件路径：不允许符号链接");
+            }
+            cursor = cursor.getParent();
+        }
+        if (Files.exists(normalizedBase, LinkOption.NOFOLLOW_LINKS)) {
             try {
                 Path realBase = normalizedBase.toRealPath();
                 Path ancestor = resolved;
-                while (ancestor != null && !Files.exists(ancestor)) {
+                while (ancestor != null && !Files.exists(ancestor, LinkOption.NOFOLLOW_LINKS)) {
                     ancestor = ancestor.getParent();
                 }
                 if (ancestor != null && !ancestor.toRealPath().startsWith(realBase)) {
@@ -135,8 +164,7 @@ public class ExcelInspectionService {
             SheetMeta sheet = inspectCsv(path);
             return new ExcelInspection(fileName, "csv", List.of(sheet));
         }
-        try (InputStream in = Files.newInputStream(path);
-             Workbook workbook = WorkbookFactory.create(in)) {
+        try (Workbook workbook = WorkbookFactory.create(path.toFile(), null, true)) {
             DataFormatter formatter = new DataFormatter(Locale.ROOT);
             FormulaEvaluator evaluator = safeCreateEvaluator(workbook);
             List<SheetMeta> sheets = new ArrayList<>();
@@ -172,8 +200,7 @@ public class ExcelInspectionService {
             }
             return readCsvPage(path, offset, limit);
         }
-        try (InputStream in = Files.newInputStream(path);
-             Workbook workbook = WorkbookFactory.create(in)) {
+        try (Workbook workbook = WorkbookFactory.create(path.toFile(), null, true)) {
             Sheet sheet = resolveExcelSheet(workbook, sheetName);
             DataFormatter formatter = new DataFormatter(Locale.ROOT);
             FormulaEvaluator evaluator = safeCreateEvaluator(workbook);
@@ -321,17 +348,21 @@ public class ExcelInspectionService {
             }
             List<String> rawHeaders = new ArrayList<>();
             List<Integer> colIndices = new ArrayList<>();
-            boolean hasNonBlank = false;
-            for (int c = firstCell; c < lastCell; c++) {
+            int lastNonBlank = -1;
+            int colLimit = Math.min(lastCell, firstCell + MAX_COLUMNS);
+            for (int c = firstCell; c < colLimit; c++) {
                 String value = formatCell(row.getCell(c), formatter, evaluator).trim();
                 if (!value.isEmpty()) {
-                    hasNonBlank = true;
+                    lastNonBlank = rawHeaders.size();
                 }
                 rawHeaders.add(value);
                 colIndices.add(c);
             }
-            if (hasNonBlank) {
-                return new HeaderLayout(r, normalizeHeaders(rawHeaders), colIndices);
+            if (lastNonBlank >= 0) {
+                return new HeaderLayout(
+                        r,
+                        normalizeHeaders(rawHeaders.subList(0, lastNonBlank + 1)),
+                        List.copyOf(colIndices.subList(0, lastNonBlank + 1)));
             }
         }
         return null;
@@ -372,7 +403,18 @@ public class ExcelInspectionService {
         if (type == CellType.FORMULA) {
             if (evaluator != null) {
                 try {
-                    return formatter.formatCellValue(cell, evaluator);
+                    CellValue evaluated = evaluator.evaluate(cell);
+                    if (evaluated == null) {
+                        return "";
+                    }
+                    return switch (evaluated.getCellType()) {
+                        case NUMERIC -> DateUtil.isCellDateFormatted(cell)
+                                ? formatLocalDateTime(DateUtil.getLocalDateTime(evaluated.getNumberValue()))
+                                : formatter.formatCellValue(cell, evaluator);
+                        case STRING -> evaluated.getStringValue() == null ? "" : evaluated.getStringValue();
+                        case BOOLEAN -> String.valueOf(evaluated.getBooleanValue());
+                        default -> "";
+                    };
                 } catch (RuntimeException ex) {
                     return formatCachedFormula(cell);
                 }
@@ -398,7 +440,10 @@ public class ExcelInspectionService {
     }
 
     private String formatExcelDate(Cell cell) {
-        LocalDateTime dt = cell.getLocalDateTimeCellValue();
+        return formatLocalDateTime(cell.getLocalDateTimeCellValue());
+    }
+
+    private String formatLocalDateTime(LocalDateTime dt) {
         if (dt == null) {
             return "";
         }
@@ -420,7 +465,8 @@ public class ExcelInspectionService {
             if (effectiveType == CellType.FORMULA) {
                 if (evaluator != null) {
                     try {
-                        effectiveType = evaluator.evaluateFormulaCell(cell);
+                        CellValue evaluated = evaluator.evaluate(cell);
+                        effectiveType = evaluated == null ? CellType.BLANK : evaluated.getCellType();
                     } catch (RuntimeException ex) {
                         effectiveType = cell.getCachedFormulaResultType();
                     }
@@ -447,7 +493,7 @@ public class ExcelInspectionService {
     }
 
     private SheetMeta inspectCsv(Path path) throws IOException {
-        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        try (BufferedReader reader = openCsvReader(path)) {
             List<String> headers = null;
             List<String> columnTypes = null;
             List<Map<String, Object>> sampleRows = new ArrayList<>(SAMPLE_ROW_COUNT);
@@ -504,7 +550,7 @@ public class ExcelInspectionService {
     }
 
     private SheetPage readCsvPage(Path path, int offset, int limit) throws IOException {
-        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        try (BufferedReader reader = openCsvReader(path)) {
             List<String> headers = null;
             List<Map<String, Object>> pageRows = new ArrayList<>();
             int totalRows = 0;
@@ -543,7 +589,109 @@ public class ExcelInspectionService {
     }
 
     /**
-     * Reads one RFC 4180 CSV record, stripping a leading UTF-8 BOM on the very first record.
+     * Detects CSV encoding: UTF-8 BOM, UTF-16LE/BE BOM, strict UTF-8 streaming check,
+     * falling back to GB18030 for legacy Chinese CSV files.
+     */
+    private BufferedReader openCsvReader(Path path) throws IOException {
+        Charset charset = detectCsvCharset(path);
+        BufferedInputStream bis = new BufferedInputStream(Files.newInputStream(path));
+        skipBom(bis, charset);
+        return new BufferedReader(new InputStreamReader(bis, charset));
+    }
+
+    private Charset detectCsvCharset(Path path) throws IOException {
+        byte[] bom = new byte[3];
+        int read;
+        try (InputStream in = Files.newInputStream(path)) {
+            read = in.read(bom);
+        }
+        if (read >= 3 && (bom[0] & 0xFF) == 0xEF && (bom[1] & 0xFF) == 0xBB && (bom[2] & 0xFF) == 0xBF) {
+            return StandardCharsets.UTF_8;
+        }
+        if (read >= 2 && (bom[0] & 0xFF) == 0xFF && (bom[1] & 0xFF) == 0xFE) {
+            return StandardCharsets.UTF_16LE;
+        }
+        if (read >= 2 && (bom[0] & 0xFF) == 0xFE && (bom[1] & 0xFF) == 0xFF) {
+            return StandardCharsets.UTF_16BE;
+        }
+        return isValidUtf8(path) ? StandardCharsets.UTF_8 : GB18030;
+    }
+
+    private boolean isValidUtf8(Path path) throws IOException {
+        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
+        byte[] inBuf = new byte[8192];
+        char[] outBuf = new char[8192];
+        ByteBuffer leftover = ByteBuffer.allocate(0);
+        try (InputStream in = Files.newInputStream(path)) {
+            int n;
+            while ((n = in.read(inBuf)) != -1) {
+                ByteBuffer input;
+                if (leftover.hasRemaining()) {
+                    input = ByteBuffer.allocate(leftover.remaining() + n);
+                    input.put(leftover);
+                    input.put(inBuf, 0, n);
+                    input.flip();
+                } else {
+                    input = ByteBuffer.wrap(inBuf, 0, n);
+                }
+                CharBuffer out = CharBuffer.wrap(outBuf);
+                while (true) {
+                    out.clear();
+                    CoderResult result = decoder.decode(input, out, false);
+                    if (result.isMalformed() || result.isUnmappable()) {
+                        return false;
+                    }
+                    if (result.isUnderflow()) {
+                        break;
+                    }
+                }
+                if (input.hasRemaining()) {
+                    leftover = ByteBuffer.allocate(input.remaining());
+                    leftover.put(input);
+                    leftover.flip();
+                } else {
+                    leftover = ByteBuffer.allocate(0);
+                }
+            }
+            CharBuffer out = CharBuffer.wrap(outBuf);
+            CoderResult tail = decoder.decode(leftover, out, true);
+            if (tail.isMalformed() || tail.isUnmappable()) {
+                return false;
+            }
+            CoderResult flush = decoder.flush(out);
+            return !flush.isMalformed() && !flush.isUnmappable();
+        }
+    }
+
+    private void skipBom(BufferedInputStream bis, Charset charset) throws IOException {
+        if (charset.equals(StandardCharsets.UTF_8)) {
+            bis.mark(3);
+            byte[] b = new byte[3];
+            int n = bis.read(b);
+            if (!(n == 3 && (b[0] & 0xFF) == 0xEF && (b[1] & 0xFF) == 0xBB && (b[2] & 0xFF) == 0xBF)) {
+                bis.reset();
+            }
+        } else if (charset.equals(StandardCharsets.UTF_16LE)) {
+            bis.mark(2);
+            byte[] b = new byte[2];
+            int n = bis.read(b);
+            if (!(n == 2 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xFE)) {
+                bis.reset();
+            }
+        } else if (charset.equals(StandardCharsets.UTF_16BE)) {
+            bis.mark(2);
+            byte[] b = new byte[2];
+            int n = bis.read(b);
+            if (!(n == 2 && (b[0] & 0xFF) == 0xFE && (b[1] & 0xFF) == 0xFF)) {
+                bis.reset();
+            }
+        }
+    }
+
+    /**
+     * Reads one RFC 4180 CSV record with bounded field/line/column limits.
      * Supports quoted fields, escaped double quotes ({@code ""}), embedded commas, and embedded newlines.
      */
     private List<String> readCsvRecord(BufferedReader reader, boolean stripBom) throws IOException {
@@ -561,6 +709,7 @@ public class ExcelInspectionService {
         StringBuilder current = new StringBuilder();
         boolean inQuotes = false;
         boolean startedQuoted = false;
+        int lineChars = 0;
 
         while (true) {
             if (inQuotes) {
@@ -568,24 +717,25 @@ public class ExcelInspectionService {
                     reader.mark(1);
                     int next = reader.read();
                     if (next == '"') {
-                        current.append('"');
+                        appendCsvChar(current, '"');
+                        lineChars = incrementCsvLineChars(lineChars);
                     } else {
                         inQuotes = false;
                         ch = next;
                         continue;
                     }
                 } else if (ch == -1) {
-                    fields.add(current.toString());
-                    return fields;
+                    throw new IllegalArgumentException("CSV 格式错误：存在未闭合的双引号");
                 } else {
-                    current.append((char) ch);
+                    appendCsvChar(current, (char) ch);
+                    lineChars = incrementCsvLineChars(lineChars);
                 }
             } else {
                 if (ch == '"' && current.length() == 0 && !startedQuoted) {
                     inQuotes = true;
                     startedQuoted = true;
                 } else if (ch == ',') {
-                    fields.add(current.toString());
+                    addCsvField(fields, current.toString());
                     current.setLength(0);
                     startedQuoted = false;
                 } else if (ch == '\r') {
@@ -594,17 +744,40 @@ public class ExcelInspectionService {
                     if (next != '\n' && next != -1) {
                         reader.reset();
                     }
-                    fields.add(current.toString());
+                    addCsvField(fields, current.toString());
                     return fields;
                 } else if (ch == '\n' || ch == -1) {
-                    fields.add(current.toString());
+                    addCsvField(fields, current.toString());
                     return fields;
                 } else {
-                    current.append((char) ch);
+                    appendCsvChar(current, (char) ch);
+                    lineChars = incrementCsvLineChars(lineChars);
                 }
             }
             ch = reader.read();
         }
+    }
+
+    private static void appendCsvChar(StringBuilder current, char ch) {
+        if (current.length() >= MAX_CSV_FIELD_CHARS) {
+            throw new IllegalArgumentException("CSV 单个字段长度超过上限: " + MAX_CSV_FIELD_CHARS);
+        }
+        current.append(ch);
+    }
+
+    private static int incrementCsvLineChars(int lineChars) {
+        int next = lineChars + 1;
+        if (next > MAX_CSV_LINE_CHARS) {
+            throw new IllegalArgumentException("CSV 单行长度超过上限: " + MAX_CSV_LINE_CHARS);
+        }
+        return next;
+    }
+
+    private static void addCsvField(List<String> fields, String value) {
+        if (fields.size() >= MAX_COLUMNS) {
+            throw new IllegalArgumentException("CSV 列数超过上限: " + MAX_COLUMNS);
+        }
+        fields.add(value);
     }
 
     private boolean isCsvRowEmpty(List<String> record) {

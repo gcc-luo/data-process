@@ -29,7 +29,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** User-isolated attachment upload and scheduled cleanup endpoints for the AI Agent Copilot. */
 @RestController
@@ -39,7 +41,9 @@ public class AgentAttachmentController {
     private static final Logger log = LoggerFactory.getLogger(AgentAttachmentController.class);
     private static final Duration DEFAULT_TTL = Duration.ofHours(24);
     private static final int CLEANUP_BATCH_SIZE = 500;
+    private static final int MAX_CLEANUP_BATCHES = 10;
     private static final int COPY_BUFFER_SIZE = 8192;
+    private static final Pattern CONTROL_CHARS = Pattern.compile("[\\x00-\\x1F\\x7F]");
 
     private final AgentAttachmentStore attachmentStore;
     private final ExcelInspectionService inspectionService;
@@ -69,8 +73,8 @@ public class AgentAttachmentController {
             return ResponseEntity.badRequest().body(Map.of("error", "上传文件不能为空"));
         }
         String originalName = sanitizeBaseName(file.getOriginalFilename());
-        if (originalName.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "文件名不能为空"));
+        if (originalName.isBlank() || isBareExtension(originalName)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "文件名不能为空或仅包含扩展名"));
         }
         String ext = ExcelInspectionService.extractExtension(originalName);
         if (!ExcelInspectionService.SUPPORTED_EXTENSIONS.contains(ext)) {
@@ -112,7 +116,8 @@ public class AgentAttachmentController {
             return ResponseEntity.status(HttpStatus.CREATED).body(body);
         } catch (IllegalArgumentException | SecurityException ex) {
             deleteQuietly(savedPath, ex);
-            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", Objects.requireNonNullElse(ex.getMessage(), "请求参数非法")));
         } catch (IOException ex) {
             deleteQuietly(savedPath, ex);
             return ResponseEntity.badRequest().body(Map.of("error", "附件保存或解析失败"));
@@ -125,23 +130,31 @@ public class AgentAttachmentController {
     /** Periodically removes expired attachment files from disk and deletes their metadata rows. */
     @Scheduled(fixedRate = 3600_000)
     public void cleanupExpiredAttachments() {
-        List<AgentAttachment> expired = attachmentStore.listExpired(Instant.now(), CLEANUP_BATCH_SIZE);
-        if (expired.isEmpty()) {
-            return;
-        }
-        List<Long> idsToDelete = new ArrayList<>(expired.size());
-        for (AgentAttachment attachment : expired) {
-            try {
-                Path target = inspectionService.resolveSafePath(uploadBaseDir, attachment.storagePath());
-                Files.deleteIfExists(target);
-            } catch (Exception ex) {
-                log.warn("清理过期附件文件失败: id={}, path={}, reason={}",
-                        attachment.id(), attachment.storagePath(), ex.getMessage());
+        for (int batch = 0; batch < MAX_CLEANUP_BATCHES; batch++) {
+            List<AgentAttachment> expired = attachmentStore.listExpired(Instant.now(), CLEANUP_BATCH_SIZE);
+            if (expired.isEmpty()) {
+                return;
             }
-            idsToDelete.add(attachment.id());
+            List<Long> idsToDelete = new ArrayList<>(expired.size());
+            for (AgentAttachment attachment : expired) {
+                try {
+                    Path target = inspectionService.resolveSafePath(uploadBaseDir, attachment.storagePath());
+                    Files.deleteIfExists(target);
+                    idsToDelete.add(attachment.id());
+                } catch (Exception ex) {
+                    log.warn("清理过期附件文件失败，保留数据库记录等待重试: id={}, path={}, reason={}",
+                            attachment.id(), attachment.storagePath(), ex.getMessage());
+                }
+            }
+            if (idsToDelete.isEmpty()) {
+                return;
+            }
+            int deleted = attachmentStore.deleteByIds(idsToDelete);
+            log.info("已清理过期 Agent 附件记录 {} 条 (batch={})", deleted, batch + 1);
+            if (expired.size() < CLEANUP_BATCH_SIZE || deleted == 0) {
+                return;
+            }
         }
-        int deleted = attachmentStore.deleteByIds(idsToDelete);
-        log.info("已清理过期 Agent 附件记录 {} 条", deleted);
     }
 
     private static long copyWithLimit(MultipartFile file, Path target, long maxBytes) throws IOException {
@@ -160,13 +173,19 @@ public class AgentAttachmentController {
         return total;
     }
 
-    private static String sanitizeBaseName(String originalFilename) {
+    static String sanitizeBaseName(String originalFilename) {
         if (originalFilename == null) {
             return "";
         }
         String normalized = originalFilename.replace('\\', '/').trim();
         int slash = normalized.lastIndexOf('/');
-        return slash >= 0 ? normalized.substring(slash + 1).trim() : normalized;
+        String base = slash >= 0 ? normalized.substring(slash + 1) : normalized;
+        return CONTROL_CHARS.matcher(base).replaceAll("").trim();
+    }
+
+    static boolean isBareExtension(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        return dot == 0;
     }
 
     private static void deleteQuietly(Path path, Exception rootCause) {

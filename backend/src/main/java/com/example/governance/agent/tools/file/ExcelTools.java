@@ -11,9 +11,6 @@ import com.example.governance.agent.spi.RiskLevel;
 import com.example.governance.agent.spi.ToolResult;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Bean;
-import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -25,9 +22,10 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Registers user-isolated file inspection and paginated reading tools for {@link com.example.governance.agent.spi.AgentToolRegistry}.
+ * Factory for user-isolated file inspection and paginated reading tools.
+ * Task 5 {@code AgentConfiguration} registers {@link #inspectExcelTool()} and {@link #readRowsTool()}
+ * as Spring {@code @Bean}s for discovery by {@link com.example.governance.agent.spi.AgentToolRegistry}.
  */
-@Component
 public class ExcelTools {
 
     private static final String PERMISSION_COPILOT_USE = "agent.copilot.use";
@@ -58,21 +56,11 @@ public class ExcelTools {
             AgentAttachmentStore attachmentStore,
             ExcelInspectionService inspectionService,
             ObjectMapper objectMapper,
-            @Value("${governance.agent.upload-dir:./data/agent-uploads}") String uploadDir) {
+            String uploadDir) {
         this.attachmentStore = attachmentStore;
         this.inspectionService = inspectionService;
         this.objectMapper = objectMapper;
         this.uploadBaseDir = Path.of(uploadDir).toAbsolutePath().normalize();
-    }
-
-    @Bean("fileInspectExcelTool")
-    public PlatformAgentTool fileInspectExcelTool() {
-        return inspectExcelTool();
-    }
-
-    @Bean("fileReadRowsTool")
-    public PlatformAgentTool fileReadRowsTool() {
-        return readRowsTool();
     }
 
     public PlatformAgentTool inspectExcelTool() {
@@ -88,11 +76,26 @@ public class ExcelTools {
     }
 
     private static Long parseAttachmentId(JsonNode args) {
-        if (args == null || !args.has("attachmentId") || !args.get("attachmentId").canConvertToLong()) {
+        if (args == null || !args.hasNonNull("attachmentId")) {
             return null;
         }
-        long id = args.get("attachmentId").asLong();
+        JsonNode node = args.get("attachmentId");
+        if (!node.isIntegralNumber() || !node.canConvertToLong()) {
+            return null;
+        }
+        long id = node.asLong();
         return id > 0 ? id : null;
+    }
+
+    private static Integer parseOptionalInt(JsonNode args, String field, int defaultValue) {
+        if (args == null || !args.hasNonNull(field)) {
+            return defaultValue;
+        }
+        JsonNode node = args.get(field);
+        if (!node.isIntegralNumber() || !node.canConvertToInt()) {
+            return null;
+        }
+        return node.asInt();
     }
 
     private static boolean isExpired(AgentAttachment attachment) {
@@ -200,9 +203,22 @@ public class ExcelTools {
             if (attachmentId == null) {
                 return ToolResult.fail("缺少有效的 attachmentId 参数");
             }
-            String sheetName = args.hasNonNull("sheetName") ? args.get("sheetName").asText() : null;
-            int offset = args.hasNonNull("offset") ? args.get("offset").asInt(0) : 0;
-            int requestedLimit = args.hasNonNull("limit") ? args.get("limit").asInt(DEFAULT_READ_LIMIT) : DEFAULT_READ_LIMIT;
+            String sheetName = null;
+            if (args.hasNonNull("sheetName")) {
+                JsonNode sheetNode = args.get("sheetName");
+                if (!sheetNode.isTextual()) {
+                    return ToolResult.fail("sheetName 参数必须为字符串");
+                }
+                sheetName = sheetNode.asText();
+            }
+            Integer offset = parseOptionalInt(args, "offset", 0);
+            if (offset == null) {
+                return ToolResult.fail("offset 参数必须为整数");
+            }
+            Integer requestedLimit = parseOptionalInt(args, "limit", DEFAULT_READ_LIMIT);
+            if (requestedLimit == null) {
+                return ToolResult.fail("limit 参数必须为整数");
+            }
             if (offset < 0) {
                 return ToolResult.fail("offset 不能为负数");
             }
@@ -233,6 +249,7 @@ public class ExcelTools {
                 data.put("totalRows", page.totalRows());
                 data.put("rows", page.rows());
                 data.put("hasMore", page.hasMore());
+                data.put("truncated", page.truncated());
                 return ToolResult.ok(
                         "已读取工作表 " + page.sheetName() + " 的 " + page.rows().size() + " 行数据",
                         data);

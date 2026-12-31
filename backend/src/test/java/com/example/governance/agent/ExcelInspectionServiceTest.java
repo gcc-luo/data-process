@@ -1,5 +1,6 @@
 package com.example.governance.agent;
 
+import com.example.governance.agent.file.AgentAttachmentController;
 import com.example.governance.agent.file.ExcelInspectionService;
 import com.example.governance.agent.file.ExcelInspectionService.ExcelInspection;
 import com.example.governance.agent.file.ExcelInspectionService.SheetMeta;
@@ -11,6 +12,7 @@ import com.example.governance.agent.spi.PlatformAgentTool;
 import com.example.governance.agent.spi.RiskLevel;
 import com.example.governance.agent.spi.ToolResult;
 import com.example.governance.agent.tools.file.ExcelTools;
+import com.example.governance.security.AccountPrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -18,14 +20,21 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -279,9 +288,158 @@ class ExcelInspectionServiceTest {
         assertEquals("字段清单", pageData.get("sheetName"));
         assertEquals(5, pageData.get("totalRows"));
         assertEquals(true, pageData.get("hasMore"));
+        assertEquals(false, pageData.get("truncated"));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> returnedRows = (List<Map<String, Object>>) pageData.get("rows");
         assertEquals(2, returnedRows.size());
         assertEquals("user_id", returnedRows.get(0).get("标识"));
+
+        // limit > 200 is clamped to 200
+        var hugeLimitArgs = OBJECT_MAPPER.createObjectNode()
+                .put("attachmentId", aliceAttachment.id())
+                .put("sheetName", "字段清单")
+                .put("offset", 0)
+                .put("limit", 999);
+        ToolResult clamped = readRowsTool.execute(hugeLimitArgs, ctxA);
+        assertTrue(clamped.ok());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> clampedData = (Map<String, Object>) clamped.data();
+        assertEquals(200, clampedData.get("limit"));
+
+        // Non-numeric parameter types must fail explicitly rather than defaulting to 0
+        var strIdArgs = OBJECT_MAPPER.createObjectNode().put("attachmentId", "abc");
+        assertFalse(inspectTool.execute(strIdArgs, ctxA).ok());
+        assertFalse(readRowsTool.execute(strIdArgs, ctxA).ok());
+
+        var badOffsetArgs = OBJECT_MAPPER.createObjectNode()
+                .put("attachmentId", aliceAttachment.id())
+                .put("offset", "oops");
+        assertFalse(readRowsTool.execute(badOffsetArgs, ctxA).ok());
+
+        var badLimitArgs = OBJECT_MAPPER.createObjectNode()
+                .put("attachmentId", aliceAttachment.id())
+                .put("limit", "many");
+        assertFalse(readRowsTool.execute(badLimitArgs, ctxA).ok());
+
+        // Expired attachment must be rejected by both tools
+        AgentAttachment expiredAtt = attachmentStore.create(
+                null, USER_A, "expired.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Files.size(savedFile), USER_A + "/sample.xlsx",
+                OBJECT_MAPPER.writeValueAsString(inspection),
+                Instant.now().minus(Duration.ofMinutes(5)));
+        var expiredArgs = OBJECT_MAPPER.createObjectNode().put("attachmentId", expiredAtt.id());
+        assertFalse(inspectTool.execute(expiredArgs, ctxA).ok());
+        assertTrue(inspectTool.execute(expiredArgs, ctxA).summary().contains("过期"));
+        assertFalse(readRowsTool.execute(expiredArgs, ctxA).ok());
+        assertTrue(readRowsTool.execute(expiredArgs, ctxA).summary().contains("过期"));
+    }
+
+    @Test
+    void supportsGb18030CsvAndRejectsUnclosedQuotes() throws IOException {
+        Path gbCsv = tempDir.resolve("legacy_gb18030.csv");
+        String content = "编码,中文名称,数量\nA01,测试数据,42\nA02,另一条,7\n";
+        Files.write(gbCsv, content.getBytes(Charset.forName("GB18030")));
+
+        ExcelInspection inspection = service.inspect(gbCsv);
+        assertEquals("csv", inspection.format());
+        SheetMeta sheet = inspection.sheets().get(0);
+        assertEquals(List.of("编码", "中文名称", "数量"), sheet.headers());
+        assertEquals(2, sheet.totalRows());
+        assertEquals("测试数据", sheet.sampleRows().get(0).get("中文名称"));
+        assertEquals("INTEGER", sheet.inferredTypes().get("数量"));
+
+        Path brokenCsv = tempDir.resolve("unclosed.csv");
+        Files.writeString(brokenCsv, "a,b\n1,\"unclosed quote\n", StandardCharsets.UTF_8);
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> service.inspect(brokenCsv));
+        assertTrue(ex.getMessage().contains("未闭合"));
+    }
+
+    @Test
+    void formatsFormulaDateCellConsistentlyWithNativeDateCell() throws IOException {
+        Path file = tempDir.resolve("formula_date.xlsx");
+        try (XSSFWorkbook wb = new XSSFWorkbook(); OutputStream out = Files.newOutputStream(file)) {
+            Sheet sheet = wb.createSheet("Dates");
+            Row h = sheet.createRow(0);
+            h.createCell(0).setCellValue("基准日期");
+            h.createCell(1).setCellValue("次日");
+
+            CellStyle dateStyle = wb.createCellStyle();
+            dateStyle.setDataFormat(wb.getCreationHelper().createDataFormat().getFormat("yyyy-MM-dd"));
+
+            Row r = sheet.createRow(1);
+            Cell base = r.createCell(0);
+            base.setCellValue(LocalDate.of(2026, 5, 10));
+            base.setCellStyle(dateStyle);
+
+            Cell next = r.createCell(1);
+            next.setCellFormula("A2+1");
+            next.setCellStyle(dateStyle);
+
+            wb.write(out);
+        }
+
+        ExcelInspection inspection = service.inspect(file);
+        SheetMeta meta = inspection.sheets().get(0);
+        assertEquals("DATE", meta.inferredTypes().get("基准日期"));
+        assertEquals("DATE", meta.inferredTypes().get("次日"));
+        assertEquals("2026-05-10", meta.sampleRows().get(0).get("基准日期"));
+        assertEquals("2026-05-11", meta.sampleRows().get(0).get("次日"));
+    }
+
+    @Test
+    void rejectsDanglingSymlinkInResolveSafePath() throws IOException {
+        Path baseDir = Files.createDirectories(tempDir.resolve("sym-uploads"));
+        Path link = baseDir.resolve("dangling.xlsx");
+        Path missingTarget = tempDir.resolve("does-not-exist.xlsx");
+        try {
+            Files.createSymbolicLink(link, missingTarget);
+        } catch (UnsupportedOperationException | IOException ex) {
+            Assumptions.assumeTrue(false, "当前环境不支持创建符号链接: " + ex.getMessage());
+        }
+        assertThrows(SecurityException.class, () -> service.resolveSafePath(baseDir, "dangling.xlsx"));
+    }
+
+    @Test
+    void controllerRejectsBareExtensionSanitizesControlCharsAndPreservesDbRowOnDeleteFailure() throws IOException {
+        Path uploadDir = Files.createDirectories(tempDir.resolve("ctrl-uploads"));
+        var controller = new AgentAttachmentController(attachmentStore, service, OBJECT_MAPPER, uploadDir.toString());
+        var principal = new AccountPrincipal(
+                USER_A, "v", "alice", "h", true, List.of(new SimpleGrantedAuthority("agent.copilot.use")));
+        Authentication auth = new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
+
+        // Bare extension rejected
+        MockMultipartFile bareExt = new MockMultipartFile(
+                "file", ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "data".getBytes(StandardCharsets.UTF_8));
+        var bareResp = controller.upload(bareExt, null, auth);
+        assertEquals(HttpStatus.BAD_REQUEST, bareResp.getStatusCode());
+
+        // Control chars and directory prefix stripped on valid CSV upload
+        MockMultipartFile ctrlCsv = new MockMultipartFile(
+                "file", "..\\dir\\demo\0\r\n.csv", "text/csv", "id,name\n1,alice\n".getBytes(StandardCharsets.UTF_8));
+        var okResp = controller.upload(ctrlCsv, null, auth);
+        assertEquals(HttpStatus.CREATED, okResp.getStatusCode());
+        assertEquals("demo.csv", okResp.getBody().get("fileName"));
+
+        // Cleanup keeps DB row when disk deletion fails (non-empty directory blocks Files.deleteIfExists)
+        Path userDir = Files.createDirectories(uploadDir.resolve(String.valueOf(USER_A)));
+        Path blockerDir = Files.createDirectories(userDir.resolve("blocker.csv"));
+        Files.writeString(blockerDir.resolve("keep.txt"), "x", StandardCharsets.UTF_8);
+
+        AgentAttachment stuck = attachmentStore.create(
+                null, USER_A, "blocker.csv", "text/csv", 10L, USER_A + "/blocker.csv",
+                null, Instant.now().minus(Duration.ofHours(2)));
+
+        Path deletableFile = userDir.resolve("gone.csv");
+        Files.writeString(deletableFile, "a\n1\n", StandardCharsets.UTF_8);
+        AgentAttachment deletable = attachmentStore.create(
+                null, USER_A, "gone.csv", "text/csv", 4L, USER_A + "/gone.csv",
+                null, Instant.now().minus(Duration.ofHours(2)));
+
+        controller.cleanupExpiredAttachments();
+
+        assertTrue(attachmentStore.findById(stuck.id(), USER_A).isPresent());
+        assertTrue(Files.exists(blockerDir));
+        assertTrue(attachmentStore.findById(deletable.id(), USER_A).isEmpty());
+        assertFalse(Files.exists(deletableFile));
     }
 }
