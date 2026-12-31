@@ -1,7 +1,9 @@
 <script setup>
-import { computed, onMounted, provide, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { login, authorizedRequest } from './auth.js'
+import AgentCopilotHost from './agent/AgentCopilotHost.vue'
+import { onUiAction } from './agent/agent-bridge.js'
 import HomeOverview from './HomeOverview.vue'
 import DataSources from './DataSources.vue'
 import DataDictionary from './DataDictionary.vue'
@@ -177,6 +179,75 @@ async function loadNavigation() {
 }
 const processingTasks = ref(null)
 const biScreens = ref(null)
+const agentCopilot = ref(null)
+const agentMode = ref('closed')
+const canUseAgent = computed(() => Boolean(user.value && grantedPermissions.value.includes('agent.copilot.use')))
+function onAgentModeChange(nextMode) {
+  agentMode.value = nextMode || 'closed'
+}
+watch(canUseAgent, allowed => {
+  if (!allowed) agentMode.value = 'closed'
+})
+
+const AGENT_NAV_MAP = {
+  home: { section: 'home' },
+  dictionary: { section: 'assets', child: 'dictionary' },
+  datasources: { section: 'assets', child: 'sources' },
+  'data-sources': { section: 'assets', child: 'sources' },
+  sources: { section: 'assets', child: 'sources' },
+  drivers: { section: 'assets', child: 'drivers' },
+  objects: { section: 'assets', child: 'objects' },
+  'data-objects': { section: 'assets', child: 'objects' },
+  'master-data': { section: 'assets', child: 'master-data' },
+  'bi-screens': { section: 'bi', child: 'screens' },
+  'bi-screen': { section: 'bi', child: 'screens' },
+  screens: { section: 'bi', child: 'screens' },
+  'bi-dashboards': { section: 'bi', child: 'dashboards' },
+  'bi-dashboard': { section: 'bi', child: 'dashboards' },
+  dashboards: { section: 'bi', child: 'dashboards' },
+  'bi-datasets': { section: 'bi', child: 'datasets' },
+  'bi-dataset': { section: 'bi', child: 'datasets' },
+  datasets: { section: 'bi', child: 'datasets' },
+  processing: { section: 'processing', child: 'tasks' },
+  tasks: { section: 'processing', child: 'tasks' },
+  'processing-tasks': { section: 'processing', child: 'tasks' },
+  services: { section: 'services', child: 'manage' },
+  'service-manage': { section: 'services', child: 'manage' },
+  'service-spaces': { section: 'services', child: 'spaces' },
+  departments: { section: 'system', child: 'departments' },
+  users: { section: 'system', child: 'users' },
+  roles: { section: 'system', child: 'roles' },
+  menus: { section: 'system', child: 'menus' },
+  permissions: { section: 'system', child: 'permissions' },
+  audit: { section: 'system', child: 'audit' },
+  askdata: { section: 'askdata', child: 'chat' },
+  'askdata-chat': { section: 'askdata', child: 'chat' },
+  'askdata-knowledge': { section: 'askdata', child: 'knowledge' },
+  'askdata-models': { section: 'askdata', child: 'models' },
+  'askdata-logs': { section: 'askdata', child: 'logs' },
+}
+
+function resolveAgentNavigateTarget(action) {
+  if (!action || typeof action !== 'object') return null
+  if (action.section) return { section: action.section, child: action.child }
+  const rawKey = String(action.target || action.page || '').trim()
+  if (!rawKey) return null
+  if (AGENT_NAV_MAP[rawKey]) return AGENT_NAV_MAP[rawKey]
+  const slashIndex = rawKey.indexOf('/')
+  if (slashIndex > 0) {
+    return { section: rawKey.slice(0, slashIndex), child: rawKey.slice(slashIndex + 1) }
+  }
+  return { section: rawKey }
+}
+
+const offAgentUiAction = onUiAction(action => {
+  if (action?.type !== 'navigate') return
+  const target = resolveAgentNavigateTarget(action)
+  if (target) void navigateToTarget(target)
+})
+onBeforeUnmount(() => {
+  offAgentUiAction()
+})
 async function canLeave() {
   if (biScreens.value && !(await biScreens.value.confirmLeave())) return false
   const dirtyProcessing = section.value === 'processing' && processingTasks.value?.hasUnsaved?.()
@@ -267,6 +338,17 @@ onMounted(async () => {
         </nav>
       </div>
       <div class="header-actions">
+        <button
+          v-if="canUseAgent"
+          type="button"
+          class="agent-header-btn"
+          :class="{ active: agentMode !== 'closed' }"
+          title="AI 助手 · Ctrl+K"
+          @click="agentCopilot?.toggle()"
+        >
+          <span aria-hidden="true">✦</span>
+          <span>AI 助手</span>
+        </button>
         <span class="status"><i :class="{ offline: status !== '服务正常' }"></i>{{ status }}</span>
         <NavLayoutDropdown :model-value="navLayout" dark @update:model-value="setNavLayout" />
         <el-dropdown trigger="click" @command="onAccountCommand">
@@ -307,13 +389,24 @@ onMounted(async () => {
           </button>
         </nav>
       </aside>
-      <section class="workspace">
+      <section class="workspace" :class="{ 'agent-split-open': canUseAgent && agentMode === 'split' }">
         <header class="workspace-header">
           <div class="header-leading">
             <button class="mobile-nav-trigger" type="button" aria-label="打开导航菜单" :aria-expanded="mobileNavigationOpen" @click="mobileNavigationOpen = !mobileNavigationOpen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" /></svg></button>
             <div class="breadcrumbs"><span>工作空间</span><span class="slash">/</span><strong>{{ sectionLabel }}</strong><template v-if="sectionChildren.length"><span class="slash">/</span><strong>{{ activeChildLabel }}</strong></template></div>
           </div>
           <div class="header-actions">
+            <button
+              v-if="canUseAgent"
+              type="button"
+              class="agent-header-btn"
+              :class="{ active: agentMode !== 'closed' }"
+              title="AI 助手 · Ctrl+K"
+              @click="agentCopilot?.toggle()"
+            >
+              <span aria-hidden="true">✦</span>
+              <span>AI 助手</span>
+            </button>
             <span class="status"><i :class="{ offline: status !== '服务正常' }"></i>{{ status }}</span>
             <NavLayoutDropdown :model-value="navLayout" @update:model-value="setNavLayout" />
             <el-dropdown trigger="click" @command="onAccountCommand">
@@ -368,6 +461,7 @@ onMounted(async () => {
         <el-button v-else type="primary" @click="submitProfile">保存</el-button>
       </template>
     </el-dialog>
+    <AgentCopilotHost v-if="canUseAgent" ref="agentCopilot" @mode-change="onAgentModeChange" />
   </main>
 </template>
 <style>
@@ -534,4 +628,16 @@ button{font:inherit}
 @media(prefers-reduced-motion:reduce){.sidebar{transition:none}}
 .shell .content .el-input__inner,.shell .content .el-select__placeholder,.shell .content .el-select__selected-item,.shell .content .el-button,.shell .content .el-form-item__label,.shell .content .el-pagination,.el-dialog .el-input__inner,.el-dialog .el-textarea__inner,.el-dialog .el-select__placeholder,.el-dialog .el-select__selected-item,.el-dialog .el-button,.el-dialog .el-form-item__label,.el-dialog .el-table,.el-dialog .el-table .cell,.el-dialog .el-pagination,.el-select-dropdown__item{font-size:var(--ui-common-size)}
 .el-dialog .el-dialog__title{font-size:16px}
+.agent-header-btn{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border:1px solid #c7d2fe;border-radius:var(--radius-md);background:linear-gradient(135deg,#eef2ff 0%,#edf5ff 100%);color:#3730a3;font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease}
+.agent-header-btn:hover{border-color:#818cf8;box-shadow:0 2px 8px rgba(79,70,229,.18)}
+.agent-header-btn.active{background:linear-gradient(135deg,#1668dc 0%,#4f46e5 100%);border-color:transparent;color:#ffffff}
+.mix-top-bar .agent-header-btn{background:rgba(99,102,241,.22);border-color:rgba(165,180,252,.45);color:#e0e7ff}
+.mix-top-bar .agent-header-btn:hover{background:rgba(99,102,241,.36);color:#ffffff}
+.mix-top-bar .agent-header-btn.active{background:linear-gradient(135deg,#2563eb 0%,#6366f1 100%);border-color:transparent;color:#ffffff}
+.workspace{transition:margin-right .22s cubic-bezier(.22,1,.36,1)}
+.workspace.agent-split-open{margin-right:var(--agent-panel-width,390px)}
+.shell.is-mix-layout{--agent-top-offset:clamp(58px,3.4vw,68px)}
+@media(max-width:760px){.shell.is-mix-layout{--agent-top-offset:0px}}
+@media(max-width:1199px){.workspace.agent-split-open{margin-right:0}}
+@media(prefers-reduced-motion:reduce){.workspace{transition:none}}
 </style>
