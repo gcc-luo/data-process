@@ -4,11 +4,23 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { assetPage } from './asset-pagination.js'
 import { authorizedRequest } from './auth.js'
 import RefreshIcon from './RefreshIcon.vue'
+import MoreActionsDropdown from './components/MoreActionsDropdown.vue'
+import { useNarrowViewport } from './composables/useNarrowViewport.js'
 import { profileTypes, versionsForType, defaultForm, databaseLabel, driversForType, driverLabel, paramRows, buildPayload, connectionKey, saveAllowed, testOutcome, batchDeleteSummary } from './datasource-form.js'
 const can = inject('canPermission', () => false)
+const isNarrow = useNarrowViewport(1440)
 const props = defineProps({ view: { type: String, default: 'sources' } })
 const items = ref([]), error = ref(''), message = ref(''), busy = ref(false), show = ref(false)
 const selectedSources = ref([]), batchDeleting = ref(false)
+// 窄屏折叠：把批量删除收进「更多操作」，仅保留新增与刷新
+const sourceMoreActions = computed(() => {
+  const list = []
+  if (can('datasource.source.delete')) list.push({ key: 'batchDelete', label: `批量删除${selectedSources.value.length ? ` (${selectedSources.value.length})` : ''}`, disabled: !selectedSources.value.length || batchDeleting.value })
+  return list
+})
+function runSourceMoreAction(key) {
+  if (key === 'batchDelete') void deleteSelectedSources()
+}
 const sourceSearch = ref('')
 const sourceFilter = ref('')
 const sourcePage = ref(1), sourceSize = ref(10)
@@ -203,7 +215,7 @@ watch(() => props.view, loadForView)
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <el-alert v-if="message" :title="message" type="success" :closable="false" show-icon />
     <template v-if="view === 'sources'">
-        <div class="toolbar list-query-toolbar"><div class="list-query-controls"><el-input v-model="sourceSearch" clearable placeholder="搜索名称、主机或数据库" @keyup.enter="applySourceQuery"/><el-button type="primary" @click="applySourceQuery">查询</el-button></div><div class="list-query-actions"><el-button v-if="can('datasource.source.create')" type="primary" @click="createSource">新增</el-button><el-button v-if="can('datasource.source.delete')" type="danger" plain :disabled="!selectedSources.length" :loading="batchDeleting" @click="deleteSelectedSources">批量删除</el-button><el-button class="refresh-button" title="刷新" aria-label="刷新" @click="load"><RefreshIcon /></el-button></div></div>
+        <div class="toolbar list-query-toolbar has-query-divider"><div class="list-query-controls"><el-input v-model="sourceSearch" clearable placeholder="搜索名称、主机或数据库" @keyup.enter="applySourceQuery"/><el-button type="primary" @click="applySourceQuery">查询</el-button></div><div class="list-query-actions"><el-button v-if="can('datasource.source.create')" type="primary" @click="createSource">新增</el-button><el-button v-if="can('datasource.source.delete') && !isNarrow" type="danger" plain :disabled="!selectedSources.length" :loading="batchDeleting" @click="deleteSelectedSources">批量删除</el-button><MoreActionsDropdown v-if="can('datasource.source.delete') && isNarrow" :items="sourceMoreActions" @select="runSourceMoreAction"/><el-button class="refresh-button" title="刷新" aria-label="刷新" @click="load"><RefreshIcon /></el-button></div></div>
         <el-table :data="sourcesPage.rows" empty-text="暂无数据源" row-key="id" @selection-change="selectedSources = $event">
           <el-table-column v-if="can('datasource.source.delete')" type="selection" width="45"/>
           <el-table-column prop="name" label="名称" min-width="150"/><el-table-column prop="type" label="类型" min-width="100"/><el-table-column prop="profileName" label="版本" min-width="120"/><el-table-column prop="host" label="主机" min-width="150"/><el-table-column prop="port" label="端口" width="85"/><el-table-column prop="database" label="数据库 / 服务名" min-width="150"/><el-table-column prop="username" label="用户名" min-width="110"/>
@@ -212,7 +224,7 @@ watch(() => props.view, loadForView)
         <div class="pagination"><el-pagination :current-page="sourcesPage.page" :page-size="sourceSize" :page-sizes="[10, 20, 50]" :total="sourcesPage.total" layout="total, sizes, prev, pager, next" @current-change="sourcePage = $event" @size-change="sourceSize = $event; sourcePage = 1"/></div>
     </template>
     <template v-else-if="view === 'drivers'">
-        <div class="toolbar list-query-toolbar"><div class="list-query-controls"><el-input v-model="driverSearch" clearable placeholder="搜索驱动名称或类名" @keyup.enter="applyDriverQuery"/><el-button type="primary" @click="applyDriverQuery">查询</el-button></div><div class="list-query-actions"><el-button v-if="can('datasource.driver.upload')" type="primary" @click="openUpload">上传驱动</el-button><el-button class="refresh-button" title="刷新" aria-label="刷新" @click="loadDrivers"><RefreshIcon /></el-button></div></div>
+        <div class="toolbar list-query-toolbar has-query-divider"><div class="list-query-controls"><el-input v-model="driverSearch" clearable placeholder="搜索驱动名称或类名" @keyup.enter="applyDriverQuery"/><el-button type="primary" @click="applyDriverQuery">查询</el-button></div><div class="list-query-actions"><el-button v-if="can('datasource.driver.upload')" type="primary" @click="openUpload">上传驱动</el-button><el-button class="refresh-button" title="刷新" aria-label="刷新" @click="loadDrivers"><RefreshIcon /></el-button></div></div>
         <el-table :data="driversPage.rows" empty-text="暂无驱动" row-key="id">
           <el-table-column prop="name" label="名称" min-width="170"/>
           <el-table-column prop="dbType" label="类型" width="110"/>

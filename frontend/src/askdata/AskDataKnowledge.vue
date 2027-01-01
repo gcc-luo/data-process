@@ -3,10 +3,13 @@ import { computed, inject, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import DirectoryTree from '../DirectoryTree.vue'
 import RefreshIcon from '../RefreshIcon.vue'
+import MoreActionsDropdown from '../components/MoreActionsDropdown.vue'
+import { useNarrowViewport } from '../composables/useNarrowViewport.js'
 import '../directory-panel.css'
 import { askdataKnowledgeApi } from './askdata-api.js'
 
 const canPermission = inject('canPermission', () => false)
+const isNarrow = useNarrowViewport(1440)
 
 const ITEM_TYPE_TABS = [
   { name: 'TERM', label: '业务术语与口径' },
@@ -77,6 +80,19 @@ const synonymInput = ref('')
 const sqlTesting = ref(false)
 const sqlTestResult = ref(null)
 const form = ref(createEmptyForm('TERM'))
+
+// 窄屏折叠：把低频操作收进「更多操作」，仅保留导入文档、新增与刷新
+const knowledgeMoreActions = computed(() => {
+  const items = [{ key: 'retrieval', label: '召回测试' }]
+  if (canPermission('askdata.knowledge.update')) items.push({ key: 'reindex', label: '重建向量索引', disabled: reindexingAll.value })
+  if (canPermission('askdata.knowledge.delete')) items.push({ key: 'batchDelete', label: `批量删除${selectedRows.value.length ? ` (${selectedRows.value.length})` : ''}`, disabled: !selectedRows.value.length || batchDeleting.value })
+  return items
+})
+function runKnowledgeMoreAction(key) {
+  if (key === 'retrieval') openRetrievalDrawer()
+  else if (key === 'reindex') void handleReindexAll()
+  else if (key === 'batchDelete') void handleBatchDelete()
+}
 
 // Import Document Dialog state
 const importVisible = ref(false)
@@ -963,7 +979,7 @@ onMounted(() => {
           />
         </el-tabs>
 
-        <div class="toolbar list-query-toolbar">
+        <div class="toolbar list-query-toolbar has-query-divider">
           <div class="list-query-controls">
             <el-input
               v-model="filterKeyword"
@@ -1001,9 +1017,9 @@ onMounted(() => {
           </div>
 
           <div class="list-query-actions">
-            <el-button @click="openRetrievalDrawer">召回测试</el-button>
+            <el-button v-if="!isNarrow" @click="openRetrievalDrawer">召回测试</el-button>
             <el-button
-              v-if="canPermission('askdata.knowledge.update')"
+              v-if="canPermission('askdata.knowledge.update') && !isNarrow"
               :loading="reindexingAll"
               @click="handleReindexAll"
             >
@@ -1016,7 +1032,7 @@ onMounted(() => {
               导入文档
             </el-button>
             <el-button
-              v-if="canPermission('askdata.knowledge.delete')"
+              v-if="canPermission('askdata.knowledge.delete') && !isNarrow"
               type="danger"
               plain
               :disabled="selectedRows.length === 0 || batchDeleting"
@@ -1025,6 +1041,11 @@ onMounted(() => {
             >
               批量删除{{ selectedRows.length ? ` (${selectedRows.length})` : '' }}
             </el-button>
+            <MoreActionsDropdown
+              v-if="isNarrow && knowledgeMoreActions.length"
+              :items="knowledgeMoreActions"
+              @select="runKnowledgeMoreAction"
+            />
             <el-button
               v-if="canPermission('askdata.knowledge.create')"
               type="primary"

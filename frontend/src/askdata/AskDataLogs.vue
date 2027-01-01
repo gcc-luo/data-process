@@ -2,10 +2,21 @@
 import { computed, inject, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import RefreshIcon from '../RefreshIcon.vue'
+import MoreActionsDropdown from '../components/MoreActionsDropdown.vue'
+import { useNarrowViewport } from '../composables/useNarrowViewport.js'
 import { askdataChatApi, askdataKnowledgeApi, askdataLogApi } from './askdata-api.js'
 import AskDataMarkdown from './AskDataMarkdown.vue'
 
 const canPermission = inject('canPermission', () => false)
+const isNarrow = useNarrowViewport(1440)
+const logMoreActions = computed(() => {
+  const items = []
+  if (canPermission('askdata.log.delete')) items.push({ key: 'batchDelete', label: `批量删除${selectedRows.value.length ? ` (${selectedRows.value.length})` : ''}`, disabled: !selectedRows.value.length || batchDeleting.value })
+  return items
+})
+function runLogMoreAction(key) {
+  if (key === 'batchDelete') void handleBatchDelete()
+}
 
 const STATUS_OPTIONS = [
   { value: 'SUCCESS', label: '执行成功', tagType: 'success', shortLabel: '成功' },
@@ -493,7 +504,7 @@ onMounted(refreshAll)
     </div>
 
     <div class="logs-panel">
-      <div class="toolbar list-query-toolbar">
+      <div class="toolbar list-query-toolbar has-query-divider">
         <div class="list-query-controls">
           <el-input
             v-model="filterKeyword"
@@ -529,7 +540,7 @@ onMounted(refreshAll)
         </div>
         <div class="list-query-actions">
           <el-button
-            v-if="canPermission('askdata.log.delete')"
+            v-if="canPermission('askdata.log.delete') && !isNarrow"
             type="danger"
             plain
             :disabled="selectedRows.length === 0 || batchDeleting"
@@ -538,6 +549,11 @@ onMounted(refreshAll)
           >
             批量删除{{ selectedRows.length ? ` (${selectedRows.length})` : '' }}
           </el-button>
+          <MoreActionsDropdown
+            v-if="canPermission('askdata.log.delete') && isNarrow"
+            :items="logMoreActions"
+            @select="runLogMoreAction"
+          />
           <el-button
             class="refresh-button"
             title="刷新"
