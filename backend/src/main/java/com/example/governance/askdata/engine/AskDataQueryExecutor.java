@@ -13,6 +13,10 @@ import com.example.governance.bi.dataset.BiDatasetModels.PreviewResult;
 import com.example.governance.bi.dataset.BiDatasetStore;
 import com.example.governance.bi.engine.BiDialect;
 import com.example.governance.bi.engine.BiQueryEngine;
+import com.example.governance.bi.dataset.BiDatasetModels.UnionNode;
+import com.example.governance.dataobject.DataMaskingService;
+import com.example.governance.dataobject.FieldClassification;
+import com.example.governance.dataobject.ObjectStore;
 import org.apache.calcite.DataContext;
 import org.apache.calcite.jdbc.CalciteConnection;
 import org.apache.calcite.linq4j.Enumerable;
@@ -23,6 +27,8 @@ import org.apache.calcite.schema.SchemaPlus;
 import org.apache.calcite.schema.ScannableTable;
 import org.apache.calcite.schema.impl.AbstractTable;
 import org.apache.calcite.sql.type.SqlTypeName;
+
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
@@ -44,12 +50,15 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.Temporal;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -75,37 +84,49 @@ public class AskDataQueryExecutor {
     private final SqlRunner sqlRunner;
     private final BiDatasetStore biDatasetStore;
     private final BiQueryEngine biQueryEngine;
+    private final ObjectStore objectStore;
+    private final DataMaskingService masking;
 
     public AskDataQueryExecutor(
             AskDataSchemaResolver schemaResolver,
             ExecutionDataSourceProvider dataSourceProvider,
             BiDatasetStore biDatasetStore,
-            BiQueryEngine biQueryEngine) {
+            BiQueryEngine biQueryEngine,
+            ObjectStore objectStore,
+            DataMaskingService masking) {
         this.schemaResolver = Objects.requireNonNull(schemaResolver, "schemaResolver");
         this.dataSourceProvider = Objects.requireNonNull(dataSourceProvider, "dataSourceProvider");
         this.sqlRunner = null;
         this.biDatasetStore = biDatasetStore;
         this.biQueryEngine = biQueryEngine;
+        this.objectStore = objectStore;
+        this.masking = masking;
     }
 
     public AskDataQueryExecutor(
             AskDataSchemaResolver schemaResolver,
             SqlRunner sqlRunner,
             BiDatasetStore biDatasetStore,
-            BiQueryEngine biQueryEngine) {
+            BiQueryEngine biQueryEngine,
+            ObjectStore objectStore,
+            DataMaskingService masking) {
         this.schemaResolver = Objects.requireNonNull(schemaResolver, "schemaResolver");
         this.dataSourceProvider = null;
         this.sqlRunner = Objects.requireNonNull(sqlRunner, "sqlRunner");
         this.biDatasetStore = biDatasetStore;
         this.biQueryEngine = biQueryEngine;
+        this.objectStore = objectStore;
+        this.masking = masking;
     }
 
     /** Creates an executor supporting DATA_SOURCE queries when BI dataset beans are absent. */
     public static AskDataQueryExecutor forDataSourceOnly(
             DataSourceStore dataSourceStore,
-            ExecutionDataSourceProvider dataSourceProvider) {
+            ExecutionDataSourceProvider dataSourceProvider,
+            ObjectStore objectStore,
+            DataMaskingService masking) {
         var resolver = new AskDataSchemaResolver(null, null, dataSourceStore, null);
-        return new AskDataQueryExecutor(resolver, dataSourceProvider, null, null);
+        return new AskDataQueryExecutor(resolver, dataSourceProvider, null, null, objectStore, masking);
     }
 
     public QueryExecutionResult execute(String targetType, long targetId, String sql) {
@@ -126,33 +147,36 @@ public class AskDataQueryExecutor {
     }
 
     private QueryExecutionResult executeWithCap(String targetType, long targetId, String sql, int maxRows, int maxCap) {
+        boolean canViewPlaintext = canViewPlaintext();
         if ("BI_DATASET".equalsIgnoreCase(targetType)) {
-            return executeOnDatasetWithCap(targetId, sql, maxRows, maxCap);
+            return executeOnDatasetWithCap(targetId, sql, maxRows, maxCap, canViewPlaintext);
         }
         if ("DATA_SOURCE".equalsIgnoreCase(targetType)) {
             BiDialect dialect = schemaResolver.resolveDataSourceDialect(targetId);
-            return executeOnSourceWithCap(targetId, dialect, sql, maxRows, maxCap);
+            return executeOnSourceWithCap(targetId, dialect, sql, maxRows, maxCap, canViewPlaintext);
         }
         throw new IllegalArgumentException("不支持的查询目标类型: " + targetType);
     }
 
     public QueryExecutionResult executeOnSource(long sourceId, BiDialect dialect, String sql, int maxRows) {
-        return executeOnSourceWithCap(sourceId, dialect, sql, maxRows, AskDataSqlValidator.DEFAULT_MAX_ROWS);
+        return executeOnSourceWithCap(sourceId, dialect, sql, maxRows, AskDataSqlValidator.DEFAULT_MAX_ROWS, canViewPlaintext());
     }
 
     private QueryExecutionResult executeOnSourceWithCap(
-            long sourceId, BiDialect dialect, String sql, int maxRows, int maxCap) {
+            long sourceId, BiDialect dialect, String sql, int maxRows, int maxCap, boolean canViewPlaintext) {
         int safeMaxRows = clampMaxRows(maxRows, maxCap);
         String finalSql = AskDataSqlValidator.validateAndWrapLimit(sql, dialect, safeMaxRows, maxCap);
         List<DataSourceDefinition> defs = schemaResolver.resolveSourceDefinitions("DATA_SOURCE", sourceId);
-        return runOnSource(sourceId, finalSql, safeMaxRows, defs);
+        Map<String, FieldClassification> classified = resolveDataSourceClassifiedFields(sourceId);
+        return runOnSource(sourceId, finalSql, safeMaxRows, defs, classified, Map.of(), canViewPlaintext);
     }
 
     public QueryExecutionResult executeOnDataset(long datasetId, String sql, int maxRows) {
-        return executeOnDatasetWithCap(datasetId, sql, maxRows, AskDataSqlValidator.DEFAULT_MAX_ROWS);
+        return executeOnDatasetWithCap(datasetId, sql, maxRows, AskDataSqlValidator.DEFAULT_MAX_ROWS, canViewPlaintext());
     }
 
-    private QueryExecutionResult executeOnDatasetWithCap(long datasetId, String sql, int maxRows, int maxCap) {
+    private QueryExecutionResult executeOnDatasetWithCap(
+            long datasetId, String sql, int maxRows, int maxCap, boolean canViewPlaintext) {
         if (biDatasetStore == null) {
             throw new IllegalStateException("BI 数据集查询组件未配置");
         }
@@ -161,6 +185,8 @@ public class AskDataQueryExecutor {
                 .orElseThrow(() -> new IllegalArgumentException("数据集不存在: " + datasetId));
         ResolvedSchema schema = schemaResolver.resolve("BI_DATASET", datasetId, List.of());
         List<DataSourceDefinition> defs = schemaResolver.resolveSourceDefinitions("BI_DATASET", datasetId);
+        Map<String, FieldClassification> classified = resolveDatasetClassifiedFields(dataset);
+        Map<String, FieldClassification> classifiedByDisplayName = resolveDisplayNameClassifiedFields(dataset, classified);
 
         String cleanUserSql = AskDataSqlValidator.validateReadOnly(sql, schema.dialect());
         boolean hasLimit = AskDataSqlValidator.hasOuterRowLimit(cleanUserSql);
@@ -169,7 +195,9 @@ public class AskDataQueryExecutor {
                     ? cleanUserSql
                     : AskDataSqlValidator.wrapWithLimit(cleanUserSql, schema.dialect(), safeMaxRows, maxCap);
             String finalSql = AskDataSqlValidator.validateReadOnly(candidateSql, schema.dialect());
-            return runFederatedDataset(dataset, datasetId, finalSql, safeMaxRows, defs);
+            return runFederatedDataset(
+                    dataset, datasetId, finalSql, safeMaxRows, defs,
+                    classified, classifiedByDisplayName, canViewPlaintext);
         }
         String combinedSql = composeDatasetViewSql(datasetId, schema.virtualViewSql(), cleanUserSql, schema.dialect());
         String candidateSql = hasLimit
@@ -177,7 +205,9 @@ public class AskDataQueryExecutor {
                 : AskDataSqlValidator.wrapWithLimit(combinedSql, schema.dialect(), safeMaxRows, maxCap);
         String finalSql = AskDataSqlValidator.validateReadOnly(candidateSql, schema.dialect());
         long primarySourceId = dataset.union().sourceId();
-        return runOnSource(primarySourceId, finalSql, safeMaxRows, defs);
+        return runOnSource(
+                primarySourceId, finalSql, safeMaxRows, defs,
+                classified, classifiedByDisplayName, canViewPlaintext);
     }
 
     public List<DataSourceDefinition> resolveSourceDefinitions(String targetType, long targetId) {
@@ -238,15 +268,22 @@ public class AskDataQueryExecutor {
             long sourceId,
             String finalSql,
             int safeMaxRows,
-            List<DataSourceDefinition> defs) {
+            List<DataSourceDefinition> defs,
+            Map<String, FieldClassification> classified,
+            Map<String, FieldClassification> classifiedByDisplayName,
+            boolean canViewPlaintext) {
         long start = System.currentTimeMillis();
         try {
             if (sqlRunner != null) {
                 List<Map<String, Object>> rows = sqlRunner.run(sourceId, finalSql);
                 List<Map<String, Object>> bounded = rows == null ? List.of() : rows.stream().limit(safeMaxRows).toList();
                 List<ColumnMeta> cols = inferColumnsFromRows(bounded);
+                List<Map<String, Object>> masked = applyMasking(
+                        bounded,
+                        buildOutputMapping(collectRowKeys(bounded), classified, classifiedByDisplayName),
+                        canViewPlaintext);
                 int elapsed = (int) Math.max(0L, System.currentTimeMillis() - start);
-                return new QueryExecutionResult(cols, bounded, bounded.size(), elapsed);
+                return new QueryExecutionResult(cols, masked, masked.size(), elapsed);
             }
             DataSource ds = dataSourceProvider.get(sourceId);
             try (Connection conn = ds.getConnection()) {
@@ -255,7 +292,7 @@ public class AskDataQueryExecutor {
                 } catch (SQLException ignored) {
                     // Some drivers or connection pools disallow toggling readOnly on pooled connections.
                 }
-                return executeWithStatement(conn, finalSql, safeMaxRows, start);
+                return executeWithStatement(conn, finalSql, safeMaxRows, start, classified, classifiedByDisplayName, canViewPlaintext);
             }
         } catch (SecurityException | IllegalArgumentException ex) {
             throw ex;
@@ -269,7 +306,10 @@ public class AskDataQueryExecutor {
             long datasetId,
             String finalSql,
             int safeMaxRows,
-            List<DataSourceDefinition> defs) {
+            List<DataSourceDefinition> defs,
+            Map<String, FieldClassification> classified,
+            Map<String, FieldClassification> classifiedByDisplayName,
+            boolean canViewPlaintext) {
         if (biQueryEngine == null) {
             throw new IllegalStateException("联邦查询引擎未配置");
         }
@@ -301,17 +341,20 @@ public class AskDataQueryExecutor {
             var viewTable = new MaterializedDatasetTable(preview.columns(), preview.rows());
             root.add("dataset_view", viewTable);
             root.add("bi_ds_" + datasetId, viewTable);
-            return executeWithStatement(calcite, finalSql, safeMaxRows, start);
+            return executeWithStatement(calcite, finalSql, safeMaxRows, start, classified, classifiedByDisplayName, canViewPlaintext);
         } catch (SQLException ex) {
             throw new IllegalStateException("联邦数据集查询执行失败: " + sanitizeErrorMessage(ex.getMessage(), defs), ex);
         }
     }
 
-    private static QueryExecutionResult executeWithStatement(
+    private QueryExecutionResult executeWithStatement(
             Connection conn,
             String finalSql,
             int maxRows,
-            long startMs) throws SQLException {
+            long startMs,
+            Map<String, FieldClassification> classified,
+            Map<String, FieldClassification> classifiedByDisplayName,
+            boolean canViewPlaintext) throws SQLException {
         try (Statement stmt = conn.createStatement()) {
             stmt.setQueryTimeout(DEFAULT_QUERY_TIMEOUT_SECONDS);
             stmt.setMaxRows(maxRows);
@@ -333,10 +376,141 @@ public class AskDataQueryExecutor {
                     }
                     rows.add(row);
                 }
+                List<String> outputNames = columns.stream().map(ColumnMeta::name).toList();
+                List<Map<String, Object>> masked = applyMasking(
+                        rows,
+                        buildOutputMapping(outputNames, classified, classifiedByDisplayName),
+                        canViewPlaintext);
                 int elapsed = (int) Math.max(0L, System.currentTimeMillis() - startMs);
-                return new QueryExecutionResult(List.copyOf(columns), List.copyOf(rows), rows.size(), elapsed);
+                return new QueryExecutionResult(List.copyOf(columns), List.copyOf(masked), masked.size(), elapsed);
             }
         }
+    }
+
+    /** 与 BI/数据服务链路一致：仅当前用户持有 data.mask.view_plaintext 权限才返回明文，未认证默认脱敏。 */
+    private static boolean canViewPlaintext() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "data.mask.view_plaintext".equals(a.getAuthority()));
+    }
+
+    /** 数据源直连目标：收集该数据源下所有已登记数据对象的非公开字段分级（best-effort，key 为小写物理字段名）。 */
+    private Map<String, FieldClassification> resolveDataSourceClassifiedFields(long sourceId) {
+        if (objectStore == null || masking == null) {
+            return Map.of();
+        }
+        Map<String, FieldClassification> byLower = new HashMap<>();
+        for (ObjectStore.Item item : objectStore.all()) {
+            if (item == null || item.identity() == null || item.identity().sourceId() != sourceId) {
+                continue;
+            }
+            collectClassifications(objectStore.findFieldClassifications(item.id()), byLower);
+        }
+        return byLower;
+    }
+
+    /** BI 数据集目标：由数据集 DB 节点的物理表身份反查已登记对象的非公开字段分级（best-effort，同 Task 6 语义）。 */
+    private Map<String, FieldClassification> resolveDatasetClassifiedFields(DatasetDetail dataset) {
+        if (objectStore == null || masking == null || dataset == null) {
+            return Map.of();
+        }
+        Set<ObjectStore.Identity> identities = new LinkedHashSet<>();
+        for (UnionNode node : BiDatasetModels.flattenNodes(dataset.union())) {
+            if (!"DB".equals(node.tableType()) || node.sourceId() == null
+                    || node.tableName() == null || node.tableName().isBlank()) {
+                continue;
+            }
+            identities.add(new ObjectStore.Identity(
+                    node.sourceId(), node.catalogName(), node.schemaName(), node.tableName(), null));
+        }
+        Map<String, FieldClassification> byLower = new HashMap<>();
+        for (ObjectStore.Identity identity : identities) {
+            Long objectId = objectStore.findIdByIdentity(identity).orElse(null);
+            if (objectId == null) {
+                continue;
+            }
+            collectClassifications(objectStore.findFieldClassifications(objectId), byLower);
+        }
+        return byLower;
+    }
+
+    /** 经数据集字段定义把物理字段分级映射到输出 displayName（改名/中文名列同样命中分级），key 为小写 displayName。 */
+    private static Map<String, FieldClassification> resolveDisplayNameClassifiedFields(
+            DatasetDetail dataset, Map<String, FieldClassification> classified) {
+        Map<String, FieldClassification> byDisplayLower = new HashMap<>();
+        if (dataset.fields() == null || classified.isEmpty()) {
+            return byDisplayLower;
+        }
+        for (BiDatasetModels.DatasetField f : dataset.fields()) {
+            if (f == null || f.originName() == null || f.displayName() == null) {
+                continue;
+            }
+            FieldClassification fc = classified.get(f.originName().toLowerCase(Locale.ROOT));
+            if (fc != null) {
+                byDisplayLower.putIfAbsent(f.displayName().toLowerCase(Locale.ROOT), fc);
+            }
+        }
+        return byDisplayLower;
+    }
+
+    private static void collectClassifications(List<FieldClassification> list, Map<String, FieldClassification> byLower) {
+        if (list == null) {
+            return;
+        }
+        for (FieldClassification fc : list) {
+            if (fc == null || fc.fieldName() == null || fc.fieldName().isBlank()) {
+                continue;
+            }
+            byLower.putIfAbsent(fc.fieldName().toLowerCase(Locale.ROOT), fc);
+        }
+    }
+
+    /** 由输出列名构造脱敏映射：先按物理字段名（忽略大小写）匹配，未命中再按数据集 displayName 匹配；别名列不命中即原样。 */
+    private static DataMaskingService.ColumnMapping buildOutputMapping(
+            List<String> outputNames,
+            Map<String, FieldClassification> classified,
+            Map<String, FieldClassification> classifiedByDisplayName) {
+        Map<String, FieldClassification> byOutputName = new LinkedHashMap<>();
+        for (String name : outputNames) {
+            if (name == null || name.isBlank()) {
+                continue;
+            }
+            String lower = name.toLowerCase(Locale.ROOT);
+            FieldClassification fc = classified.containsKey(lower)
+                    ? classified.get(lower)
+                    : classifiedByDisplayName.get(lower);
+            if (fc != null) {
+                byOutputName.put(name, fc);
+            }
+        }
+        return new DataMaskingService.ColumnMapping(Map.copyOf(byOutputName));
+    }
+
+    private static List<String> collectRowKeys(List<Map<String, Object>> rows) {
+        Set<String> keys = new LinkedHashSet<>();
+        if (rows != null) {
+            for (Map<String, Object> row : rows) {
+                if (row != null) {
+                    keys.addAll(row.keySet());
+                }
+            }
+        }
+        return List.copyOf(keys);
+    }
+
+    /** 应用结果层脱敏：不改变列结构与行数；仅在需要改写时拷贝行，避免改动调用方不可变 Map。 */
+    private List<Map<String, Object>> applyMasking(
+            List<Map<String, Object>> rows,
+            DataMaskingService.ColumnMapping mapping,
+            boolean canViewPlaintext) {
+        if (masking == null || mapping == null || mapping.byOutputName().isEmpty() || canViewPlaintext) {
+            return rows;
+        }
+        List<Map<String, Object>> copy = new ArrayList<>(rows.size());
+        for (Map<String, Object> row : rows) {
+            copy.add(row == null ? null : new LinkedHashMap<>(row));
+        }
+        return masking.mask(copy, mapping, canViewPlaintext).rows();
     }
 
     private static List<ColumnMeta> inferColumnsFromRows(List<Map<String, Object>> rows) {

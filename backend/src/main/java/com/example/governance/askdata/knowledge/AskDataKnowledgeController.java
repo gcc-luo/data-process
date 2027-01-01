@@ -20,6 +20,8 @@ import com.example.governance.assets.ExecutionDataSourceProvider;
 import com.example.governance.bi.dataset.BiDatasetGroupStore;
 import com.example.governance.bi.dataset.BiDatasetModels.TreeNode;
 import com.example.governance.bi.engine.BiDialect;
+import com.example.governance.dataobject.DataMaskingService;
+import com.example.governance.dataobject.ObjectStore;
 import com.example.governance.security.AccountPrincipal;
 import com.example.governance.security.AuditLog;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -139,6 +141,8 @@ public class AskDataKnowledgeController {
             VectorIndexStore vectorIndex,
             DataSourceStore dataSourceStore,
             ExecutionDataSourceProvider dataSourceProvider,
+            ObjectStore objectStore,
+            DataMaskingService masking,
             AuditLog audit) {
         this(
                 dirStore,
@@ -148,7 +152,7 @@ public class AskDataKnowledgeController {
                 dataSourceStore,
                 null,
                 new AskDataSqlValidator(),
-                AskDataQueryExecutor.forDataSourceOnly(dataSourceStore, dataSourceProvider),
+                AskDataQueryExecutor.forDataSourceOnly(dataSourceStore, dataSourceProvider, objectStore, masking),
                 audit);
     }
 

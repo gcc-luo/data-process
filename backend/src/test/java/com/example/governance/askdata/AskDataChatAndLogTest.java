@@ -131,7 +131,7 @@ class AskDataChatAndLogTest {
                     return rows;
                 }
             };
-            var executor = new AskDataQueryExecutor(schemaResolver, runner, null, null);
+            var executor = new AskDataQueryExecutor(schemaResolver, runner, null, null, null, null);
             var orchestrator = new AskDataChatOrchestrator(sessionStore, modelStore, client, rag, schemaResolver, executor, mapper);
 
             SessionView session = sessionStore.create(1L, "用户统计", "DATA_SOURCE", dsId, List.of("users"), chatId);
@@ -289,7 +289,7 @@ class AskDataChatAndLogTest {
         row.put("username", "alice");
         row.put("cnt", 1);
         AskDataQueryExecutor.SqlRunner runner = (sourceId, sql) -> List.of(row);
-        var queryExecutor = new AskDataQueryExecutor(schemaResolver, runner, null, null);
+        var queryExecutor = new AskDataQueryExecutor(schemaResolver, runner, null, null, null, null);
         var orchestrator = new AskDataChatOrchestrator(sessionStore, modelStore, new AskDataModelClient(mapper), rag, schemaResolver, queryExecutor, mapper);
         var groupStore = new BiDatasetGroupStore(jdbc, tx);
         var audit = new AuditLog(jdbc);
@@ -410,7 +410,7 @@ class AskDataChatAndLogTest {
                     return rows;
                 }
             };
-            var queryExecutor = new AskDataQueryExecutor(schemaResolver, runner, null, null);
+            var queryExecutor = new AskDataQueryExecutor(schemaResolver, runner, null, null, null, null);
             var orchestrator = new AskDataChatOrchestrator(sessionStore, modelStore, new AskDataModelClient(mapper), rag, schemaResolver, queryExecutor, mapper);
             var chatController = new AskDataChatController(
                     sessionStore, orchestrator, queryExecutor, modelStore, new BiDatasetGroupStore(jdbc, tx), dsStore, inspector, mapper, new AuditLog(jdbc));
@@ -456,7 +456,7 @@ class AskDataChatAndLogTest {
             formulaRow.put("f6", "\r=3+3");
             formulaRow.put("num", -42);
 
-            var formulaExecutor = new AskDataQueryExecutor(schemaResolver, (sourceId, sql) -> List.of(formulaRow), null, null);
+            var formulaExecutor = new AskDataQueryExecutor(schemaResolver, (sourceId, sql) -> List.of(formulaRow), null, null, null, null);
             var formulaController = new AskDataChatController(
                     sessionStore, orchestrator, formulaExecutor, modelStore, new BiDatasetGroupStore(jdbc, tx), dsStore, inspector, mapper, new AuditLog(jdbc));
 
@@ -484,7 +484,7 @@ class AskDataChatAndLogTest {
             var capExecutor = new AskDataQueryExecutor(schemaResolver, (sourceId, sql) -> {
                 capturedExportSql.set(sql);
                 return List.of(Map.of("ok", 1));
-            }, null, null);
+            }, null, null, null, null);
             capExecutor.execute("DATA_SOURCE", dsId, "SELECT 1", 5000);
             assertTrue(capturedExportSql.get().contains("LIMIT 1000"));
             capExecutor.executeForExport("DATA_SOURCE", dsId, "SELECT 1", 5000);

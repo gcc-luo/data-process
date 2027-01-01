@@ -19,6 +19,8 @@ import com.example.governance.assets.DatabaseInspector;
 import com.example.governance.assets.ExecutionDataSourceProvider;
 import com.example.governance.bi.dataset.BiDatasetStore;
 import com.example.governance.bi.engine.BiQueryEngine;
+import com.example.governance.dataobject.DataMaskingService;
+import com.example.governance.dataobject.ObjectStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -90,8 +92,11 @@ public class AskDataConfiguration {
             AskDataSchemaResolver schemaResolver,
             ExecutionDataSourceProvider dataSourceProvider,
             BiDatasetStore biDatasetStore,
-            BiQueryEngine biQueryEngine) {
-        return new AskDataQueryExecutor(schemaResolver, dataSourceProvider, biDatasetStore, biQueryEngine);
+            BiQueryEngine biQueryEngine,
+            ObjectStore objectStore,
+            DataMaskingService masking) {
+        return new AskDataQueryExecutor(
+                schemaResolver, dataSourceProvider, biDatasetStore, biQueryEngine, objectStore, masking);
     }
 
     @Bean

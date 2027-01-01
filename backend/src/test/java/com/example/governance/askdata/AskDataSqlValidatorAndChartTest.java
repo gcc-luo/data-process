@@ -165,7 +165,7 @@ class AskDataSqlValidatorAndChartTest {
             capturedSql.set(sql);
             return List.of(Map.of("region", "华东", "total", 500));
         };
-        var executor = new AskDataQueryExecutor(resolver, runner, biStore, biQueryEngine);
+        var executor = new AskDataQueryExecutor(resolver, runner, biStore, biQueryEngine, null, null);
 
         // 1. DATA_SOURCE execution injects LIMIT
         var dsResult = executor.execute("DATA_SOURCE", 1L, "```sql\nSELECT region, SUM(amount) AS total FROM orders GROUP BY region;\n```", 200);
@@ -288,7 +288,7 @@ class AskDataSqlValidatorAndChartTest {
         AskDataQueryExecutor.SqlRunner failingRunner = (sourceId, sql) -> {
             throw new SQLException("Connection to jdbc:postgresql://10.20.30.40:5432/analytics failed with password=supersecret");
         };
-        var executor = new AskDataQueryExecutor(resolver, failingRunner, biStore, biQueryEngine);
+        var executor = new AskDataQueryExecutor(resolver, failingRunner, biStore, biQueryEngine, null, null);
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
                 () -> executor.execute("BI_DATASET", 7L, "SELECT id FROM dataset_view", 10));

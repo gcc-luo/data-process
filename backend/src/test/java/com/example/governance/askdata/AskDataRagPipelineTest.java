@@ -232,7 +232,7 @@ class AskDataRagPipelineTest {
         when(dsProvider.get(sourceId)).thenReturn(db);
 
         var controller = new AskDataKnowledgeController(
-                dirStore, kbStore, pipeline, vectorIndex, dsStore, dsProvider, new AuditLog(jdbc));
+                dirStore, kbStore, pipeline, vectorIndex, dsStore, dsProvider, null, null, new AuditLog(jdbc));
         var auth = adminAuth();
 
         // Knowledge targets discovery (datasets + dataSources without credentials)
@@ -246,7 +246,7 @@ class AskDataRagPipelineTest {
                 dsStore,
                 groupStore,
                 new AskDataSqlValidator(),
-                AskDataQueryExecutor.forDataSourceOnly(dsStore, dsProvider),
+                AskDataQueryExecutor.forDataSourceOnly(dsStore, dsProvider, null, null),
                 new AuditLog(jdbc));
         var targetsResp = targetsController.listTargets();
         assertEquals(1, targetsResp.datasets().size());
