@@ -23,6 +23,19 @@ const SAMPLE_QUESTIONS = [
   { icon: 'table', text: '查看最新 20 条关键业务明细记录' },
 ]
 
+const TARGET_TYPE_TABS = Object.freeze([
+  {
+    value: 'BI_DATASET',
+    label: 'BI 数据集',
+    icon: '<svg viewBox="0 0 16 16"><path d="M2.5 4.2c0-1 2.5-1.7 5.5-1.7s5.5.8 5.5 1.7-2.5 1.7-5.5 1.7S2.5 5.1 2.5 4.2Z"/><path d="M2.5 4.2v7.6c0 1 2.5 1.7 5.5 1.7s5.5-.8 5.5-1.7V4.2"/><path d="M2.5 8c0 1 2.5 1.7 5.5 1.7S13.5 9 13.5 8"/></svg>',
+  },
+  {
+    value: 'DATA_SOURCE',
+    label: '数据源直连',
+    icon: '<svg viewBox="0 0 16 16"><rect x="2" y="2.6" width="12" height="3.4" rx="1"/><rect x="2" y="7.6" width="12" height="3.4" rx="1"/><path d="M2 13.4h7"/></svg>',
+  },
+])
+
 const sessions = ref([])
 const sessionsLoading = ref(false)
 const sessionKeyword = ref('')
@@ -37,10 +50,7 @@ const targetsCatalog = ref({
 
 const targetType = ref('BI_DATASET')
 const targetId = ref(null)
-const selectedTables = ref([])
 const selectedModelId = ref(null)
-const sourceTables = ref([])
-const tablesLoading = ref(false)
 
 const messages = ref([])
 const messagesLoading = ref(false)
@@ -83,6 +93,7 @@ const datasetOptions = computed(() => {
     options.push({
       id: node.datasetId,
       name: node.name,
+      path: pathParts.join(' / '),
       label: pathParts.join(' / '),
     })
   }
@@ -107,6 +118,15 @@ const dataSourceOptions = computed(() => {
 })
 
 const chatModelOptions = computed(() => targetsCatalog.value.chatModels || [])
+
+const modelPlaceholder = computed(() => {
+  if (chatModelOptions.value.length === 0) return '暂无可用对话模型'
+  return '系统默认模型'
+})
+
+function isVisionModel(model) {
+  return String(model?.modelType || '').toUpperCase() === 'VISION'
+}
 
 const datasetById = computed(() => {
   const map = new Map()
@@ -133,11 +153,7 @@ const currentTargetSummary = computed(() => {
     return ds ? `BI 数据集：${ds.label}` : `BI 数据集 #${targetId.value}`
   }
   const src = dataSourceById.value.get(targetId.value)
-  const base = src ? `数据源：${src.label}` : `数据源 #${targetId.value}`
-  if (selectedTables.value.length > 0) {
-    return `${base} · 已选 ${selectedTables.value.length} 张表`
-  }
-  return `${base} · 全部表（建议按需限定表范围）`
+  return src ? `数据源：${src.label}` : `数据源 #${targetId.value}`
 })
 
 const latestUsageSummary = computed(() => {
@@ -333,7 +349,6 @@ function ensureDefaultTargetSelected() {
       } else if (dataSourceOptions.value.length > 0) {
         targetType.value = 'DATA_SOURCE'
         targetId.value = dataSourceOptions.value[0].id
-        void loadSourceTables(targetId.value)
       } else {
         targetId.value = null
       }
@@ -341,12 +356,7 @@ function ensureDefaultTargetSelected() {
   } else {
     const valid = targetId.value != null && dataSourceById.value.has(targetId.value)
     if (!valid) {
-      if (dataSourceOptions.value.length > 0) {
-        targetId.value = dataSourceOptions.value[0].id
-        void loadSourceTables(targetId.value)
-      } else {
-        targetId.value = null
-      }
+      targetId.value = dataSourceOptions.value.length > 0 ? dataSourceOptions.value[0].id : null
     }
   }
 }
@@ -367,25 +377,6 @@ async function loadTargets() {
     }
   } catch (e) {
     ElMessage.error(e.message || '加载问数目标与模型列表失败')
-  }
-}
-
-async function loadSourceTables(sourceId) {
-  if (!sourceId) {
-    sourceTables.value = []
-    return
-  }
-  tablesLoading.value = true
-  try {
-    const rows = await askdataChatApi.sourceTables(sourceId)
-    if (targetId.value === sourceId && targetType.value === 'DATA_SOURCE') {
-      sourceTables.value = Array.isArray(rows) ? rows : []
-    }
-  } catch (e) {
-    sourceTables.value = []
-    ElMessage.error(e.message || '读取数据源表结构失败')
-  } finally {
-    tablesLoading.value = false
   }
 }
 
@@ -414,16 +405,9 @@ async function selectSession(session) {
   try {
     targetType.value = session.targetType || 'BI_DATASET'
     targetId.value = session.targetId ?? null
-    selectedTables.value = Array.isArray(session.tables) ? [...session.tables] : []
     selectedModelId.value = session.modelId ?? null
   } finally {
     syncingContext = false
-  }
-
-  if (targetType.value === 'DATA_SOURCE' && targetId.value != null) {
-    void loadSourceTables(targetId.value)
-  } else {
-    sourceTables.value = []
   }
 
   messagesLoading.value = true
@@ -460,7 +444,7 @@ async function syncActiveSessionContext() {
     const updated = await askdataChatApi.updateSession(selectedSessionId.value, {
       targetType: targetType.value,
       targetId: targetId.value,
-      tables: targetType.value === 'DATA_SOURCE' ? selectedTables.value : [],
+      tables: [],
       modelId: selectedModelId.value,
     })
     if (updated?.id) {
@@ -477,32 +461,15 @@ async function syncActiveSessionContext() {
 function handleTargetTypeChange(nextType) {
   if (streaming.value) return
   targetType.value = nextType
-  selectedTables.value = []
-  sourceTables.value = []
-  if (nextType === 'BI_DATASET') {
-    targetId.value = datasetOptions.value[0]?.id ?? null
-  } else {
-    targetId.value = dataSourceOptions.value[0]?.id ?? null
-    if (targetId.value != null) {
-      void loadSourceTables(targetId.value)
-    }
-  }
+  targetId.value = nextType === 'BI_DATASET'
+    ? (datasetOptions.value[0]?.id ?? null)
+    : (dataSourceOptions.value[0]?.id ?? null)
   void syncActiveSessionContext()
 }
 
 function handleTargetIdChange(nextId) {
   if (streaming.value) return
   targetId.value = nextId ?? null
-  selectedTables.value = []
-  if (targetType.value === 'DATA_SOURCE') {
-    void loadSourceTables(targetId.value)
-  } else {
-    sourceTables.value = []
-  }
-  void syncActiveSessionContext()
-}
-
-function handleTablesChange() {
   void syncActiveSessionContext()
 }
 
@@ -727,7 +694,7 @@ async function askQuestion(questionText) {
     question,
     targetType: targetType.value,
     targetId: targetId.value,
-    tables: targetType.value === 'DATA_SOURCE' ? selectedTables.value : [],
+    tables: [],
     modelId: selectedModelId.value,
   }
 
@@ -984,87 +951,86 @@ onBeforeUnmount(() => {
 
     <div class="chat-main" :class="{ 'is-empty': !messagesLoading && messages.length === 0 }">
       <header class="chat-context-bar">
-        <div class="context-controls">
-          <el-radio-group
-            :model-value="targetType"
-            size="small"
-            :disabled="streaming"
-            @change="handleTargetTypeChange"
-          >
-            <el-radio-button value="BI_DATASET">BI 数据集</el-radio-button>
-            <el-radio-button value="DATA_SOURCE">数据源直连</el-radio-button>
-          </el-radio-group>
+        <div class="context-scope">
+          <div class="scope-seg" role="tablist" aria-label="分析对象类型">
+            <button
+              v-for="opt in TARGET_TYPE_TABS"
+              :key="opt.value"
+              type="button"
+              role="tab"
+              class="scope-seg-btn"
+              :class="{ 'is-active': targetType === opt.value }"
+              :aria-selected="targetType === opt.value ? 'true' : 'false'"
+              :disabled="streaming"
+              @click="handleTargetTypeChange(opt.value)"
+            >
+              <span v-html="opt.icon" aria-hidden="true" class="scope-seg-icon"></span>
+              {{ opt.label }}
+            </button>
+          </div>
 
           <el-select
             v-if="targetType === 'BI_DATASET'"
             :model-value="targetId"
             filterable
             placeholder="选择 BI 数据集"
-            class="context-select-target"
+            class="context-target-pill"
             :disabled="streaming"
             @change="handleTargetIdChange"
           >
+            <template #prefix>
+              <span class="target-kind-badge is-dataset">集</span>
+            </template>
             <el-option
               v-for="ds in datasetOptions"
               :key="ds.id"
               :label="ds.label"
               :value="ds.id"
-            />
+            >
+              <div class="target-option-row">
+                <span class="target-option-name">{{ ds.name }}</span>
+                <span v-if="ds.path && ds.path !== ds.name" class="target-option-path">{{ ds.path }}</span>
+              </div>
+            </el-option>
           </el-select>
 
-          <template v-else>
-            <el-select
-              :model-value="targetId"
-              filterable
-              placeholder="选择数据源"
-              class="context-select-source"
-              :disabled="streaming"
-              @change="handleTargetIdChange"
+          <el-select
+            v-else
+            :model-value="targetId"
+            filterable
+            placeholder="选择数据源"
+            class="context-target-pill is-source"
+            :disabled="streaming"
+            @change="handleTargetIdChange"
+          >
+            <template #prefix>
+              <span class="target-kind-badge is-source">源</span>
+            </template>
+            <el-option
+              v-for="src in dataSourceOptions"
+              :key="src.id"
+              :label="src.label"
+              :value="src.id"
             >
-              <el-option
-                v-for="src in dataSourceOptions"
-                :key="src.id"
-                :label="src.label"
-                :value="src.id"
-              />
-            </el-select>
+              <div class="target-option-row">
+                <span class="target-option-name">{{ src.name }}</span>
+                <span v-if="src.type" class="target-option-path">{{ src.type }}</span>
+              </div>
+            </el-option>
+          </el-select>
+        </div>
 
-            <el-select
-              v-model="selectedTables"
-              multiple
-              collapse-tags
-              collapse-tags-tooltip
-              filterable
-              :multiple-limit="10"
-              :loading="tablesLoading"
-              :disabled="streaming || !targetId"
-              placeholder="限定数据表（最多 10 张）"
-              class="context-select-tables"
-              @change="handleTablesChange"
-            >
-              <el-option
-                v-for="tbl in sourceTables"
-                :key="tbl.fullName || tbl.name"
-                :label="tbl.fullName || tbl.name"
-                :value="tbl.fullName || tbl.name"
-              >
-                <div class="table-option-row">
-                  <span>{{ tbl.fullName || tbl.name }}</span>
-                  <span v-if="tbl.type" class="table-option-type">{{ tbl.type }}</span>
-                </div>
-              </el-option>
-            </el-select>
-          </template>
-
+        <div class="context-settings">
+          <span class="context-settings-label">生成设置</span>
           <el-select
             :model-value="selectedModelId"
             clearable
-            placeholder="系统默认对话模型"
+            :placeholder="modelPlaceholder"
             class="context-select-model"
             :disabled="streaming"
             @change="handleModelChange"
           >
-            <el-option :value="null" label="系统默认对话模型" />
+            <el-option :value="null" :label="modelPlaceholder" />
             <el-option
               v-for="m in chatModelOptions"
               :key="m.id"
@@ -1072,14 +1038,18 @@ onBeforeUnmount(() => {
               :value="m.id"
             >
               <div class="model-option-row">
-                <span>{{ m.name }} ({{ m.modelName }})</span>
+                <span class="model-option-name">{{ m.name }} ({{ m.modelName }})</span>
                 <el-tag v-if="m.isDefault" size="small" type="success" effect="plain">默认</el-tag>
+                <el-tag v-if="isVisionModel(m)" size="small" type="warning" effect="plain">多模态</el-tag>
               </div>
             </el-option>
+            <template #empty>
+              <div class="model-empty-tip">
+                暂无可用对话模型<br>
+                <span>请到「智能问数 → 模型管理」新增对话(CHAT)或多模态(VISION)类型的模型并启用</span>
+              </div>
+            </template>
           </el-select>
-        </div>
-
-        <div class="context-badges">
           <el-tag size="small" type="success" effect="plain">只读安全护栏</el-tag>
           <el-tag size="small" type="info" effect="plain">企业级 RAG</el-tag>
         </div>
@@ -1596,29 +1566,151 @@ onBeforeUnmount(() => {
   background: #ffffff;
 }
 
-.context-controls {
+.context-scope {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   flex: 1;
   min-width: 0;
 }
 
-.context-select-target {
-  width: min(260px, 100%);
+/* 模式切换：浅灰底分段胶囊，选中白底浮起 */
+.scope-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #f2f5fa;
+  border: 1px solid #e9edf4;
+  flex: none;
 }
 
-.context-select-source {
-  width: min(210px, 100%);
+.scope-seg-btn {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-text-secondary, #526071);
+  font-size: 12.5px;
+  font-family: inherit;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
 
-.context-select-tables {
-  width: min(250px, 100%);
+.scope-seg-btn:hover:not(.is-active):not(:disabled) {
+  color: var(--color-primary, #1677ff);
+}
+
+.scope-seg-btn.is-active {
+  background: #ffffff;
+  color: var(--color-primary, #1677ff);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(31, 56, 97, 0.1), 0 0 0 0.5px rgba(22, 119, 255, 0.14);
+}
+
+.scope-seg-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.scope-seg-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.scope-seg-icon svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 分析对象：带类型徽标的胶囊 */
+.context-target-pill {
+  width: min(232px, 100%);
+  flex: 0 1 232px;
+  min-width: 140px;
+}
+
+.context-target-pill :deep(.el-select__prefix) {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+}
+
+.target-kind-badge {
+  width: 17px;
+  height: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  flex: none;
+}
+
+.target-kind-badge.is-dataset {
+  background: #e8f3ff;
+  color: #1677ff;
+}
+
+.target-kind-badge.is-source {
+  background: #eaf7f2;
+  color: #0e9f9a;
+}
+
+.target-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.target-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.target-option-path {
+  font-size: 11px;
+  color: #8b99a8;
+  flex: none;
+}
+
+/* 生成设置：模型 + 护栏徽标合并成一组 */
+.context-settings {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding-left: 10px;
+  border-left: 1px solid #f0f3f8;
+}
+
+.context-settings-label {
+  font-size: 11.5px;
+  color: var(--ui-text-muted, #6b7787);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
 .context-select-model {
-  width: min(210px, 100%);
+  width: 196px;
+  flex: none;
 }
 
 .table-option-row,
@@ -1629,16 +1721,32 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
+.model-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-option-row .el-tag {
+  flex: none;
+}
+
+.model-empty-tip {
+  padding: 14px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ui-text-body, #4e5969);
+}
+
+.model-empty-tip span {
+  font-size: 11.5px;
+  color: var(--ui-text-muted, #6b7787);
+}
+
 .table-option-type {
   font-size: 11px;
   color: #8b99a8;
-}
-
-.context-badges {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
 }
 
 .message-stream {
@@ -2273,6 +2381,17 @@ onBeforeUnmount(() => {
   stroke-linejoin: round;
 }
 
+@media (max-width: 1040px) {
+  .context-settings-label {
+    display: none;
+  }
+
+  .context-select-model {
+    flex: 0 1 196px;
+    min-width: 132px;
+  }
+}
+
 @media (max-width: 820px) {
   .askdata-chat-page {
     flex-direction: column;
@@ -2298,11 +2417,23 @@ onBeforeUnmount(() => {
     max-width: 92%;
   }
 
-  .context-select-target,
-  .context-select-source,
-  .context-select-tables,
   .context-select-model {
     width: 100%;
+  }
+
+  .context-scope {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .context-settings {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .context-target-pill {
+    width: 100%;
+    flex: 1 1 100%;
   }
 }
 </style>

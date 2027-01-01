@@ -354,11 +354,12 @@ public class AskDataChatOrchestrator {
         if (modelId != null && modelId > 0) {
             model = modelStore.resolveRuntime(modelId);
         } else {
-            model = modelStore.findDefaultRuntime("CHAT")
-                    .orElseThrow(() -> new IllegalStateException("未配置启用的对话(CHAT)模型，请先在模型管理中配置"));
+            model = modelStore.findDefaultChatCapable()
+                    .orElseThrow(() -> new IllegalStateException(
+                            "未配置启用的对话(CHAT)或多模态(VISION)模型，请先在模型管理中配置"));
         }
-        if (!"CHAT".equalsIgnoreCase(model.modelType())) {
-            throw new IllegalArgumentException("所选模型不是对话(CHAT)模型");
+        if (!AskDataModelStore.isChatCapable(model.modelType())) {
+            throw new IllegalArgumentException("所选模型不是对话(CHAT)或多模态(VISION)模型，无法用于智能问数");
         }
         return model;
     }

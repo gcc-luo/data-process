@@ -82,7 +82,7 @@ public class AskDataChatController {
 
     public record DataSourceTarget(long id, String name, String type, String database) {}
 
-    public record ChatModelOption(long id, String name, String modelName, boolean isDefault) {}
+    public record ChatModelOption(long id, String name, String modelName, boolean isDefault, String modelType) {}
 
     public record TargetsResponse(
             List<TreeNode> datasets,
@@ -159,8 +159,8 @@ public class AskDataChatController {
                     return new DataSourceTarget(e.id(), d.name(), d.type(), d.database());
                 })
                 .toList();
-        List<ChatModelOption> models = modelStore.listEnabledByType("CHAT").stream()
-                .map(m -> new ChatModelOption(m.id(), m.name(), m.modelName(), m.isDefault()))
+        List<ChatModelOption> models = modelStore.listEnabledChatCapable().stream()
+                .map(m -> new ChatModelOption(m.id(), m.name(), m.modelName(), m.isDefault(), m.modelType()))
                 .toList();
         return new TargetsResponse(datasets, sources, models);
     }

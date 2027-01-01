@@ -203,6 +203,34 @@ public class AskDataModelStore {
                 type);
     }
 
+    /**
+     * 可用于对话的模型：CHAT 与 VISION 都具备文本生成能力。
+     * 排序为默认模型优先、CHAT 优先于 VISION、其次按 id 升序，保证下拉里默认项在最前。
+     */
+    public List<ModelView> listEnabledChatCapable() {
+        return jdbc.query(
+                "SELECT " + SELECT_COLS + " FROM askdata_models WHERE model_type IN ('CHAT','VISION') AND enabled=TRUE"
+                        + " ORDER BY is_default DESC, CASE WHEN model_type='CHAT' THEN 0 ELSE 1 END, id ASC",
+                viewMapper());
+    }
+
+    /**
+     * 默认对话模型：优先取默认的 CHAT 模型，没有则回退到默认的 VISION 模型。
+     */
+    public Optional<RuntimeModel> findDefaultChatCapable() {
+        return jdbc.query(
+                "SELECT " + SELECT_COLS + " FROM askdata_models WHERE model_type IN ('CHAT','VISION') AND enabled=TRUE"
+                        + " ORDER BY is_default DESC, CASE WHEN model_type='CHAT' THEN 0 ELSE 1 END, id ASC LIMIT 1",
+                runtimeMapper())
+                .stream()
+                .findFirst();
+    }
+
+    /** 是否为可承担对话/文本生成的模型类型。 */
+    public static boolean isChatCapable(String modelType) {
+        return "CHAT".equalsIgnoreCase(modelType) || "VISION".equalsIgnoreCase(modelType);
+    }
+
     public RuntimeModel resolveRuntime(long id) {
         return jdbc.query("SELECT " + SELECT_COLS + " FROM askdata_models WHERE id=?", runtimeMapper(), id)
                 .stream()
