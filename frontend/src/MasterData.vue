@@ -3,6 +3,7 @@ import { computed, inject, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { authorizedRequest } from './auth.js'
 import MasterDataObjectTree from './MasterDataObjectTree.vue'
+import FilterMoreToggle from './components/FilterMoreToggle.vue'
 
 const can = inject('canPermission', () => false)
 const tree = ref({ directories: [], objects: [] })
@@ -12,6 +13,7 @@ const pageData = ref({ rows: [], total: 0, page: 1, size: 20 })
 const page = ref(1)
 const size = ref(20)
 const filters = ref([{ field: '', operator: 'CONTAINS', value: '' }])
+const conditionsOpen = ref(true)
 const loadingTree = ref(false)
 const loadingRows = ref(false)
 const saving = ref(false)
@@ -266,7 +268,7 @@ onMounted(() => { void loadTree() })
         <div class="master-list-panel">
           <div class="master-toolbar toolbar list-query-toolbar">
             <div class="list-query-controls filters">
-              <div v-for="(filter, index) in filters" :key="index" class="filter-row">
+              <div v-for="(filter, index) in filters" :key="index" v-show="index === 0 || conditionsOpen" class="filter-row">
                 <el-select :model-value="filter.field" placeholder="字段" aria-label="筛选字段" @change="chooseField(filter, $event)">
                   <el-option v-for="field in detail.fields" :key="field.name" :label="field.remarks ? `${field.remarks}（${field.name}）` : field.name" :value="field.name" />
                 </el-select>
@@ -277,6 +279,7 @@ onMounted(() => { void loadTree() })
                 <el-button v-if="filters.length > 1" link type="danger" aria-label="删除筛选条件" @click="removeFilter(index)">移除</el-button>
               </div>
               <el-button class="add-filter" link @click="addFilter">＋ 条件</el-button>
+              <FilterMoreToggle v-if="filters.length > 1" :expanded="conditionsOpen" @update:expanded="conditionsOpen = $event" />
               <el-button type="primary" @click="query">查询</el-button>
             </div>
             <div class="list-query-actions">
