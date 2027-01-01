@@ -14,6 +14,25 @@ public class DataMaskingService {
     /** 脱敏后的结果行与是否发生过改写。 */
     public record MaskResult(List<Map<String, Object>> rows, boolean anyMasked) {}
 
+    private static final List<ClassificationLevel> LEVEL_ORDER =
+            List.of(ClassificationLevel.PUBLIC, ClassificationLevel.INTERNAL, ClassificationLevel.CONFIDENTIAL);
+    private static final List<MaskingStrategy> STRATEGY_SEVERITY =
+            List.of(MaskingStrategy.NONE, MaskingStrategy.PARTIAL, MaskingStrategy.MASK, MaskingStrategy.HASH, MaskingStrategy.EMPTY);
+
+    /**
+     * 同一输出列命中多条分级时取更严者：级别更高者优先（CONFIDENTIAL &gt; INTERNAL &gt; PUBLIC）；
+     * 级别相同取更激进的策略（EMPTY &gt; HASH &gt; MASK &gt; PARTIAL &gt; NONE），平手返回后者。
+     * 用于消除多引用/多数据集映射时同名输出列「后写覆盖先写」的迭代顺序依赖。
+     */
+    public static FieldClassification stricter(FieldClassification a, FieldClassification b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        int la = LEVEL_ORDER.indexOf(a.level()), lb = LEVEL_ORDER.indexOf(b.level());
+        if (la != lb) return la > lb ? a : b;
+        int sa = STRATEGY_SEVERITY.indexOf(a.strategy()), sb = STRATEGY_SEVERITY.indexOf(b.strategy());
+        return sa >= sb ? a : b;
+    }
+
     public static MaskResult mask(List<Map<String, Object>> rows, ColumnMapping mapping, boolean canViewPlaintext) {
         if (canViewPlaintext || rows == null || rows.isEmpty() || mapping == null || mapping.byOutputName().isEmpty()) {
             return new MaskResult(rows, false);

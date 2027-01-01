@@ -191,7 +191,7 @@ public final class ServiceQueryExecutor {
             for (FieldClassification fc : objects.findFieldClassifications(ref.id())) {
                 if (fc == null || fc.fieldName() == null) continue;
                 for (String column : columns) {
-                    if (column != null && column.equalsIgnoreCase(fc.fieldName())) byOutputName.put(column, fc);
+                    if (column != null && column.equalsIgnoreCase(fc.fieldName())) byOutputName.merge(column, fc, DataMaskingService::stricter);
                 }
             }
         }

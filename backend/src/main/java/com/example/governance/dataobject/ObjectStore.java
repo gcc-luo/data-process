@@ -78,6 +78,10 @@ public class ObjectStore {
         if(jdbc.update("UPDATE data_object_fields SET classification_level=?,masking_strategy=? WHERE object_id=? AND field_name=?",level.name(),strategy.name(),objectId,fieldName)==0)
             jdbc.update("INSERT INTO data_object_fields(object_id,ordinal_position,field_name,native_type,nullable_state,primary_key_state,classification_level,masking_strategy) VALUES (?,0,?,'','UNKNOWN','UNKNOWN',?,?)",objectId,fieldName,level.name(),strategy.name());
     }
+    /** 整批字段分级在单一事务内保存：任一条失败整体回滚，不留半更新状态。 */
+    @Transactional public void saveFieldClassifications(long objectId,List<FieldClassification> entries) {
+        for(var entry:entries)saveFieldClassification(objectId,entry.fieldName(),entry.level(),entry.strategy());
+    }
     @Transactional public void update(long id,long directoryId,String name,String description,long version){
         String label=name==null?"":name.trim(), detail=description==null?"":description.trim();if(label.isEmpty()||label.length()>200||detail.length()>1000)throw new IllegalArgumentException("对象信息无效");
         if(jdbc.queryForList("SELECT id FROM object_directories WHERE id=? FOR UPDATE",Long.class,directoryId).isEmpty())throw new IllegalArgumentException("目录不存在");

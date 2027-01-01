@@ -244,10 +244,10 @@ public class BiQueryEngine {
                 if (fc == null || fc.fieldName() == null) continue;
                 String renamed = physicalToOutput.get(fc.fieldName().toLowerCase(java.util.Locale.ROOT));
                 if (renamed != null) {
-                    byOutputName.put(renamed, fc);
+                    byOutputName.merge(renamed, fc, DataMaskingService::stricter);
                 } else {
                     for (String key : keys) {
-                        if (key != null && key.equalsIgnoreCase(fc.fieldName())) byOutputName.put(key, fc);
+                        if (key != null && key.equalsIgnoreCase(fc.fieldName())) byOutputName.merge(key, fc, DataMaskingService::stricter);
                     }
                 }
             }

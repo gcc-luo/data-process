@@ -19,10 +19,11 @@ public class ClassificationController {
     private static FieldClassificationUpdate normalized(FieldClassificationUpdate item){
         if(item==null||item.fieldName()==null||item.fieldName().isBlank()||item.fieldName().length()>255)throw new IllegalArgumentException("字段名无效");
         ClassificationLevel level=ClassificationLevel.from(item.level());
-        MaskingStrategy strategy=MaskingStrategy.from(item.strategy());
         if(level==null)throw new IllegalArgumentException("无效的敏感级别："+item.level());
-        if(strategy==null)throw new IllegalArgumentException("无效的脱敏策略："+item.strategy());
-        return new FieldClassificationUpdate(item.fieldName().trim(),level.name(),strategy.name());
+        boolean follow="FOLLOW".equalsIgnoreCase(item.strategy());
+        MaskingStrategy strategy=follow?null:MaskingStrategy.from(item.strategy());
+        if(!follow&&strategy==null)throw new IllegalArgumentException("无效的脱敏策略："+item.strategy());
+        return new FieldClassificationUpdate(item.fieldName().trim(),level.name(),follow?"FOLLOW":strategy.name());
     }
     @GetMapping("/api/data-objects/{id}/classifications") public List<FieldClassificationView> list(@PathVariable long id,Authentication auth){
         require(auth,"datasource.object.read");store.find(id);
@@ -36,14 +37,16 @@ public class ClassificationController {
             Map<String,FieldClassification> previous=new HashMap<>();for(var f:store.findFieldClassifications(id))previous.put(f.fieldName(),f);
             List<FieldClassificationUpdate> items=input.stream().map(ClassificationController::normalized).toList();
             for(var item:items)if(!names.contains(item.fieldName()))throw new IllegalArgumentException("字段不存在："+item.fieldName());
-            StringBuilder changes=new StringBuilder();
+            List<FieldClassification> updates=new ArrayList<>();StringBuilder changes=new StringBuilder();
             for(var item:items){
-                ClassificationLevel level=ClassificationLevel.from(item.level());MaskingStrategy strategy=MaskingStrategy.from(item.strategy());
-                store.saveFieldClassification(id,item.fieldName(),level,strategy);
+                ClassificationLevel level=ClassificationLevel.from(item.level());
+                MaskingStrategy strategy="FOLLOW".equals(item.strategy())?MaskingStrategy.defaultFor(level):MaskingStrategy.from(item.strategy());
+                updates.add(new FieldClassification(id,item.fieldName(),level,strategy));
                 if(changes.length()>0)changes.append("；");
                 var old=previous.get(item.fieldName());
                 changes.append(item.fieldName()).append("：").append(old==null?"未分级":old.level().name()+"/"+old.strategy().name()).append(" → ").append(level.name()+"/"+strategy.name());
             }
+            store.saveFieldClassifications(id,updates);
             audit.success(auth,"object.classification.update","data_object",Long.toString(id),changes.toString());
         }catch(IllegalArgumentException|IllegalStateException e){audit.failure(auth,"object.classification.update","data_object",Long.toString(id),e.getMessage());throw e;}
     }

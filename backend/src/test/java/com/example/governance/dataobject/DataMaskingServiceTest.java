@@ -25,6 +25,34 @@ class DataMaskingServiceTest {
         assertNull(DataMaskingService.maskValue(null, MaskingStrategy.NONE));
         assertNull(DataMaskingService.maskValue(null, MaskingStrategy.EMPTY));
     }
+    @Test void stricterPicksHigherLevelThenMoreAggressiveStrategy() {
+        FieldClassification confidential = new FieldClassification(1L, "phone", ClassificationLevel.CONFIDENTIAL, MaskingStrategy.MASK);
+        FieldClassification internal = new FieldClassification(1L, "phone", ClassificationLevel.INTERNAL, MaskingStrategy.EMPTY);
+        FieldClassification publicNone = new FieldClassification(1L, "phone", ClassificationLevel.PUBLIC, MaskingStrategy.NONE);
+        // 级别更高者优先（CONFIDENTIAL > INTERNAL > PUBLIC），与入参顺序无关
+        assertEquals(confidential, DataMaskingService.stricter(confidential, internal));
+        assertEquals(confidential, DataMaskingService.stricter(internal, confidential));
+        assertEquals(internal, DataMaskingService.stricter(internal, publicNone));
+        assertEquals(internal, DataMaskingService.stricter(publicNone, internal));
+        // 同级取更激进策略：EMPTY > HASH > MASK > PARTIAL > NONE
+        FieldClassification empty = new FieldClassification(1L, "phone", ClassificationLevel.CONFIDENTIAL, MaskingStrategy.EMPTY);
+        FieldClassification hash = new FieldClassification(1L, "phone", ClassificationLevel.CONFIDENTIAL, MaskingStrategy.HASH);
+        FieldClassification mask = new FieldClassification(1L, "phone", ClassificationLevel.CONFIDENTIAL, MaskingStrategy.MASK);
+        FieldClassification partial = new FieldClassification(1L, "phone", ClassificationLevel.CONFIDENTIAL, MaskingStrategy.PARTIAL);
+        FieldClassification none = new FieldClassification(1L, "phone", ClassificationLevel.CONFIDENTIAL, MaskingStrategy.NONE);
+        assertEquals(empty, DataMaskingService.stricter(mask, empty));
+        assertEquals(empty, DataMaskingService.stricter(empty, mask));
+        assertEquals(hash, DataMaskingService.stricter(mask, hash));
+        assertEquals(hash, DataMaskingService.stricter(hash, mask));
+        assertEquals(mask, DataMaskingService.stricter(partial, mask));
+        assertEquals(mask, DataMaskingService.stricter(none, mask));
+        assertEquals(partial, DataMaskingService.stricter(none, partial));
+        // 空值兜底与平手
+        assertNull(DataMaskingService.stricter(null, null));
+        assertEquals(confidential, DataMaskingService.stricter(confidential, null));
+        assertEquals(confidential, DataMaskingService.stricter(null, confidential));
+        assertEquals(mask, DataMaskingService.stricter(mask, new FieldClassification(2L, "tel", ClassificationLevel.CONFIDENTIAL, MaskingStrategy.MASK)));
+    }
     @Test void hashIsDeterministicSha256Hex() {
         String h1 = DataMaskingService.maskValue("secret", MaskingStrategy.HASH);
         String h2 = DataMaskingService.maskValue("secret", MaskingStrategy.HASH);

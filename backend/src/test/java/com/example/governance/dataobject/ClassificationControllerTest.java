@@ -85,6 +85,24 @@ class ClassificationControllerTest {
             .andExpect(jsonPath("$[0].level").value("INTERNAL"))
             .andExpect(jsonPath("$[0].strategy").value("PARTIAL"));
     }
+    @Test void putFollowResolvesToDefaultStrategyForLevel() throws Exception {
+        long objectId = registerObject();
+        grant("datasource.object.read", "data.classification.manage");
+        var session = login();
+        // 跟随级别（UI 哨兵值 FOLLOW）：机密→MASK、内部→PARTIAL、公开→NONE，落库为具体策略，FOLLOW 不持久化
+        mvc.perform(put("/api/data-objects/" + objectId + "/classifications").session(session).with(csrf())
+                .contentType("application/json").content("""
+                    [{"fieldName":"phone","level":"CONFIDENTIAL","strategy":"FOLLOW"},{"fieldName":"id","level":"INTERNAL","strategy":"FOLLOW"},{"fieldName":"user_name","level":"PUBLIC","strategy":"FOLLOW"}]
+                    """)).andExpect(status().isOk());
+        mvc.perform(get("/api/data-objects/" + objectId + "/classifications").session(session))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[?(@.fieldName=='phone')].level").value("CONFIDENTIAL"))
+            .andExpect(jsonPath("$[?(@.fieldName=='phone')].strategy").value("MASK"))
+            .andExpect(jsonPath("$[?(@.fieldName=='id')].level").value("INTERNAL"))
+            .andExpect(jsonPath("$[?(@.fieldName=='id')].strategy").value("PARTIAL"));
+        assertEquals("NONE", jdbc.queryForObject("SELECT masking_strategy FROM data_object_fields WHERE object_id=" + objectId + " AND field_name='user_name'", String.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM data_object_fields WHERE object_id=" + objectId + " AND masking_strategy='FOLLOW'", Integer.class), "FOLLOW 不得作为存储值落库");
+    }
     @Test void putRequiresManagePermission() throws Exception {
         long objectId = registerObject();
         grant("datasource.object.read");

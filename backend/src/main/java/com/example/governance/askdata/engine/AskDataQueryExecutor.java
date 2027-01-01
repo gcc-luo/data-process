@@ -447,7 +447,7 @@ public class AskDataQueryExecutor {
             }
             FieldClassification fc = classified.get(f.originName().toLowerCase(Locale.ROOT));
             if (fc != null) {
-                byDisplayLower.putIfAbsent(f.displayName().toLowerCase(Locale.ROOT), fc);
+                byDisplayLower.merge(f.displayName().toLowerCase(Locale.ROOT), fc, DataMaskingService::stricter);
             }
         }
         return byDisplayLower;
@@ -461,7 +461,7 @@ public class AskDataQueryExecutor {
             if (fc == null || fc.fieldName() == null || fc.fieldName().isBlank()) {
                 continue;
             }
-            byLower.putIfAbsent(fc.fieldName().toLowerCase(Locale.ROOT), fc);
+            byLower.merge(fc.fieldName().toLowerCase(Locale.ROOT), fc, DataMaskingService::stricter);
         }
     }
 
