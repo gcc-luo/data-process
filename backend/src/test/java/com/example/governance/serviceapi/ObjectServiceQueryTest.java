@@ -5,6 +5,7 @@ import com.example.governance.assets.DataSourceDefinition;
 import com.example.governance.assets.DataSourceStore;
 import com.example.governance.assets.ExecutionDataSourceProvider;
 import com.example.governance.assets.driver.ConnectionFactory;
+import com.example.governance.dataobject.DataMaskingService;
 import com.example.governance.dataobject.ObjectMetadata;
 import com.example.governance.dataobject.ObjectStore;
 import com.example.governance.query.QueryLimits;
@@ -65,7 +66,7 @@ class ObjectServiceQueryTest {
         var dialectSupport = new SqlDialectSupport();
         var validator = new ServiceDefinitionValidator(jdbc, sources, objects, metadata, execProvider, dialectSupport, limits);
         var defStore = new ServiceDefinitionStore(jdbc, tx, new ObjectMapper(), validator::validateDraft, validator::validatePublish);
-        var executor = new ServiceQueryExecutor(sources, objects, metadata, execProvider, dialectSupport, limits);
+        var executor = new ServiceQueryExecutor(sources, objects, metadata, execProvider, dialectSupport, limits, new DataMaskingService());
 
         var draftInput = new ServiceDraftInput(
                 "客户查询", "只查公开列", "GET", "crm/customer", "OBJECT", sourceId,

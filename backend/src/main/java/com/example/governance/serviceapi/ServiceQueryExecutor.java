@@ -3,9 +3,12 @@ package com.example.governance.serviceapi;
 import com.example.governance.assets.DataSourceDefinition;
 import com.example.governance.assets.DataSourceStore;
 import com.example.governance.assets.ExecutionDataSourceProvider;
+import com.example.governance.dataobject.DataMaskingService;
+import com.example.governance.dataobject.FieldClassification;
 import com.example.governance.dataobject.ObjectMetadata;
 import com.example.governance.dataobject.ObjectStore;
 import com.example.governance.query.QueryLimits;
+import org.springframework.security.core.context.SecurityContextHolder;
 import java.security.GeneralSecurityException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -39,6 +42,7 @@ public final class ServiceQueryExecutor {
     private final ExecutionDataSourceProvider connections;
     private final SqlDialectSupport dialectSupport;
     private final QueryLimits limits;
+    private final DataMaskingService masking;
 
     public ServiceQueryExecutor(
             DataSourceStore sources,
@@ -46,13 +50,15 @@ public final class ServiceQueryExecutor {
             ObjectMetadata metadata,
             ExecutionDataSourceProvider connections,
             SqlDialectSupport dialectSupport,
-            QueryLimits limits) {
+            QueryLimits limits,
+            DataMaskingService masking) {
         this.sources = sources;
         this.objects = objects;
         this.metadata = metadata;
         this.connections = connections;
         this.dialectSupport = dialectSupport;
         this.limits = limits;
+        this.masking = masking;
     }
 
     public Result execute(ServiceDefinition definition, ServiceInput.Parsed request) {
@@ -68,10 +74,11 @@ public final class ServiceQueryExecutor {
             conn.setAutoCommit(false);
             try {
                 Map<Long, Set<String>> liveColumnsByObject = verifyObjectsAndMetadata(conn, definition);
+                boolean canViewPlaintext = canViewPlaintext();
                 if ("OBJECT".equals(definition.mode())) {
-                    return executeObjectQuery(conn, engine, definition, request, liveColumnsByObject);
+                    return executeObjectQuery(conn, engine, definition, request, liveColumnsByObject, canViewPlaintext);
                 }
-                return executeSqlQuery(conn, engine, source, definition, request, liveColumnsByObject);
+                return executeSqlQuery(conn, engine, source, definition, request, liveColumnsByObject, canViewPlaintext);
             } finally {
                 try { conn.rollback(); } catch (SQLException ignoreRollback) {}
             }
@@ -110,7 +117,8 @@ public final class ServiceQueryExecutor {
             ServiceQueryCompiler.Engine engine,
             ServiceDefinition def,
             ServiceInput.Parsed request,
-            Map<Long, Set<String>> liveColumnsByObject) throws SQLException {
+            Map<Long, Set<String>> liveColumnsByObject,
+            boolean canViewPlaintext) throws SQLException {
         ServiceDefinition.ObjectRef ref = def.objects().get(0);
         ObjectStore.Item item = objects.find(ref.id());
         Set<String> cols = liveColumnsByObject.get(ref.id());
@@ -125,6 +133,7 @@ public final class ServiceQueryExecutor {
             total = rs.next() ? rs.getLong(1) : 0L;
         }
         List<Map<String, Object>> rows = runPaged(conn, query.pageSql(), query.pageValues(), query.columns());
+        rows = maskRows(rows, query.columns(), def.objects(), canViewPlaintext);
         return new Result(rows, request.page(), request.size(), total);
     }
 
@@ -134,7 +143,8 @@ public final class ServiceQueryExecutor {
             DataSourceDefinition source,
             ServiceDefinition def,
             ServiceInput.Parsed request,
-            Map<Long, Set<String>> liveColumnsByObject) throws SQLException {
+            Map<Long, Set<String>> liveColumnsByObject,
+            boolean canViewPlaintext) throws SQLException {
         List<SqlReadOnlyValidator.AllowedTable> allowed = new ArrayList<>();
         ObjectStore.Item firstItem = null;
         for (ServiceDefinition.ObjectRef ref : def.objects()) {
@@ -154,6 +164,7 @@ public final class ServiceQueryExecutor {
                 def.sql(), engine, defaultNs, allowed, paramNames);
         SqlReadOnlyValidator.CompiledQuery compiled = SqlReadOnlyValidator.compilePaged(validated, engine, request);
         List<Map<String, Object>> rows = runPaged(conn, compiled.pageSql(), compiled.pageValues(), compiled.columns());
+        rows = maskRows(rows, compiled.columns(), def.objects(), canViewPlaintext);
         return new Result(rows, request.page(), request.size(), null);
     }
 
@@ -170,6 +181,27 @@ public final class ServiceQueryExecutor {
             }
         }
         return List.copyOf(rows);
+    }
+
+    /** 结果层脱敏：按输出列名匹配引用对象的分级配置；未匹配列原样，列结构与行数不变。 */
+    List<Map<String, Object>> maskRows(
+            List<Map<String, Object>> rows, List<String> columns, List<ServiceDefinition.ObjectRef> refs, boolean canViewPlaintext) {
+        Map<String, FieldClassification> byOutputName = new HashMap<>();
+        for (ServiceDefinition.ObjectRef ref : refs) {
+            for (FieldClassification fc : objects.findFieldClassifications(ref.id())) {
+                if (fc == null || fc.fieldName() == null) continue;
+                for (String column : columns) {
+                    if (column != null && column.equalsIgnoreCase(fc.fieldName())) byOutputName.put(column, fc);
+                }
+            }
+        }
+        return masking.mask(rows, new DataMaskingService.ColumnMapping(Map.copyOf(byOutputName)), canViewPlaintext).rows();
+    }
+
+    private static boolean canViewPlaintext() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "data.mask.view_plaintext".equals(a.getAuthority()));
     }
 
     private PreparedStatement prepare(Connection conn, String sql, List<Object> values) throws SQLException {

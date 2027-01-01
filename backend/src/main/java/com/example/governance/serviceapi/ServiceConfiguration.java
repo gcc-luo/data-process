@@ -2,6 +2,7 @@ package com.example.governance.serviceapi;
 
 import com.example.governance.assets.DataSourceStore;
 import com.example.governance.assets.ExecutionDataSourceProvider;
+import com.example.governance.dataobject.DataMaskingService;
 import com.example.governance.dataobject.ObjectMetadata;
 import com.example.governance.dataobject.ObjectStore;
 import com.example.governance.query.QueryLimits;
@@ -54,13 +55,19 @@ public class ServiceConfiguration {
     }
 
     @Bean
+    DataMaskingService dataMaskingService() {
+        return new DataMaskingService();
+    }
+
+    @Bean
     ServiceQueryExecutor serviceQueryExecutor(
             DataSourceStore sources,
             ObjectStore objects,
             ObjectMetadata metadata,
             ExecutionDataSourceProvider connections,
             SqlDialectSupport dialectSupport,
-            QueryLimits limits) {
-        return new ServiceQueryExecutor(sources, objects, metadata, connections, dialectSupport, limits);
+            QueryLimits limits,
+            DataMaskingService masking) {
+        return new ServiceQueryExecutor(sources, objects, metadata, connections, dialectSupport, limits, masking);
     }
 }
