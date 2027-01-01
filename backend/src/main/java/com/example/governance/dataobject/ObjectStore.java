@@ -58,6 +58,13 @@ public class ObjectStore {
         return jdbc.query("SELECT id,directory_id,source_id,catalog_name,schema_name,table_name,object_type,display_name,description,version,updated_at FROM data_objects WHERE id=?",(r,n)->new Item(r.getLong(1),r.getLong(2),new Identity(r.getLong(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7)),r.getString(8),r.getString(9),r.getLong(10),r.getString(11)),id).stream().findFirst().orElseThrow(()->new IllegalArgumentException("数据对象不存在"));
     }
     public List<Field> fields(long id) { find(id);return jdbc.query("SELECT ordinal_position,field_name,native_type,field_length,field_scale,nullable_state,primary_key_state,remarks FROM data_object_fields WHERE object_id=? ORDER BY ordinal_position",(r,n)->new Field(r.getInt(1),r.getString(2),r.getString(3),r.getObject(4,Integer.class),r.getObject(5,Integer.class),r.getString(6),r.getString(7),r.getString(8)),id); }
+    public List<FieldClassification> findFieldClassifications(long objectId) {
+        return jdbc.query("SELECT field_name,classification_level,masking_strategy FROM data_object_fields WHERE object_id=? AND classification_level<>'PUBLIC'",(r,n)->new FieldClassification(objectId,r.getString(1),ClassificationLevel.from(r.getString(2)),MaskingStrategy.from(r.getString(3))),objectId);
+    }
+    @Transactional public void saveFieldClassification(long objectId,String fieldName,ClassificationLevel level,MaskingStrategy strategy) {
+        if(jdbc.update("UPDATE data_object_fields SET classification_level=?,masking_strategy=? WHERE object_id=? AND field_name=?",level.name(),strategy.name(),objectId,fieldName)==0)
+            jdbc.update("INSERT INTO data_object_fields(object_id,ordinal_position,field_name,native_type,nullable_state,primary_key_state,classification_level,masking_strategy) VALUES (?,0,?,'','UNKNOWN','UNKNOWN',?,?)",objectId,fieldName,level.name(),strategy.name());
+    }
     @Transactional public void update(long id,long directoryId,String name,String description,long version){
         String label=name==null?"":name.trim(), detail=description==null?"":description.trim();if(label.isEmpty()||label.length()>200||detail.length()>1000)throw new IllegalArgumentException("对象信息无效");
         if(jdbc.queryForList("SELECT id FROM object_directories WHERE id=? FOR UPDATE",Long.class,directoryId).isEmpty())throw new IllegalArgumentException("目录不存在");
