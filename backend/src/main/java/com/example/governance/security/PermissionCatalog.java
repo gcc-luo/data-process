@@ -252,6 +252,9 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/data-objects/discovery-fields", "datasource.object.register");
         route(routes, "POST", "/api/data-objects/register", "datasource.object.register");
         route(routes, "GET", "/api/data-objects/export", "datasource.object.export");
+        route(routes, "POST", "/api/data-objects/*/classifications/auto-detect", "data.classification.manage");
+        route(routes, "GET", "/api/data-objects/*/classifications", "datasource.object.read");
+        route(routes, "PUT", "/api/data-objects/*/classifications", "data.classification.manage");
         route(routes, "GET", "/api/data-objects/*", "datasource.object.read");
         route(routes, "GET", "/api/data-objects/*/preview", "datasource.object.preview");
         route(routes, "POST", "/api/data-objects/*/schema-preview", "datasource.object.publish_schema");

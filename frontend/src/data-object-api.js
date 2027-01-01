@@ -15,3 +15,12 @@ export function objectWrite(path, method, body) {
 export function objectIdentityKey(value) {
   return JSON.stringify([value.sourceId, value.catalog || '', value.schema || '', value.table, value.type])
 }
+export function getClassifications(objectId) {
+  return objectRequest(`/api/data-objects/${objectId}/classifications`)
+}
+export function saveClassifications(objectId, list) {
+  return objectWrite(`/api/data-objects/${objectId}/classifications`, 'PUT', list)
+}
+export function autoDetectClassifications(objectId) {
+  return objectWrite(`/api/data-objects/${objectId}/classifications/auto-detect`, 'POST', {})
+}

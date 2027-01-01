@@ -6,4 +6,7 @@ public enum MaskingStrategy {
         if(value==null)return null;
         try { return MaskingStrategy.valueOf(value.trim().toUpperCase(Locale.ROOT)); } catch(IllegalArgumentException e) { return null; }
     }
+    public static MaskingStrategy defaultFor(ClassificationLevel level) {
+        return switch (level) { case PUBLIC -> NONE; case INTERNAL -> PARTIAL; case CONFIDENTIAL -> MASK; };
+    }
 }
