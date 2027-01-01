@@ -12,6 +12,8 @@ import com.example.governance.bi.engine.BiQueryEngine;
 import com.example.governance.bi.screen.BiScreenGroupStore;
 import com.example.governance.bi.screen.BiScreenStore;
 import com.example.governance.bi.share.BiShareStore;
+import com.example.governance.dataobject.DataMaskingService;
+import com.example.governance.dataobject.ObjectStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,8 +42,11 @@ public class BiConfiguration {
     }
 
     @Bean
-    BiQueryEngine biQueryEngine(DataSourceStore dataSourceStore, ExecutionDataSourceProvider dataSourceProvider) {
-        return new BiQueryEngine(dataSourceStore, dataSourceProvider);
+    BiQueryEngine biQueryEngine(DataSourceStore dataSourceStore,
+                                ExecutionDataSourceProvider dataSourceProvider,
+                                ObjectStore objectStore,
+                                DataMaskingService maskingService) {
+        return new BiQueryEngine(dataSourceStore, dataSourceProvider, objectStore, maskingService);
     }
 
     @Bean

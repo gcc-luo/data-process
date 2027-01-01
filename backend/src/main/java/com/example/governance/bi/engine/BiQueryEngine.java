@@ -10,6 +10,9 @@ import com.example.governance.bi.dataset.BiDatasetModels.PreviewRequest;
 import com.example.governance.bi.dataset.BiDatasetModels.PreviewResult;
 import com.example.governance.bi.dataset.BiDatasetModels.SqlParam;
 import com.example.governance.bi.dataset.BiDatasetModels.UnionNode;
+import com.example.governance.dataobject.DataMaskingService;
+import com.example.governance.dataobject.FieldClassification;
+import com.example.governance.dataobject.ObjectStore;
 import org.apache.calcite.DataContext;
 import org.apache.calcite.adapter.jdbc.JdbcSchema;
 import org.apache.calcite.jdbc.CalciteConnection;
@@ -23,6 +26,7 @@ import org.apache.calcite.schema.Table;
 import org.apache.calcite.schema.impl.AbstractSchema;
 import org.apache.calcite.schema.impl.AbstractTable;
 import org.apache.calcite.sql.type.SqlTypeName;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
@@ -41,6 +45,7 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -77,14 +82,20 @@ public class BiQueryEngine {
 
     private final DataSourceStore dataSourceStore;
     private final DataSourceLookup dataSourceProvider;
+    private final ObjectStore objectStore;
+    private final DataMaskingService masking;
 
-    public BiQueryEngine(DataSourceStore dataSourceStore, ExecutionDataSourceProvider dataSourceProvider) {
-        this(dataSourceStore, dataSourceProvider::get);
+    public BiQueryEngine(DataSourceStore dataSourceStore, ExecutionDataSourceProvider dataSourceProvider,
+                         ObjectStore objectStore, DataMaskingService masking) {
+        this(dataSourceStore, dataSourceProvider::get, objectStore, masking);
     }
 
-    public BiQueryEngine(DataSourceStore dataSourceStore, DataSourceLookup dataSourceProvider) {
+    public BiQueryEngine(DataSourceStore dataSourceStore, DataSourceLookup dataSourceProvider,
+                         ObjectStore objectStore, DataMaskingService masking) {
         this.dataSourceStore = dataSourceStore;
         this.dataSourceProvider = dataSourceProvider;
+        this.objectStore = objectStore;
+        this.masking = masking;
     }
 
     static int clampLimit(Integer limit) {
@@ -135,6 +146,7 @@ public class BiQueryEngine {
                 .toList();
 
         long start = System.currentTimeMillis();
+        boolean canViewPlaintext = canViewPlaintext();
         List<Map<String, Object>> rows = executeRawSql(
                 finalSql,
                 mode,
@@ -143,7 +155,9 @@ public class BiQueryEngine {
                 compiled.sqlNodes(),
                 context,
                 outputKeys,
-                limit);
+                limit,
+                resolveMaskingMapping(request.union(), outputKeys),
+                canViewPlaintext);
         return new PreviewResult(compiled.columns(), rows, System.currentTimeMillis() - start, mode);
     }
 
@@ -156,6 +170,21 @@ public class BiQueryEngine {
             SourceContext context,
             List<String> outputKeys,
             int maxRows) {
+        return executeRawSql(finalSql, mode, primarySourceId, sourceIds, sqlNodes, context, outputKeys, maxRows, null, false);
+    }
+
+    /** 带脱敏上下文的执行入口：maskingMapping 为 null 时不对结果做任何改写（best-effort）。 */
+    public List<Map<String, Object>> executeRawSql(
+            String finalSql,
+            String mode,
+            long primarySourceId,
+            Set<Long> sourceIds,
+            List<BiDatasetSqlBuilder.CompiledSqlNode> sqlNodes,
+            SourceContext context,
+            List<String> outputKeys,
+            int maxRows,
+            DataMaskingService.ColumnMapping maskingMapping,
+            boolean canViewPlaintext) {
         if (finalSql == null || finalSql.isBlank()) {
             throw new IllegalArgumentException("执行 SQL 不能为空");
         }
@@ -166,9 +195,10 @@ public class BiQueryEngine {
         List<DataSourceDefinition> definitions = context == null ? List.of() : context.definitions();
 
         try {
-            return federated
+            List<Map<String, Object>> rows = federated
                     ? executeFederated(finalSql, sourceIds, sqlNodes, dialects, keys, safeMaxRows)
                     : executeSingleSource(primarySourceId, finalSql, keys, safeMaxRows);
+            return applyMasking(rows, maskingMapping, canViewPlaintext);
         } catch (IllegalArgumentException | BiQueryTimeoutException ex) {
             throw ex;
         } catch (Exception ex) {
@@ -177,6 +207,46 @@ public class BiQueryEngine {
             }
             throw new IllegalStateException(sanitizeMessage(ex.getMessage(), definitions));
         }
+    }
+
+    private List<Map<String, Object>> applyMasking(
+            List<Map<String, Object>> rows,
+            DataMaskingService.ColumnMapping mapping,
+            boolean canViewPlaintext) {
+        if (masking == null || mapping == null) return rows;
+        return masking.mask(rows, mapping, canViewPlaintext).rows();
+    }
+
+    /** 与数据服务链路一致：仅当前用户持有 data.mask.view_plaintext 权限才返回明文，未认证默认脱敏。 */
+    public static boolean canViewPlaintext() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "data.mask.view_plaintext".equals(a.getAuthority()));
+    }
+
+    /** 由数据集 DB 节点的物理表身份反查已登记对象的分级配置，构造输出列脱敏映射；未登记对象不产生分级（best-effort）。 */
+    public DataMaskingService.ColumnMapping resolveMaskingMapping(UnionNode root, List<String> outputKeys) {
+        if (objectStore == null || masking == null || root == null) return null;
+        List<String> keys = outputKeys == null ? List.of() : outputKeys;
+        Set<ObjectStore.Identity> identities = new LinkedHashSet<>();
+        for (UnionNode node : BiDatasetModels.flattenNodes(root)) {
+            if (!"DB".equals(node.tableType()) || node.sourceId() == null
+                    || node.tableName() == null || node.tableName().isBlank()) continue;
+            identities.add(new ObjectStore.Identity(
+                    node.sourceId(), node.catalogName(), node.schemaName(), node.tableName(), null));
+        }
+        Map<String, FieldClassification> byOutputName = new HashMap<>();
+        for (ObjectStore.Identity identity : identities) {
+            Long objectId = objectStore.findIdByIdentity(identity).orElse(null);
+            if (objectId == null) continue;
+            for (FieldClassification fc : objectStore.findFieldClassifications(objectId)) {
+                if (fc == null || fc.fieldName() == null) continue;
+                for (String key : keys) {
+                    if (key != null && key.equalsIgnoreCase(fc.fieldName())) byOutputName.put(key, fc);
+                }
+            }
+        }
+        return new DataMaskingService.ColumnMapping(Map.copyOf(byOutputName));
     }
 
     public List<DatasetField> parseSqlFields(long sourceId, String sqlText, List<SqlParam> sqlParams, Map<String, String> paramValues) {

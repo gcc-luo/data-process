@@ -8,6 +8,8 @@ import com.example.governance.bi.dataset.BiDatasetModels.JoinField;
 import com.example.governance.bi.dataset.BiDatasetModels.PreviewRequest;
 import com.example.governance.bi.dataset.BiDatasetModels.SqlParam;
 import com.example.governance.bi.dataset.BiDatasetModels.UnionNode;
+import com.example.governance.dataobject.DataMaskingService;
+import com.example.governance.dataobject.ObjectStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -26,6 +28,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class BiQueryEngineTest {
     private static DataSourceStore createStore(JdbcTemplate jdbc) {
         jdbc.execute("CREATE TABLE data_sources (id BIGINT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(120), source_type VARCHAR(32), version_profile VARCHAR(64), host VARCHAR(255), port INT, database_name VARCHAR(128), username VARCHAR(128), driver_id BIGINT, extra_options TEXT, password_cipher TEXT)");
+        jdbc.execute("CREATE TABLE object_directories (id BIGINT AUTO_INCREMENT PRIMARY KEY, parent_id BIGINT, name VARCHAR(120), sort_order INT)");
+        jdbc.execute("CREATE TABLE data_objects (id BIGINT AUTO_INCREMENT PRIMARY KEY, directory_id BIGINT, source_id BIGINT, catalog_name VARCHAR(255) DEFAULT '', schema_name VARCHAR(255) DEFAULT '', table_name VARCHAR(255), object_type VARCHAR(16), identity_hash CHAR(64) UNIQUE, display_name VARCHAR(200), description VARCHAR(1000) DEFAULT '', version BIGINT DEFAULT 1)");
+        jdbc.execute("CREATE TABLE data_object_fields (id BIGINT AUTO_INCREMENT PRIMARY KEY, object_id BIGINT, ordinal_position INT, field_name VARCHAR(255), native_type VARCHAR(255), field_length INT, field_scale INT, nullable_state VARCHAR(10), primary_key_state VARCHAR(10), remarks VARCHAR(1000), classification_level VARCHAR(20) DEFAULT 'PUBLIC', masking_strategy VARCHAR(20) DEFAULT 'NONE')");
         String key = Base64.getEncoder().encodeToString(new byte[32]);
         return new DataSourceStore(jdbc, new CredentialCipher(key));
     }
@@ -39,11 +44,12 @@ class BiQueryEngineTest {
         }
 
         var appDs = new DriverManagerDataSource("jdbc:h2:mem:bi_app_s_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
-        var store = createStore(new JdbcTemplate(appDs));
+        var jdbc = new JdbcTemplate(appDs);
+        var store = createStore(jdbc);
         long idA = store.create(new DataSourceDefinition("dsA", "H2:2.x", "db-a.internal", 9092, "dbA", "sa"), "pwA");
 
         BiQueryEngine.DataSourceLookup provider = id -> new DriverManagerDataSource(dbA, "sa", "");
-        var engine = new BiQueryEngine(store, provider);
+        var engine = new BiQueryEngine(store, provider, new ObjectStore(jdbc), new DataMaskingService());
 
         var singleUnion = new UnionNode("n_1", idA, "SQL", null, null, null,
                 "SELECT id, amount, cost FROM orders WHERE amount >= ${min_amt}", "t1", null, List.of(), List.of());
@@ -81,12 +87,13 @@ class BiQueryEngineTest {
         }
 
         var appDs = new DriverManagerDataSource("jdbc:h2:mem:bi_app_f_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
-        var store = createStore(new JdbcTemplate(appDs));
+        var jdbc = new JdbcTemplate(appDs);
+        var store = createStore(jdbc);
         long idA = store.create(new DataSourceDefinition("dsA", "H2:2.x", "db-a.internal", 9092, "dbA", "sa"), "pwA");
         long idB = store.create(new DataSourceDefinition("dsB", "H2:2.x", "db-b.internal", 9092, "dbB", "sa"), "pwB");
 
         BiQueryEngine.DataSourceLookup provider = id -> new DriverManagerDataSource(id == idA ? dbA : dbB, "sa", "");
-        var engine = new BiQueryEngine(store, provider);
+        var engine = new BiQueryEngine(store, provider, new ObjectStore(jdbc), new DataMaskingService());
 
         var leftChild = new UnionNode("n_2", idB, "DB", null, null, "CUSTOMERS", null, "t2", "LEFT",
                 List.of(new JoinField("CUSTOMER_ID", "ID")), List.of());
@@ -139,10 +146,11 @@ class BiQueryEngineTest {
         }
 
         var appDs = new DriverManagerDataSource("jdbc:h2:mem:bi_app_p_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
-        var store = createStore(new JdbcTemplate(appDs));
+        var jdbc = new JdbcTemplate(appDs);
+        var store = createStore(jdbc);
         long idA = store.create(new DataSourceDefinition("dsA", "H2:2.x", "localhost", 9092, "dbA", "sa"), "pwA");
 
-        var engine = new BiQueryEngine(store, id -> new DriverManagerDataSource(dbA, "sa", ""));
+        var engine = new BiQueryEngine(store, id -> new DriverManagerDataSource(dbA, "sa", ""), new ObjectStore(jdbc), new DataMaskingService());
         List<DatasetField> fields = engine.parseSqlFields(
                 idA,
                 "SELECT id, title, amount, created_at, active FROM metrics WHERE amount >= ${min_amt}",
@@ -171,9 +179,10 @@ class BiQueryEngineTest {
         }
 
         var appDs = new DriverManagerDataSource("jdbc:h2:mem:bi_app_l_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
-        var store = createStore(new JdbcTemplate(appDs));
+        var jdbc = new JdbcTemplate(appDs);
+        var store = createStore(jdbc);
         long idA = store.create(new DataSourceDefinition("dsA", "H2:2.x", "secret-db.corp.local", 9092, "dbA", "sa"), "pwA");
-        var engine = new BiQueryEngine(store, id -> new DriverManagerDataSource(dbA, "sa", ""));
+        var engine = new BiQueryEngine(store, id -> new DriverManagerDataSource(dbA, "sa", ""), new ObjectStore(jdbc), new DataMaskingService());
 
         var union = new UnionNode("n_1", idA, "DB", null, null, "ITEMS", null, "t1", null, List.of(), List.of());
         var fields = List.of(new DatasetField(null, "n_1", "ID", "ID", "NUMBER", "MEASURE", false, null, true, 0));
@@ -220,7 +229,7 @@ class BiQueryEngineTest {
                 return getConnection();
             }
         };
-        var failingEngine = new BiQueryEngine(store, id -> failingDs);
+        var failingEngine = new BiQueryEngine(store, id -> failingDs, new ObjectStore(jdbc), new DataMaskingService());
         var ex = assertThrows(IllegalStateException.class,
                 () -> failingEngine.preview(new PreviewRequest(union, List.of(), fields, Map.of(), 10)));
         assertNull(ex.getCause());
@@ -238,7 +247,7 @@ class BiQueryEngineTest {
                 return getConnection();
             }
         };
-        var timeoutEngine = new BiQueryEngine(store, id -> timeoutDs);
+        var timeoutEngine = new BiQueryEngine(store, id -> timeoutDs, new ObjectStore(jdbc), new DataMaskingService());
         var timeoutEx = assertThrows(BiQueryEngine.BiQueryTimeoutException.class,
                 () -> timeoutEngine.preview(new PreviewRequest(union, List.of(), fields, Map.of(), 10)));
         assertNull(timeoutEx.getCause());

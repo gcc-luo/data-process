@@ -58,6 +58,17 @@ public class ObjectStore {
         return jdbc.query("SELECT id,directory_id,source_id,catalog_name,schema_name,table_name,object_type,display_name,description,version,updated_at FROM data_objects WHERE id=?",(r,n)->new Item(r.getLong(1),r.getLong(2),new Identity(r.getLong(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7)),r.getString(8),r.getString(9),r.getLong(10),r.getString(11)),id).stream().findFirst().orElseThrow(()->new IllegalArgumentException("数据对象不存在"));
     }
     public List<Field> fields(long id) { find(id);return jdbc.query("SELECT ordinal_position,field_name,native_type,field_length,field_scale,nullable_state,primary_key_state,remarks FROM data_object_fields WHERE object_id=? ORDER BY ordinal_position",(r,n)->new Field(r.getInt(1),r.getString(2),r.getString(3),r.getObject(4,Integer.class),r.getObject(5,Integer.class),r.getString(6),r.getString(7),r.getString(8)),id); }
+    /** 按物理对象身份（来源+库+模式+表）反查已登记对象 id；BI 等链路无法确定 TABLE/VIEW 时 type 传 null 兜底匹配两种。 */
+    public java.util.Optional<Long> findIdByIdentity(Identity identity) {
+        if(identity==null||identity.sourceId()<1||identity.table()==null||identity.table().isBlank())return java.util.Optional.empty();
+        String type=identity.type()==null?"":identity.type().trim().toUpperCase(Locale.ROOT);
+        List<String> hashes=new ArrayList<>();
+        if(type.isEmpty()){hashes.add(identityHash(new Identity(identity.sourceId(),identity.catalog(),identity.schema(),identity.table(),"TABLE")));hashes.add(identityHash(new Identity(identity.sourceId(),identity.catalog(),identity.schema(),identity.table(),"VIEW")));}
+        else if(Set.of("TABLE","VIEW").contains(type))hashes.add(identityHash(new Identity(identity.sourceId(),identity.catalog(),identity.schema(),identity.table(),type)));
+        else return java.util.Optional.empty();
+        String placeholders=String.join(",",Collections.nCopies(hashes.size(),"?"));
+        return jdbc.query("SELECT id FROM data_objects WHERE identity_hash IN ("+placeholders+")",(r,n)->r.getLong(1),hashes.toArray()).stream().findFirst();
+    }
     public List<FieldClassification> findFieldClassifications(long objectId) {
         return jdbc.query("SELECT field_name,classification_level,masking_strategy FROM data_object_fields WHERE object_id=? AND classification_level<>'PUBLIC'",(r,n)->new FieldClassification(objectId,r.getString(1),ClassificationLevel.from(r.getString(2)),MaskingStrategy.from(r.getString(3))),objectId);
     }

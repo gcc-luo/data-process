@@ -19,6 +19,8 @@ import com.example.governance.bi.dataset.BiDatasetModels.SqlParam;
 import com.example.governance.bi.dataset.BiDatasetModels.UnionNode;
 import com.example.governance.bi.dataset.BiDatasetStore;
 import com.example.governance.bi.engine.BiQueryEngine;
+import com.example.governance.dataobject.DataMaskingService;
+import com.example.governance.dataobject.ObjectStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
@@ -45,7 +47,8 @@ class BiChartQueryEngineTest {
             long sourceAId,
             long sourceBId,
             String dbAUrl,
-            String dbBUrl) {}
+            String dbBUrl,
+            JdbcTemplate jdbc) {}
 
     private static TestEnv setupEnv() throws Exception {
         String dbA = "jdbc:h2:mem:bi_chart_a_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
@@ -90,13 +93,13 @@ class BiChartQueryEngineTest {
                 new DataSourceDefinition("dsB", "H2:2.x", "db-b.internal", 9092, "dbB", "sa"), "pwB");
 
         var datasetStore = new BiDatasetStore(jdbc, tx, new ObjectMapper());
-        return new TestEnv(dataSourceStore, datasetStore, sourceAId, sourceBId, dbA, dbB);
+        return new TestEnv(dataSourceStore, datasetStore, sourceAId, sourceBId, dbA, dbB, jdbc);
     }
 
     private static BiChartQueryEngine createEngine(TestEnv env) {
         BiQueryEngine.DataSourceLookup lookup = id ->
                 new DriverManagerDataSource(id == env.sourceAId() ? env.dbAUrl() : env.dbBUrl(), "sa", "");
-        var queryEngine = new BiQueryEngine(env.dataSourceStore(), lookup);
+        var queryEngine = new BiQueryEngine(env.dataSourceStore(), lookup, new ObjectStore(env.jdbc()), new DataMaskingService());
         return new BiChartQueryEngine(env.datasetStore(), queryEngine);
     }
 

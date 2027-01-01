@@ -8,6 +8,7 @@ import com.example.governance.bi.dataset.BiDatasetModels;
 import com.example.governance.bi.dataset.BiDatasetModels.DatasetDetail;
 import com.example.governance.bi.dataset.BiDatasetStore;
 import com.example.governance.bi.engine.BiQueryEngine;
+import com.example.governance.dataobject.DataMaskingService;
 
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,7 @@ public class BiChartQueryEngine {
         int maxRows = BiChartSqlBuilder.clampChartLimit(request.queryConfig().limit());
 
         long start = System.currentTimeMillis();
+        DataMaskingService.ColumnMapping maskingMapping = queryEngine.resolveMaskingMapping(dataset.union(), outputKeys);
         List<Map<String, Object>> rows = queryEngine.executeRawSql(
                 compiled.sql(),
                 compiled.mode(),
@@ -57,7 +59,9 @@ public class BiChartQueryEngine {
                 compiled.sqlNodes(),
                 ctx,
                 outputKeys,
-                maxRows);
+                maxRows,
+                maskingMapping,
+                BiQueryEngine.canViewPlaintext());
         return new ChartDataResult(
                 compiled.columns(),
                 rows,
@@ -95,7 +99,9 @@ public class BiChartQueryEngine {
                 compiled.sqlNodes(),
                 ctx,
                 List.of(outputKey),
-                maxRows);
+                maxRows,
+                queryEngine.resolveMaskingMapping(dataset.union(), List.of(outputKey)),
+                BiQueryEngine.canViewPlaintext());
         return rows.stream().map(row -> row.get(outputKey)).toList();
     }
 

@@ -9,6 +9,8 @@ import com.example.governance.assets.driver.DatabaseProfileRegistry;
 import com.example.governance.assets.driver.DriverStore;
 import com.example.governance.assets.driver.IsolatedDriverLoader;
 import com.example.governance.bi.BiConfiguration;
+import com.example.governance.dataobject.DataMaskingService;
+import com.example.governance.dataobject.ObjectStore;
 import com.example.governance.bi.dataset.BiDatasetModels.DatasetDetail;
 import com.example.governance.bi.dataset.BiDatasetModels.DatasetField;
 import com.example.governance.bi.dataset.BiDatasetModels.JoinField;
@@ -286,6 +288,8 @@ class BiDatasetStoreTest {
                 .withBean(JdbcTemplate.class, env::jdbc)
                 .withBean(PlatformTransactionManager.class, env::tx)
                 .withBean(ObjectMapper.class, ObjectMapper::new)
+                .withBean(ObjectStore.class, () -> new ObjectStore(env.jdbc()))
+                .withBean(DataMaskingService.class, DataMaskingService::new)
                 .withBean(DataSourceStore.class, () -> new DataSourceStore(
                         env.jdbc(), new CredentialCipher(Base64.getEncoder().encodeToString(new byte[32]))))
                 .withBean(ExecutionDataSourceProvider.class, () -> new ExecutionDataSourceProvider(

@@ -157,7 +157,7 @@ class AskDataSqlValidatorAndChartTest {
 
         var biQueryEngine = new BiQueryEngine(dsStore, id -> {
             throw new IllegalStateException("unused");
-        });
+        }, null, null);
 
         var resolver = new AskDataSchemaResolver(biStore, biQueryEngine, dsStore, inspector);
         var capturedSql = new AtomicReference<String>();
@@ -283,7 +283,7 @@ class AskDataSqlValidatorAndChartTest {
                 rootNode, List.of(), fields, Instant.now(), Instant.now())));
         var biQueryEngine = new BiQueryEngine(dsStore, id -> {
             throw new IllegalStateException("unused");
-        });
+        }, null, null);
         var resolver = new AskDataSchemaResolver(biStore, biQueryEngine, dsStore, null);
         AskDataQueryExecutor.SqlRunner failingRunner = (sourceId, sql) -> {
             throw new SQLException("Connection to jdbc:postgresql://10.20.30.40:5432/analytics failed with password=supersecret");
