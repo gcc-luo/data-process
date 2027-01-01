@@ -181,6 +181,8 @@ public final class PermissionCatalog {
         add(values, "askdata.log", "问答日志", "沉淀知识", "将问答日志一键沉淀为知识库标准SQL样例");
         add(values, "askdata.log", "问答日志", "删除", "删除或批量清理问答日志");
         add(values, "agent.copilot", "AI 助手", "使用", "打开全局 AI 助手并进行对话、上传文件与调用本人有权限的工具");
+        add(values, "data.classification", "数据分级", "管理", "配置字段敏感级别与脱敏策略");
+        add(values, "data.mask", "数据脱敏", "查看明文", "查看敏感字段明文");
         return List.copyOf(values);
     }
 
@@ -194,6 +196,7 @@ public final class PermissionCatalog {
             case "提交与撤回" -> "submit"; case "审批" -> "approve"; case "管理授权" -> "manage_grant"; case "停用" -> "disable";
             case "密钥管理" -> "manage_key"; case "服务授权" -> "manage_grant"; case "调用统计" -> "read_usage"; case "管理凭据" -> "manage";
             case "使用" -> "use"; case "处理反馈" -> "feedback"; case "沉淀知识" -> "promote";
+            case "管理" -> "manage"; case "查看明文" -> "view_plaintext";
             default -> throw new IllegalArgumentException("Unsupported permission action: " + action);
         };
         String code = module + "." + actionCode;
