@@ -50,7 +50,8 @@ public class BiChartQueryEngine {
         int maxRows = BiChartSqlBuilder.clampChartLimit(request.queryConfig().limit());
 
         long start = System.currentTimeMillis();
-        DataMaskingService.ColumnMapping maskingMapping = queryEngine.resolveMaskingMapping(dataset.union(), outputKeys);
+        DataMaskingService.ColumnMapping maskingMapping =
+                queryEngine.resolveMaskingMapping(dataset.union(), dataset.fields(), outputKeys);
         List<Map<String, Object>> rows = queryEngine.executeRawSql(
                 compiled.sql(),
                 compiled.mode(),
@@ -100,7 +101,7 @@ public class BiChartQueryEngine {
                 ctx,
                 List.of(outputKey),
                 maxRows,
-                queryEngine.resolveMaskingMapping(dataset.union(), List.of(outputKey)),
+                queryEngine.resolveMaskingMapping(dataset.union(), dataset.fields(), List.of(outputKey)),
                 BiQueryEngine.canViewPlaintext());
         return rows.stream().map(row -> row.get(outputKey)).toList();
     }

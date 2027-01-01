@@ -108,13 +108,28 @@ class BiMaskingTest {
     }
 
     @Test
-    void previewLeavesUnmatchedAliasUntouched() throws Exception {
+    void previewMasksRenamedDisplayNameOfConfidentialField() throws Exception {
         Env env = setupEnv();
         SecurityContextHolder.clearContext();
 
         PreviewResult res = preview(env, "手机号");
-        assertEquals(PHONE, res.rows().get(0).get("手机号"));
+        assertEquals("1****4", res.rows().get(0).get("手机号"));
         assertFalse(res.rows().get(0).containsKey("phone"));
+    }
+
+    @Test
+    void previewLeavesTrueAggregateAliasUntouched() throws Exception {
+        Env env = setupEnv();
+        SecurityContextHolder.clearContext();
+
+        var union = new UnionNode("n_1", env.sourceId(), "DB", null, null, "USERS", null, "t1", null, List.of(), List.of());
+        var fields = List.of(
+                new DatasetField(null, "n_1", "ID", "id", "NUMBER", "MEASURE", false, null, true, 0),
+                new DatasetField(null, "n_1", "PHONE", "phone", "TEXT", "DIMENSION", false, null, true, 1),
+                new DatasetField(null, null, "calc_phone", "手机号", "TEXT", "DIMENSION", true, "[PHONE]", true, 2));
+        var res = env.engine().preview(new PreviewRequest(union, List.of(), fields, Map.of(), 10));
+        assertEquals("1****4", res.rows().get(0).get("phone"));
+        assertEquals(PHONE, res.rows().get(0).get("手机号"));
     }
 
     @Test

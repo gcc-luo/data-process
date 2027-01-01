@@ -156,7 +156,7 @@ public class BiQueryEngine {
                 context,
                 outputKeys,
                 limit,
-                resolveMaskingMapping(request.union(), outputKeys),
+                resolveMaskingMapping(request.union(), request.fields(), outputKeys),
                 canViewPlaintext);
         return new PreviewResult(compiled.columns(), rows, System.currentTimeMillis() - start, mode);
     }
@@ -225,9 +225,10 @@ public class BiQueryEngine {
     }
 
     /** 由数据集 DB 节点的物理表身份反查已登记对象的分级配置，构造输出列脱敏映射；未登记对象不产生分级（best-effort）。 */
-    public DataMaskingService.ColumnMapping resolveMaskingMapping(UnionNode root, List<String> outputKeys) {
+    public DataMaskingService.ColumnMapping resolveMaskingMapping(UnionNode root, List<DatasetField> fields, List<String> outputKeys) {
         if (objectStore == null || masking == null || root == null) return null;
         List<String> keys = outputKeys == null ? List.of() : outputKeys;
+        Map<String, String> physicalToOutput = resolveOutputNames(fields, keys);
         Set<ObjectStore.Identity> identities = new LinkedHashSet<>();
         for (UnionNode node : BiDatasetModels.flattenNodes(root)) {
             if (!"DB".equals(node.tableType()) || node.sourceId() == null
@@ -241,12 +242,32 @@ public class BiQueryEngine {
             if (objectId == null) continue;
             for (FieldClassification fc : objectStore.findFieldClassifications(objectId)) {
                 if (fc == null || fc.fieldName() == null) continue;
-                for (String key : keys) {
-                    if (key != null && key.equalsIgnoreCase(fc.fieldName())) byOutputName.put(key, fc);
+                String renamed = physicalToOutput.get(fc.fieldName().toLowerCase(java.util.Locale.ROOT));
+                if (renamed != null) {
+                    byOutputName.put(renamed, fc);
+                } else {
+                    for (String key : keys) {
+                        if (key != null && key.equalsIgnoreCase(fc.fieldName())) byOutputName.put(key, fc);
+                    }
                 }
             }
         }
         return new DataMaskingService.ColumnMapping(Map.copyOf(byOutputName));
+    }
+
+    /** 经数据集字段定义把物理字段名解析为输出列名（displayName），使改名/中文名列同样命中分级；无匹配的字段走物理名兜底。 */
+    private static Map<String, String> resolveOutputNames(List<DatasetField> fields, List<String> outputKeys) {
+        Map<String, String> physicalToOutput = new HashMap<>();
+        if (fields == null) return physicalToOutput;
+        for (DatasetField f : fields) {
+            if (f == null || f.originName() == null || f.displayName() == null) continue;
+            for (String key : outputKeys) {
+                if (key != null && key.equalsIgnoreCase(f.displayName())) {
+                    physicalToOutput.putIfAbsent(f.originName().toLowerCase(java.util.Locale.ROOT), key);
+                }
+            }
+        }
+        return physicalToOutput;
     }
 
     public List<DatasetField> parseSqlFields(long sourceId, String sqlText, List<SqlParam> sqlParams, Map<String, String> paramValues) {

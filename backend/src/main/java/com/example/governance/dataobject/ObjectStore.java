@@ -63,11 +63,13 @@ public class ObjectStore {
         if(identity==null||identity.sourceId()<1||identity.table()==null||identity.table().isBlank())return java.util.Optional.empty();
         String type=identity.type()==null?"":identity.type().trim().toUpperCase(Locale.ROOT);
         List<String> hashes=new ArrayList<>();
-        if(type.isEmpty()){hashes.add(identityHash(new Identity(identity.sourceId(),identity.catalog(),identity.schema(),identity.table(),"TABLE")));hashes.add(identityHash(new Identity(identity.sourceId(),identity.catalog(),identity.schema(),identity.table(),"VIEW")));}
-        else if(Set.of("TABLE","VIEW").contains(type))hashes.add(identityHash(new Identity(identity.sourceId(),identity.catalog(),identity.schema(),identity.table(),type)));
-        else return java.util.Optional.empty();
+        try{
+            if(type.isEmpty()){hashes.add(identityHash(new Identity(identity.sourceId(),identity.catalog(),identity.schema(),identity.table(),"TABLE")));hashes.add(identityHash(new Identity(identity.sourceId(),identity.catalog(),identity.schema(),identity.table(),"VIEW")));}
+            else if(Set.of("TABLE","VIEW").contains(type))hashes.add(identityHash(new Identity(identity.sourceId(),identity.catalog(),identity.schema(),identity.table(),type)));
+            else return java.util.Optional.empty();
+        }catch(IllegalArgumentException ex){return java.util.Optional.empty();}
         String placeholders=String.join(",",Collections.nCopies(hashes.size(),"?"));
-        return jdbc.query("SELECT id FROM data_objects WHERE identity_hash IN ("+placeholders+")",(r,n)->r.getLong(1),hashes.toArray()).stream().findFirst();
+        return jdbc.query("SELECT id FROM data_objects WHERE identity_hash IN ("+placeholders+")",(r,n)->r.getLong(1),hashes.toArray()).stream().sorted().findFirst();
     }
     public List<FieldClassification> findFieldClassifications(long objectId) {
         return jdbc.query("SELECT field_name,classification_level,masking_strategy FROM data_object_fields WHERE object_id=? AND classification_level<>'PUBLIC'",(r,n)->new FieldClassification(objectId,r.getString(1),ClassificationLevel.from(r.getString(2)),MaskingStrategy.from(r.getString(3))),objectId);
