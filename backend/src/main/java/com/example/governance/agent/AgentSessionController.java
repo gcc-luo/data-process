@@ -1,5 +1,6 @@
 package com.example.governance.agent;
 
+import com.example.governance.agent.file.ImageInspectionService;
 import com.example.governance.agent.runtime.AgentEventSink;
 import com.example.governance.agent.runtime.AgentExecutionEngine;
 import com.example.governance.agent.session.AgentAttachmentStore;
@@ -233,16 +234,16 @@ public class AgentSessionController {
         String username = principal.getUsername();
         Set<String> permissions = extractPermissions(principal);
 
-        if (req == null || req.message() == null || req.message().isBlank()) {
+        if (req == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "消息内容不能为空");
-        }
-        String trimmedMessage = req.message().trim();
-        if (trimmedMessage.length() > MAX_MESSAGE_LENGTH) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "消息内容不能超过 " + MAX_MESSAGE_LENGTH + " 个字符");
         }
         if (req.modelId() != null && req.modelId() <= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "modelId 必须为正整数");
+        }
+        String rawMessage = req.message() == null ? "" : req.message().trim();
+        if (rawMessage.length() > MAX_MESSAGE_LENGTH) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "消息内容不能超过 " + MAX_MESSAGE_LENGTH + " 个字符");
         }
         if (sessionStore.findById(id, userId).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "会话不存在");
@@ -259,6 +260,7 @@ public class AgentSessionController {
                     HttpStatus.BAD_REQUEST, "单次消息最多支持 " + MAX_ATTACHMENTS + " 个附件");
         }
         Instant now = Instant.now();
+        int imageCount = 0;
         for (Long attachmentId : attachmentIds) {
             if (attachmentId <= 0) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "附件 ID 无效");
@@ -271,7 +273,17 @@ public class AgentSessionController {
             if (attachment.sessionId() != null && !attachment.sessionId().equals(id)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "附件已绑定到其他会话");
             }
+            if (ImageInspectionService.isImageAttachment(attachment)) {
+                imageCount += 1;
+            }
         }
+        if (imageCount > 4) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "单条消息最多支持 4 张图片");
+        }
+        if (rawMessage.isBlank() && imageCount == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "消息内容不能为空");
+        }
+        String trimmedMessage = rawMessage;
 
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         AtomicBoolean closed = new AtomicBoolean(false);

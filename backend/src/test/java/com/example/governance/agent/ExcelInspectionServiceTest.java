@@ -31,7 +31,13 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.web.server.ResponseStatusException;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.Charset;
@@ -442,4 +448,85 @@ class ExcelInspectionServiceTest {
         assertTrue(attachmentStore.findById(deletable.id(), USER_A).isEmpty());
         assertFalse(Files.exists(deletableFile));
     }
+
+    @Test
+    void imageAttachmentUploadInspectsDimensionsReadsContentAndEnforcesOwnership() throws IOException {
+        Path uploadDir = Files.createDirectories(tempDir.resolve("image-uploads"));
+        var controller = new AgentAttachmentController(attachmentStore, service, OBJECT_MAPPER, uploadDir.toString());
+        var principal = new AccountPrincipal(
+                USER_A, "v", "alice", "h", true, List.of(new SimpleGrantedAuthority("agent.copilot.use")));
+        Authentication auth = new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
+        var otherPrincipal = new AccountPrincipal(
+                USER_B, "v", "bob", "h", true, List.of(new SimpleGrantedAuthority("agent.copilot.use")));
+        Authentication otherAuth = new UsernamePasswordAuthenticationToken(otherPrincipal, null, otherPrincipal.getAuthorities());
+
+        byte[] png = pngBytes(48, 32);
+        MockMultipartFile file = new MockMultipartFile("file", "screen.png", "image/png", png);
+        var resp = controller.upload(file, null, auth);
+        assertEquals(HttpStatus.CREATED, resp.getStatusCode());
+        assertNotNull(resp.getBody());
+        assertEquals("image", resp.getBody().get("kind"));
+        assertEquals(48, resp.getBody().get("width"));
+        assertEquals(32, resp.getBody().get("height"));
+        assertEquals("image/png", resp.getBody().get("contentType"));
+        long attachmentId = ((Number) resp.getBody().get("id")).longValue();
+
+        var meta = controller.metadata(attachmentId, auth);
+        assertEquals(HttpStatus.OK, meta.getStatusCode());
+        assertEquals("image", meta.getBody().get("kind"));
+        assertEquals("screen.png", meta.getBody().get("fileName"));
+
+        var content = controller.content(attachmentId, auth);
+        assertEquals(HttpStatus.OK, content.getStatusCode());
+        assertNotNull(content.getHeaders().getContentType());
+        assertEquals("image/png", content.getHeaders().getContentType().toString());
+        assertArrayEquals(png, content.getBody().getInputStream().readAllBytes());
+
+        // Other users cannot read metadata or image content.
+        assertThrows(ResponseStatusException.class, () -> controller.metadata(attachmentId, otherAuth));
+        assertThrows(ResponseStatusException.class, () -> controller.content(attachmentId, otherAuth));
+
+        // Fake image extension rejected by magic byte validation and leaves no attachment row.
+        MockMultipartFile fake = new MockMultipartFile("file", "fake.png", "image/png", "<html>not an image</html>".getBytes(StandardCharsets.UTF_8));
+        var fakeResp = controller.upload(fake, null, auth);
+        assertEquals(HttpStatus.BAD_REQUEST, fakeResp.getStatusCode());
+        assertTrue(String.valueOf(fakeResp.getBody().get("error")).contains("图片"));
+
+        // Extension/content mismatch rejected.
+        MockMultipartFile mismatch = new MockMultipartFile("file", "shot.jpg", "image/jpeg", png);
+        var mismatchResp = controller.upload(mismatch, null, auth);
+        assertEquals(HttpStatus.BAD_REQUEST, mismatchResp.getStatusCode());
+
+        // Oversized image rejected at 10MB limit.
+        byte[] oversized = new byte[10 * 1024 * 1024 + 1];
+        MockMultipartFile big = new MockMultipartFile("file", "big.png", "image/png", oversized);
+        var bigResp = controller.upload(big, null, auth);
+        assertEquals(HttpStatus.BAD_REQUEST, bigResp.getStatusCode());
+        assertTrue(String.valueOf(bigResp.getBody().get("error")).contains("10MB"));
+
+        // Non-image attachment content endpoint is rejected.
+        AgentAttachment document = attachmentStore.create(
+                null, USER_A, "demo.csv", "text/csv", 10L, USER_A + "/demo.csv", null,
+                Instant.now().plus(Duration.ofHours(1)));
+        assertThrows(ResponseStatusException.class, () -> controller.content(document.id(), auth));
+
+        // Expired image metadata is not downloadable.
+        AgentAttachment expired = attachmentStore.create(
+                null, USER_A, "old.png", "image/png", png.length, USER_A + "/old.png",
+                "{\"kind\":\"image\",\"format\":\"png\",\"contentType\":\"image/png\",\"width\":48,\"height\":32}",
+                Instant.now().minus(Duration.ofMinutes(1)));
+        assertThrows(ResponseStatusException.class, () -> controller.metadata(expired.id(), auth));
+    }
+
+    private static byte[] pngBytes(int width, int height) throws IOException {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        g.setColor(new Color(22, 119, 255));
+        g.fillRect(0, 0, width, height);
+        g.dispose();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", out);
+        return out.toByteArray();
+    }
+
 }

@@ -6,10 +6,12 @@ import com.example.governance.agent.runtime.AgentEventSink;
 import com.example.governance.agent.runtime.AgentExecutionEngine;
 import com.example.governance.agent.runtime.DynamicChatModelFactory;
 import com.example.governance.agent.runtime.MysqlCheckpointSaver;
+import com.example.governance.agent.session.AgentAttachmentStore;
 import com.example.governance.agent.session.AgentMessageStore;
 import com.example.governance.agent.session.AgentPendingActionStore;
 import com.example.governance.agent.session.AgentRunStore;
 import com.example.governance.agent.session.AgentSessionModels;
+import com.example.governance.agent.session.AgentSessionModels.AgentAttachment;
 import com.example.governance.agent.session.AgentSessionModels.AgentMessage;
 import com.example.governance.agent.session.AgentSessionModels.AgentPendingAction;
 import com.example.governance.agent.session.AgentSessionModels.AgentRun;
@@ -33,17 +35,29 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.content.Media;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import reactor.core.publisher.Flux;
+
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
 
 import java.util.ArrayList;
 import java.util.Base64;
@@ -57,6 +71,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -67,6 +82,9 @@ class AgentExecutionEngineTest {
     private static final long USER_B = 2L;
     private static final String PERM_COPILOT = "agent.copilot.use";
     private static final String PERM_DELETE = "datasource.delete";
+
+    @TempDir
+    java.nio.file.Path tempDir;
 
     private ObjectMapper objectMapper;
     private JdbcTemplate jdbc;
@@ -210,7 +228,9 @@ class AgentExecutionEngineTest {
                 compactor,
                 checkpointSaver,
                 auditLog,
-                objectMapper);
+                objectMapper,
+                new AgentAttachmentStore(jdbc),
+                tempDir.toString());
     }
 
     @AfterEach
@@ -692,6 +712,148 @@ class AgentExecutionEngineTest {
             Thread.sleep(30);
         }
         assertEquals("统计近七天失败任务数量", title);
+    }
+
+    @Test
+    void visionImageIsSentAsMediaAllowingBlankMessage() throws Exception {
+        byte[] png = pngBytes(24, 24);
+        AgentSession session = sessionStore.create(USER_A, "图片识别测试", null, null);
+        Path userDir = Files.createDirectories(tempDir.resolve(String.valueOf(USER_A)));
+        Files.write(userDir.resolve("shot.png"), png);
+        AgentAttachment attachment = new AgentAttachmentStore(jdbc).create(
+                session.id(), USER_A, "shot.png", "image/png", png.length, USER_A + "/shot.png",
+                "{\"kind\":\"image\",\"format\":\"png\",\"contentType\":\"image/png\",\"width\":24,\"height\":24}",
+                Instant.now().plusSeconds(3600));
+
+        AtomicReference<List<Media>> captured = new AtomicReference<>();
+        modelBehavior = prompt -> {
+            for (Message m : prompt.getInstructions()) {
+                if (m instanceof UserMessage um && !um.getMedia().isEmpty()) {
+                    captured.set(um.getMedia());
+                }
+            }
+            return textResponse("图片中是蓝色方块。");
+        };
+
+        RecordingSink sink = new RecordingSink();
+        engine.startRun(session.id(), USER_A, "alice", "", Set.of(PERM_COPILOT), Map.of(),
+                List.of(attachment.id()), null, sink);
+        assertTrue(sink.awaitEvent("run_completed", 10), "events: " + sink.eventNames());
+
+        List<Media> media = captured.get();
+        assertNotNull(media, "Vision model must receive image media");
+        assertEquals(1, media.size());
+        assertEquals("image/png", media.get(0).getMimeType().toString());
+        assertArrayEquals(png, media.get(0).getDataAsByteArray());
+
+        AgentMessage userMessage = messageStore.listBySession(session.id(), USER_A, null, 20).stream()
+                .filter(m -> AgentSessionModels.ROLE_USER.equals(m.role()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("", userMessage.content());
+        assertTrue(userMessage.attachmentsJson().contains(String.valueOf(attachment.id())));
+    }
+
+    @Test
+    void followUpTextReusesRecentImageContext() throws Exception {
+        byte[] png = pngBytes(20, 20);
+        AgentSession session = sessionStore.create(USER_A, "图片追问测试", null, null);
+        Path userDir = Files.createDirectories(tempDir.resolve(String.valueOf(USER_A)));
+        Files.write(userDir.resolve("followup.png"), png);
+        AgentAttachment attachment = new AgentAttachmentStore(jdbc).create(
+                session.id(), USER_A, "followup.png", "image/png", png.length, USER_A + "/followup.png",
+                "{\"kind\":\"image\",\"format\":\"png\",\"contentType\":\"image/png\",\"width\":20,\"height\":20}",
+                Instant.now().plusSeconds(3600));
+
+        modelBehavior = prompt -> textResponse("图片中是蓝色方块。");
+        RecordingSink firstSink = new RecordingSink();
+        engine.startRun(session.id(), USER_A, "alice", "看看这张图", Set.of(PERM_COPILOT), Map.of(),
+                List.of(attachment.id()), null, firstSink);
+        assertTrue(firstSink.awaitEvent("run_completed", 10), "events: " + firstSink.eventNames());
+
+        AtomicInteger mediaCount = new AtomicInteger();
+        modelBehavior = prompt -> {
+            for (Message m : prompt.getInstructions()) {
+                if (m instanceof UserMessage um && !um.getMedia().isEmpty()) {
+                    mediaCount.addAndGet(um.getMedia().size());
+                }
+            }
+            return textResponse("图里是蓝色。");
+        };
+        RecordingSink secondSink = new RecordingSink();
+        engine.startRun(session.id(), USER_A, "alice", "图里是什么颜色？", Set.of(PERM_COPILOT), Map.of(),
+                List.of(), null, secondSink);
+        assertTrue(secondSink.awaitEvent("run_completed", 10), "events: " + secondSink.eventNames());
+        assertTrue(mediaCount.get() >= 1, "Follow-up text turn should carry recent image media");
+    }
+
+    @Test
+    void visionModelRoutingRequiresEnabledVisionModel() {
+        String key = Base64.getEncoder().encodeToString(new byte[32]);
+        AskDataModelStore modelStore = new AskDataModelStore(jdbc, txManager, new CredentialCipher(key));
+        modelStore.create(new SaveModelRequest(
+                "txt", "CHAT", "CUSTOM", "https://example.com/v1", "gpt-text",
+                "sk-text", null, 0.2, 1024, 30, 6, 0.35, true), USER_A);
+        DynamicChatModelFactory factory = new DynamicChatModelFactory(modelStore);
+        assertFalse(factory.visionAvailable());
+        IllegalStateException missing = assertThrows(IllegalStateException.class,
+                () -> factory.resolveChatModel(null, true));
+        assertTrue(missing.getMessage().contains("多模态模型"), missing.getMessage());
+        assertTrue(missing.getMessage().contains("模型管理"), missing.getMessage());
+        assertNotNull(factory.resolveChatModel(null, false));
+
+        long visionId = modelStore.create(new SaveModelRequest(
+                "Qwen-VL", "VISION", "QWEN", "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "qwen-vl-max", "sk-vision", null, 0.2, 4096, 60, 6, 0.35, true), USER_A);
+        assertTrue(factory.visionAvailable());
+        assertEquals("Qwen-VL", factory.defaultVisionModelName());
+        assertNotNull(factory.resolveChatModel(null, true));
+        assertNotNull(factory.resolveChatModel(visionId, true));
+    }
+
+    @Test
+    void imageOnlyMessageAutoNamesSessionFallback() throws Exception {
+        byte[] png = pngBytes(16, 16);
+        AgentSession session = sessionStore.create(USER_A, null, null, null);
+        Path userDir = Files.createDirectories(tempDir.resolve(String.valueOf(USER_A)));
+        Files.write(userDir.resolve("title.png"), png);
+        AgentAttachment attachment = new AgentAttachmentStore(jdbc).create(
+                session.id(), USER_A, "title.png", "image/png", png.length, USER_A + "/title.png",
+                "{\"kind\":\"image\",\"format\":\"png\",\"contentType\":\"image/png\",\"width\":16,\"height\":16}",
+                Instant.now().plusSeconds(3600));
+
+        modelBehavior = prompt -> {
+            if (promptHasText(prompt, "请直接输出会话标题")) {
+                throw new IllegalStateException("title model unavailable");
+            }
+            return textResponse("这是一张蓝色图片。");
+        };
+        RecordingSink sink = new RecordingSink();
+        engine.startRun(session.id(), USER_A, "alice", "", Set.of(PERM_COPILOT), Map.of(),
+                List.of(attachment.id()), null, sink);
+        assertTrue(sink.awaitEvent("run_completed", 10), "events: " + sink.eventNames());
+
+        String title = session.title();
+        long deadline = System.currentTimeMillis() + 3000;
+        while (System.currentTimeMillis() < deadline) {
+            title = sessionStore.findById(session.id(), USER_A).map(AgentSession::title).orElse(title);
+            if (!AgentSessionStore.DEFAULT_TITLE.equals(title)) {
+                break;
+            }
+            Thread.sleep(30);
+        }
+        assertEquals("图片识别", title);
+    }
+
+    private static byte[] pngBytes(int width, int height) throws Exception {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        g.setColor(new Color(22, 119, 255));
+        g.fillRect(0, 0, width, height);
+        g.dispose();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", out);
+        return out.toByteArray();
     }
 
     private static boolean promptHasText(Prompt prompt, String text) {

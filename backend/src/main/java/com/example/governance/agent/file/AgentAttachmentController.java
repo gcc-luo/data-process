@@ -8,15 +8,22 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -47,6 +54,7 @@ public class AgentAttachmentController {
 
     private final AgentAttachmentStore attachmentStore;
     private final ExcelInspectionService inspectionService;
+    private final ImageInspectionService imageInspectionService = new ImageInspectionService();
     private final ObjectMapper objectMapper;
     private final Path uploadBaseDir;
 
@@ -77,11 +85,18 @@ public class AgentAttachmentController {
             return ResponseEntity.badRequest().body(Map.of("error", "文件名不能为空或仅包含扩展名"));
         }
         String ext = ExcelInspectionService.extractExtension(originalName);
-        if (!ExcelInspectionService.SUPPORTED_EXTENSIONS.contains(ext)) {
-            return ResponseEntity.badRequest().body(Map.of("error", "仅支持上传 .xlsx、.xls、.csv 文件"));
+        boolean isImage = imageInspectionService.supportsExtension(ext);
+        boolean isSpreadsheet = ExcelInspectionService.SUPPORTED_EXTENSIONS.contains(ext);
+        if (!isImage && !isSpreadsheet) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "仅支持上传 .xlsx、.xls、.csv 或 .png、.jpg、.jpeg、.webp 文件"));
         }
-        if (file.getSize() > ExcelInspectionService.MAX_FILE_SIZE_BYTES) {
-            return ResponseEntity.badRequest().body(Map.of("error", "文件大小不能超过 20MB"));
+        long maxBytes = isImage
+                ? ImageInspectionService.MAX_IMAGE_SIZE_BYTES
+                : ExcelInspectionService.MAX_FILE_SIZE_BYTES;
+        if (file.getSize() > maxBytes) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", isImage ? "图片大小不能超过 10MB" : "文件大小不能超过 20MB"));
         }
 
         long userId = principal.id();
@@ -90,17 +105,29 @@ public class AgentAttachmentController {
         try {
             savedPath = inspectionService.resolveSafePath(uploadBaseDir, relativePath);
             Files.createDirectories(savedPath.getParent());
-            long writtenBytes = copyWithLimit(file, savedPath, ExcelInspectionService.MAX_FILE_SIZE_BYTES);
+            long writtenBytes = copyWithLimit(file, savedPath, maxBytes);
 
-            ExcelInspection inspection = inspectionService.inspect(savedPath);
-            String parsedMetaJson = objectMapper.writeValueAsString(inspection);
+            Object parsedMeta;
+            String storedContentType = file.getContentType();
+            Integer imageWidth = null;
+            Integer imageHeight = null;
+            if (isImage) {
+                ImageInspectionService.ImageMeta imageMeta = imageInspectionService.inspect(savedPath, ext);
+                parsedMeta = imageMeta;
+                storedContentType = imageMeta.contentType();
+                imageWidth = imageMeta.width();
+                imageHeight = imageMeta.height();
+            } else {
+                parsedMeta = inspectionService.inspect(savedPath);
+            }
+            String parsedMetaJson = objectMapper.writeValueAsString(parsedMeta);
             Instant expiresAt = Instant.now().plus(DEFAULT_TTL);
 
             AgentAttachment created = attachmentStore.create(
                     sessionId,
                     userId,
                     originalName,
-                    file.getContentType(),
+                    storedContentType,
                     writtenBytes,
                     relativePath,
                     parsedMetaJson,
@@ -109,9 +136,16 @@ public class AgentAttachmentController {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("id", created.id());
             body.put("fileName", created.fileName());
+            body.put("kind", isImage ? "image" : "file");
             body.put("fileSize", created.fileSize());
             body.put("contentType", created.contentType());
-            body.put("parsedMeta", inspection);
+            if (imageWidth != null) {
+                body.put("width", imageWidth);
+            }
+            if (imageHeight != null) {
+                body.put("height", imageHeight);
+            }
+            body.put("parsedMeta", parsedMeta);
             body.put("expiresAt", created.expiresAt().toString());
             return ResponseEntity.status(HttpStatus.CREATED).body(body);
         } catch (IllegalArgumentException | SecurityException ex) {
@@ -125,6 +159,83 @@ public class AgentAttachmentController {
             deleteQuietly(savedPath, ex);
             throw ex;
         }
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<Map<String, Object>> metadata(
+            @PathVariable long id,
+            Authentication authentication) {
+        AgentAttachment attachment = requireOwnedAttachment(id, authentication);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("id", attachment.id());
+        body.put("fileName", attachment.fileName());
+        body.put("fileSize", attachment.fileSize());
+        body.put("contentType", attachment.contentType());
+        boolean image = ImageInspectionService.isImageAttachment(attachment);
+        body.put("kind", image ? "image" : "file");
+        Object parsedMeta = null;
+        if (attachment.parsedMetaJson() != null && !attachment.parsedMetaJson().isBlank()) {
+            try {
+                parsedMeta = objectMapper.readTree(attachment.parsedMetaJson());
+            } catch (IOException ex) {
+                parsedMeta = null;
+            }
+        }
+        body.put("parsedMeta", parsedMeta);
+        if (image && parsedMeta instanceof com.fasterxml.jackson.databind.JsonNode meta) {
+            if (meta.hasNonNull("width")) {
+                body.put("width", meta.path("width").asInt());
+            }
+            if (meta.hasNonNull("height")) {
+                body.put("height", meta.path("height").asInt());
+            }
+        }
+        body.put("expiresAt", attachment.expiresAt() == null ? null : attachment.expiresAt().toString());
+        return ResponseEntity.ok(body);
+    }
+
+    @GetMapping("/{id}/content")
+    public ResponseEntity<Resource> content(
+            @PathVariable long id,
+            Authentication authentication) {
+        AgentAttachment attachment = requireOwnedAttachment(id, authentication);
+        if (!ImageInspectionService.isImageAttachment(attachment)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "仅支持读取图片附件");
+        }
+        Path savedPath;
+        try {
+            savedPath = inspectionService.resolveSafePath(uploadBaseDir, attachment.storagePath());
+        } catch (IllegalArgumentException | SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "附件文件不存在");
+        }
+        if (!Files.exists(savedPath) || !Files.isRegularFile(savedPath)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "附件文件不存在");
+        }
+        MediaType mediaType;
+        try {
+            mediaType = MediaType.parseMediaType(
+                    attachment.contentType() == null || attachment.contentType().isBlank()
+                            ? "image/png"
+                            : attachment.contentType());
+        } catch (RuntimeException ex) {
+            mediaType = MediaType.IMAGE_PNG;
+        }
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePrivate())
+                .body(new FileSystemResource(savedPath));
+    }
+
+    private AgentAttachment requireOwnedAttachment(long id, Authentication authentication) {
+        if (authentication == null || !(authentication.getPrincipal() instanceof AccountPrincipal principal)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "未登录");
+        }
+        AgentAttachment attachment = attachmentStore.findById(id, principal.id())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "附件不存在或无权访问"));
+        if (attachment.expiresAt() != null && !attachment.expiresAt().isAfter(Instant.now())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "附件已过期");
+        }
+        return attachment;
     }
 
     /** Periodically removes expired attachment files from disk and deletes their metadata rows. */

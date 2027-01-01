@@ -55,6 +55,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
@@ -150,7 +151,9 @@ class AgentSessionControllerTest {
             }
         };
         when(modelFactory.resolveChatModel(any())).thenReturn(stubModel);
+        when(modelFactory.resolveChatModel(any(), anyBoolean())).thenReturn(stubModel);
         when(modelFactory.resolveMaxContextTokens(any())).thenReturn(16384);
+        when(modelFactory.resolveMaxContextTokens(any(), anyBoolean())).thenReturn(16384);
     }
 
     private MockHttpSession login(String username) throws Exception {
@@ -413,6 +416,7 @@ class AgentSessionControllerTest {
             }
         };
         when(modelFactory.resolveChatModel(any())).thenReturn(hitlModel);
+        when(modelFactory.resolveChatModel(any(), anyBoolean())).thenReturn(hitlModel);
 
         var session = sessionStore.create(USER_A, "HITL审批", null, null);
         MockHttpSession alice = login("alice");

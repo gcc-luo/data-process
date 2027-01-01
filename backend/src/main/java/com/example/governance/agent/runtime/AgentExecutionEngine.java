@@ -13,10 +13,13 @@ import com.alibaba.cloud.ai.graph.agent.hook.hip.HumanInTheLoopHook;
 import com.alibaba.cloud.ai.graph.agent.hook.toolcalllimit.ToolCallLimitHook;
 import com.alibaba.cloud.ai.graph.checkpoint.config.SaverConfig;
 import com.alibaba.cloud.ai.graph.streaming.StreamingOutput;
+import com.example.governance.agent.file.ImageInspectionService;
+import com.example.governance.agent.session.AgentAttachmentStore;
 import com.example.governance.agent.session.AgentMessageStore;
 import com.example.governance.agent.session.AgentPendingActionStore;
 import com.example.governance.agent.session.AgentRunStore;
 import com.example.governance.agent.session.AgentSessionModels;
+import com.example.governance.agent.session.AgentSessionModels.AgentAttachment;
 import com.example.governance.agent.session.AgentSessionModels.AgentMessage;
 import com.example.governance.agent.session.AgentSessionModels.AgentPendingAction;
 import com.example.governance.agent.session.AgentSessionModels.AgentRun;
@@ -42,6 +45,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.content.Media;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -52,12 +56,18 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.util.MimeType;
 import reactor.core.publisher.Flux;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -93,6 +103,10 @@ public class AgentExecutionEngine implements DisposableBean {
     private static final int AUDIT_SUMMARY_MAX = 220;
     private static final String MULTI_ACTION_REJECT_REASON =
             "每次仅支持确认一个高危操作，请逐个重新发起";
+    private static final int MAX_IMAGES_PER_MESSAGE = 4;
+    private static final int MAX_CONTEXT_IMAGES = 4;
+    private static final int MAX_HISTORY_IMAGE_MESSAGES = 2;
+    private static final String IMAGE_ONLY_PROMPT = "请识别并说明这张图片的内容";
 
     private static final Set<String> SENSITIVE_KEYS_NORMALIZED = Set.of(
             "password", "passwd", "pwd", "secret", "token",
@@ -111,6 +125,8 @@ public class AgentExecutionEngine implements DisposableBean {
     private final MysqlCheckpointSaver checkpointSaver;
     private final AuditLog auditLog;
     private final ObjectMapper objectMapper;
+    private final AgentAttachmentStore attachmentStore;
+    private final Path uploadBaseDir;
     private final ExecutorService executor;
     private final ScheduledExecutorService timeoutScheduler;
     private final ConcurrentHashMap<Long, RunHandle> activeRuns = new ConcurrentHashMap<>();
@@ -127,7 +143,9 @@ public class AgentExecutionEngine implements DisposableBean {
             ContextWindowCompactor compactor,
             MysqlCheckpointSaver checkpointSaver,
             AuditLog auditLog,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            AgentAttachmentStore attachmentStore,
+            String uploadDir) {
         this.modelFactory = Objects.requireNonNull(modelFactory, "modelFactory");
         this.domainRouter = Objects.requireNonNull(domainRouter, "domainRouter");
         this.registry = Objects.requireNonNull(registry, "registry");
@@ -139,6 +157,9 @@ public class AgentExecutionEngine implements DisposableBean {
         this.checkpointSaver = Objects.requireNonNull(checkpointSaver, "checkpointSaver");
         this.auditLog = Objects.requireNonNull(auditLog, "auditLog");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
+        this.attachmentStore = Objects.requireNonNull(attachmentStore, "attachmentStore");
+        this.uploadBaseDir = Path.of(uploadDir == null || uploadDir.isBlank() ? "./data/agent-uploads" : uploadDir)
+                .toAbsolutePath().normalize();
 
         AtomicInteger threadSeq = new AtomicInteger(1);
         this.executor = Executors.newFixedThreadPool(EXECUTOR_THREADS, runnable -> {
@@ -163,15 +184,22 @@ public class AgentExecutionEngine implements DisposableBean {
             List<Long> attachmentIds,
             Long modelId,
             AgentEventSink eventSink) {
-        if (userMessage == null || userMessage.isBlank()) {
-            throw new IllegalArgumentException("消息内容不能为空");
+        String safeMessage = userMessage == null ? "" : userMessage.trim();
+        List<Long> safeAttachments = attachmentIds == null ? List.of() : List.copyOf(attachmentIds);
+        if (safeMessage.isBlank()) {
+            boolean hasImage = safeAttachments.stream()
+                    .map(id -> id == null ? Optional.<AgentAttachment>empty() : attachmentStore.findById(id, userId))
+                    .flatMap(Optional::stream)
+                    .anyMatch(ImageInspectionService::isImageAttachment);
+            if (!hasImage) {
+                throw new IllegalArgumentException("消息内容不能为空");
+            }
         }
         AgentSession session = sessionStore.findById(sessionId, userId)
                 .orElseThrow(() -> new IllegalArgumentException("会话不存在或无权访问"));
         AgentEventSink sink = eventSink == null ? AgentEventSink.noOp() : eventSink;
         Set<String> safePerms = permissions == null ? Set.of() : Set.copyOf(permissions);
         Map<String, Object> safePageContext = pageContext == null ? Map.of() : new LinkedHashMap<>(pageContext);
-        List<Long> safeAttachments = attachmentIds == null ? List.of() : List.copyOf(attachmentIds);
         Long effectiveModelId = (modelId != null && modelId > 0) ? modelId : session.modelId();
 
         AgentRun run = runStore.create(sessionId, userId);
@@ -182,7 +210,7 @@ public class AgentExecutionEngine implements DisposableBean {
                 userId,
                 run.id(),
                 AgentSessionModels.ROLE_USER,
-                userMessage.trim(),
+                safeMessage,
                 null,
                 attachmentsJson,
                 null,
@@ -197,7 +225,7 @@ public class AgentExecutionEngine implements DisposableBean {
                 session,
                 userId,
                 username,
-                userMessage.trim(),
+                safeMessage,
                 safePerms,
                 safePageContext,
                 safeAttachments,
@@ -381,21 +409,24 @@ public class AgentExecutionEngine implements DisposableBean {
                 return;
             }
 
-            ChatModel chatModel = modelFactory.resolveChatModel(modelId);
-            int maxContextTokens = modelFactory.resolveMaxContextTokens(modelId);
-
+            List<AgentAttachment> currentImages = resolveImageAttachments(userId, attachmentIds);
             List<AgentMessage> recent = messageStore.listRecent(sessionId, userId, RECENT_MESSAGE_LIMIT);
+            boolean visionRequired = !currentImages.isEmpty() || hasRecentImageContext(recent, userId);
+            ChatModel chatModel = modelFactory.resolveChatModel(modelId, visionRequired);
+            int maxContextTokens = modelFactory.resolveMaxContextTokens(modelId, visionRequired);
             String summaryText = maybeCompactContext(session, userId, recent, chatModel, maxContextTokens);
 
             String activePage = extractActivePage(pageContext);
-            List<PlatformAgentTool> routedTools = domainRouter.route(userMessage, permissions, activePage);
+            String routingText = userMessage.isBlank() && visionRequired ? IMAGE_ONLY_PROMPT : userMessage;
+            List<PlatformAgentTool> routedTools = domainRouter.route(routingText, permissions, activePage);
             List<String> routedToolNames = routedTools.stream().map(PlatformAgentTool::name).toList();
             AgentRunContext ctx = new AgentRunContext(runId, sessionId, userId, username, permissions, pageContext);
 
             List<Message> initialMessages = buildInitialMessages(
-                    recent, summaryText, userMessage, attachmentIds, pageContext);
+                    recent, summaryText, userMessage, attachmentIds, pageContext, userId,
+                    currentImages, visionRequired);
             saveRunMeta(runId, userId, modelId, pageContext, routedToolNames,
-                    null, null, null, null, "NATIVE", List.of());
+                    null, null, null, null, "NATIVE", List.of(), visionRequired);
 
             try {
                 runWithReactAgent(
@@ -456,7 +487,8 @@ public class AgentExecutionEngine implements DisposableBean {
             List<String> routedToolNames = parseStringList(meta, "routedToolNames");
             List<RejectedToolCall> extraRejected = parseRejectedToolCalls(meta);
 
-            ChatModel chatModel = modelFactory.resolveChatModel(modelId);
+            boolean visionRequired = meta != null && meta.path("visionRequired").asBoolean(false);
+            ChatModel chatModel = modelFactory.resolveChatModel(modelId, visionRequired);
             AgentRunContext ctx = new AgentRunContext(runId, sessionId, userId, username, permissions, pageContext);
 
             if ("JSON_FALLBACK".equals(reactMode)) {
@@ -999,6 +1031,16 @@ public class AgentExecutionEngine implements DisposableBean {
             }
         }
         if (question.isBlank()) {
+            for (AgentMessage message : recent) {
+                if (AgentSessionModels.ROLE_USER.equals(message.role())
+                        && !parseAttachmentIds(message.attachmentsJson()).isEmpty()
+                        && !resolveImageAttachments(userId, parseAttachmentIds(message.attachmentsJson())).isEmpty()) {
+                    question = "图片识别";
+                    break;
+                }
+            }
+        }
+        if (question.isBlank()) {
             return;
         }
         String generated;
@@ -1193,7 +1235,10 @@ public class AgentExecutionEngine implements DisposableBean {
             String summaryText,
             String currentUserMessage,
             List<Long> attachmentIds,
-            Map<String, Object> pageContext) {
+            Map<String, Object> pageContext,
+            long userId,
+            List<AgentAttachment> currentImages,
+            boolean visionRequired) {
         List<Message> messages = new ArrayList<>();
         if (summaryText != null && !summaryText.isBlank()) {
             messages.add(new UserMessage("【历史对话摘要】\n" + summaryText.trim()));
@@ -1204,26 +1249,198 @@ public class AgentExecutionEngine implements DisposableBean {
             historyEnd--;
         }
         int start = Math.max(0, historyEnd - ContextWindowCompactor.DEFAULT_KEEP_RECENT);
+
+        List<AgentAttachment> safeCurrentImages = currentImages == null ? List.of() : currentImages;
+        int remainingImageBudget = Math.max(0, MAX_CONTEXT_IMAGES - safeCurrentImages.size());
+        Map<Integer, List<Media>> historyMedia = new HashMap<>();
+        if (visionRequired && remainingImageBudget > 0) {
+            int historyImageMessages = 0;
+            for (int i = historyEnd - 1;
+                 i >= start && historyImageMessages < MAX_HISTORY_IMAGE_MESSAGES && remainingImageBudget > 0;
+                 i--) {
+                AgentMessage m = recent.get(i);
+                if (!AgentSessionModels.ROLE_USER.equals(m.role())) {
+                    continue;
+                }
+                List<Long> ids = parseAttachmentIds(m.attachmentsJson());
+                if (ids.isEmpty()) {
+                    continue;
+                }
+                List<AgentAttachment> images = resolveImageAttachments(userId, ids);
+                if (images.isEmpty()) {
+                    continue;
+                }
+                List<AgentAttachment> selected = images.subList(0, Math.min(images.size(), remainingImageBudget));
+                List<Media> media = buildMedia(selected);
+                if (!media.isEmpty()) {
+                    historyMedia.put(i, media);
+                    remainingImageBudget -= media.size();
+                    historyImageMessages++;
+                }
+            }
+        }
+
         for (int i = start; i < historyEnd; i++) {
             AgentMessage m = recent.get(i);
             if (m.content() == null || m.content().isBlank()) {
                 continue;
             }
             if (AgentSessionModels.ROLE_USER.equals(m.role())) {
-                messages.add(new UserMessage(m.content()));
+                List<Media> media = historyMedia.get(i);
+                if (media != null && !media.isEmpty()) {
+                    messages.add(UserMessage.builder().text(m.content()).media(media).build());
+                } else {
+                    messages.add(new UserMessage(m.content()));
+                }
             } else if (AgentSessionModels.ROLE_ASSISTANT.equals(m.role())) {
                 messages.add(new AssistantMessage(m.content()));
             }
         }
-        StringBuilder current = new StringBuilder(currentUserMessage);
+        StringBuilder current = new StringBuilder(
+                currentUserMessage == null || currentUserMessage.isBlank() ? "" : currentUserMessage);
+        if (visionRequired && current.length() == 0) {
+            current.append(IMAGE_ONLY_PROMPT);
+        }
         if (attachmentIds != null && !attachmentIds.isEmpty()) {
             current.append("\n（本次附带附件 ID：").append(attachmentIds).append("）");
         }
         if (pageContext != null && !pageContext.isEmpty()) {
             current.append("\n（当前页面上下文：").append(toJsonQuietly(pageContext)).append("）");
         }
-        messages.add(new UserMessage(current.toString()));
+        List<Media> currentMedia = visionRequired ? buildMedia(safeCurrentImages) : List.of();
+        if (!currentMedia.isEmpty()) {
+            messages.add(UserMessage.builder().text(current.toString()).media(currentMedia).build());
+        } else {
+            messages.add(new UserMessage(current.toString()));
+        }
         return messages;
+    }
+
+    private List<Long> parseAttachmentIds(String attachmentsJson) {
+        if (attachmentsJson == null || attachmentsJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode node = objectMapper.readTree(attachmentsJson);
+            if (!node.isArray()) {
+                return List.of();
+            }
+            List<Long> ids = new ArrayList<>();
+            for (JsonNode item : node) {
+                if (item.isNumber()) {
+                    ids.add(item.asLong());
+                } else if (item.isTextual()) {
+                    try {
+                        ids.add(Long.parseLong(item.asText().trim()));
+                    } catch (NumberFormatException ignored) {
+                        // Ignore malformed attachment id entries.
+                    }
+                } else if (item.isObject() && item.hasNonNull("id")) {
+                    ids.add(item.path("id").asLong());
+                }
+            }
+            return ids;
+        } catch (JsonProcessingException ex) {
+            return List.of();
+        }
+    }
+
+    private boolean hasRecentImageContext(List<AgentMessage> recent, long userId) {
+        if (recent == null || recent.isEmpty()) {
+            return false;
+        }
+        int start = Math.max(0, recent.size() - ContextWindowCompactor.DEFAULT_KEEP_RECENT);
+        for (int i = recent.size() - 1; i >= start; i--) {
+            AgentMessage message = recent.get(i);
+            if (!AgentSessionModels.ROLE_USER.equals(message.role())) {
+                continue;
+            }
+            List<Long> ids = parseAttachmentIds(message.attachmentsJson());
+            if (ids.isEmpty()) {
+                continue;
+            }
+            if (!resolveImageAttachments(userId, ids).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<AgentAttachment> resolveImageAttachments(long userId, List<Long> attachmentIds) {
+        if (attachmentIds == null || attachmentIds.isEmpty()) {
+            return List.of();
+        }
+        List<AgentAttachment> result = new ArrayList<>();
+        Instant now = Instant.now();
+        for (Long id : attachmentIds) {
+            if (id == null || id <= 0 || result.size() >= MAX_IMAGES_PER_MESSAGE) {
+                continue;
+            }
+            AgentAttachment attachment = attachmentStore.findById(id, userId).orElse(null);
+            if (attachment == null) {
+                continue;
+            }
+            if (attachment.expiresAt() != null && !attachment.expiresAt().isAfter(now)) {
+                continue;
+            }
+            if (ImageInspectionService.isImageAttachment(attachment)) {
+                result.add(attachment);
+            }
+        }
+        return result;
+    }
+
+    private List<Media> buildMedia(List<AgentAttachment> images) {
+        List<Media> media = new ArrayList<>();
+        for (AgentAttachment attachment : images) {
+            try {
+                Path path = resolveUploadPath(attachment.storagePath());
+                if (path == null || !Files.isRegularFile(path)) {
+                    log.warn("图片附件文件不存在，跳过: attachmentId={}", attachment.id());
+                    continue;
+                }
+                byte[] bytes = Files.readAllBytes(path);
+                if (bytes.length == 0) {
+                    continue;
+                }
+                String contentType = attachment.contentType();
+                if (contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
+                    contentType = contentTypeFromName(attachment.fileName());
+                }
+                media.add(Media.builder()
+                        .mimeType(MimeType.valueOf(contentType))
+                        .data(new ByteArrayResource(bytes))
+                        .build());
+            } catch (IOException | RuntimeException ex) {
+                log.warn("读取图片附件失败，已跳过: attachmentId={}, reason={}", attachment.id(), ex.getMessage());
+            }
+        }
+        return media;
+    }
+
+    private Path resolveUploadPath(String storagePath) {
+        if (storagePath == null || storagePath.isBlank() || storagePath.indexOf('\0') >= 0) {
+            return null;
+        }
+        Path resolved = uploadBaseDir.resolve(storagePath.trim()).normalize();
+        if (!resolved.startsWith(uploadBaseDir)) {
+            return null;
+        }
+        return resolved;
+    }
+
+    private static String contentTypeFromName(String fileName) {
+        String lower = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".png")) {
+            return "image/png";
+        }
+        if (lower.endsWith(".webp")) {
+            return "image/webp";
+        }
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+            return "image/jpeg";
+        }
+        return "image/png";
     }
 
     private void saveRunMeta(
@@ -1238,7 +1455,32 @@ public class AgentExecutionEngine implements DisposableBean {
             String hookNodeId,
             String reactMode,
             List<RejectedToolCall> rejectedToolCalls) {
+        saveRunMeta(runId, userId, modelId, pageContext, routedToolNames, pendingActionId,
+                pendingToolCallId, pendingToolName, hookNodeId, reactMode, rejectedToolCalls, false);
+    }
+
+    private void saveRunMeta(
+            long runId,
+            long userId,
+            Long modelId,
+            Map<String, Object> pageContext,
+            List<String> routedToolNames,
+            Long pendingActionId,
+            String pendingToolCallId,
+            String pendingToolName,
+            String hookNodeId,
+            String reactMode,
+            List<RejectedToolCall> rejectedToolCalls,
+            boolean visionRequired) {
         ObjectNode meta = objectMapper.createObjectNode();
+        boolean keepVision = visionRequired;
+        if (!keepVision) {
+            JsonNode existingMeta = checkpointSaver.loadMeta(runId, userId).orElse(null);
+            keepVision = existingMeta != null && existingMeta.path("visionRequired").asBoolean(false);
+        }
+        if (keepVision) {
+            meta.put("visionRequired", true);
+        }
         if (modelId != null && modelId > 0) {
             meta.put("modelId", modelId);
         }

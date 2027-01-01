@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { renderSafeMarkdown } from './agent-markdown.js'
 import { formatMessageFullTime, formatMessageTime } from './agent-time.js'
 import {
@@ -11,15 +11,27 @@ import AgentRichBlocks from './AgentRichBlocks.vue'
 import { ElMessage } from 'element-plus'
 import {
   cancelRun,
+  fetchAttachmentBlob,
+  getAttachment,
+  getCapabilities,
   listMessages,
   streamChat,
   streamDecision,
   uploadAttachment,
 } from './agent-api.js'
 import { emitUiAction, getPageContext, usePageContext } from './agent-bridge.js'
-
-const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-const ALLOWED_EXTENSIONS = new Set(['xlsx', 'xls', 'csv'])
+import {
+  MAX_IMAGES_PER_MESSAGE,
+  attachmentKind,
+  canSendComposer,
+  countImageAttachments,
+  describeImageDimensions,
+  fileExtension,
+  fileKind,
+  isImageAttachment,
+  screenshotFileName,
+  validateAttachmentFile,
+} from './agent-vision.js'
 
 const QUICK_PROMPTS = [
   '查看当前数据源',
@@ -108,11 +120,28 @@ const draft = ref('')
 const attachments = ref([])
 const uploading = ref(false)
 const dragActive = ref(false)
+const visionEnabled = ref(false)
+const visionModelName = ref('')
+const visionLoaded = ref(false)
+const screenshotCapturing = ref(false)
+const previewImage = ref(null)
 const streaming = ref(false)
 const activeRunId = ref(null)
 const messageListRef = ref(null)
 const fileInputRef = ref(null)
 const textareaRef = ref(null)
+
+const objectUrls = new Set()
+const historyAttachmentCache = new Map()
+
+const canSend = computed(() => canSendComposer(draft.value, attachments.value))
+const pendingImageCount = computed(() => countImageAttachments(attachments.value))
+const imageToolsDisabled = computed(() => uploading.value || streaming.value || screenshotCapturing.value)
+const imageToolsBlockedReason = computed(() => {
+  if (!visionLoaded.value) return '正在检查多模态模型配置…'
+  if (!visionEnabled.value) return '尚未配置多模态模型，请前往「智能问数 → 模型管理」添加并启用 VISION 多模态模型'
+  return ''
+})
 
 let activeAbortController = null
 let localSeq = 1
@@ -398,6 +427,54 @@ function onScrollList() {
   userPinnedBottom = distance < 80
 }
 
+async function hydrateHistoryAttachments(seq) {
+  const targetIds = new Set()
+  for (const message of messages.value) {
+    if (message.role !== 'USER' || !Array.isArray(message.attachments)) continue
+    for (const att of message.attachments) {
+      if (!att || typeof att !== 'object' || att.metaLoaded) continue
+      const id = Number(att.id)
+      if (!Number.isFinite(id) || id <= 0) continue
+      if (!historyAttachmentCache.has(id)) targetIds.add(id)
+    }
+  }
+  for (const id of targetIds) {
+    if (seq !== historyRequestSeq) return
+    try {
+      const meta = await getAttachment(id)
+      const kind = attachmentKind(meta)
+      let previewUrl = ''
+      if (kind === 'image') {
+        try {
+          const blob = await fetchAttachmentBlob(id)
+          previewUrl = createObjectUrl(blob)
+        } catch {
+          previewUrl = ''
+        }
+      }
+      historyAttachmentCache.set(id, { ...meta, id, kind, previewUrl, metaLoaded: true })
+    } catch {
+      historyAttachmentCache.set(id, {
+        id,
+        fileName: `附件 #${id}`,
+        kind: 'file',
+        metaLoaded: true,
+        loadFailed: true,
+      })
+    }
+  }
+  if (seq !== historyRequestSeq) return
+  for (const message of messages.value) {
+    if (message.role !== 'USER' || !Array.isArray(message.attachments)) continue
+    message.attachments = message.attachments.map(att => {
+      const id = Number(att?.id)
+      const cached = Number.isFinite(id) ? historyAttachmentCache.get(id) : null
+      if (!cached) return { ...att, metaLoaded: true }
+      return { ...att, ...cached, metaLoaded: true }
+    })
+  }
+}
+
 async function loadHistory(sessionId) {
   const seq = ++historyRequestSeq
   if (!sessionId) {
@@ -411,6 +488,7 @@ async function loadHistory(sessionId) {
     messages.value = normalizeHistoryMessages(rows)
     userPinnedBottom = true
     scrollToBottom(true)
+    void hydrateHistoryAttachments(seq)
   } catch (err) {
     if (seq !== historyRequestSeq) return
     messages.value = []
@@ -429,7 +507,9 @@ watch(
       return
     }
     if (streaming.value) stopActiveStream(false)
+    if (previewImage.value) previewImage.value = null
     attachments.value = []
+    releaseAllAttachmentUrls()
     messages.value = []
     void loadHistory(nextId)
   },
@@ -581,7 +661,11 @@ async function sendMessage(presetText, options = {}) {
   if (streaming.value || sendingLock) return
   const reuseUserTurn = options?.reuseUserTurn === true
   const text = (typeof presetText === 'string' ? presetText : draft.value).trim()
-  if (!text) return
+  const reuseAttachments = reuseUserTurn && Array.isArray(options?.regenerateAttachments)
+    ? options.regenerateAttachments
+    : []
+  const sendingAttachments = reuseUserTurn ? [...reuseAttachments] : [...attachments.value]
+  if (!text && countImageAttachments(sendingAttachments) === 0) return
 
   sendingLock = true
   let targetSessionId = props.sessionId
@@ -599,7 +683,6 @@ async function sendMessage(presetText, options = {}) {
       return
     }
 
-    const sendingAttachments = [...attachments.value]
     if (!reuseUserTurn) {
       if (typeof presetText !== 'string') draft.value = ''
       attachments.value = []
@@ -760,40 +843,100 @@ async function handleDecision(card, decision) {
   }
 }
 
+function createObjectUrl(blob) {
+  const url = URL.createObjectURL(blob)
+  objectUrls.add(url)
+  return url
+}
+
+function releaseObjectUrl(url) {
+  if (!url || !objectUrls.has(url)) return
+  URL.revokeObjectURL(url)
+  objectUrls.delete(url)
+}
+
+function releaseAllAttachmentUrls() {
+  for (const url of objectUrls) {
+    URL.revokeObjectURL(url)
+  }
+  objectUrls.clear()
+  historyAttachmentCache.clear()
+}
+
+async function loadCapabilities() {
+  try {
+    const res = await getCapabilities()
+    visionEnabled.value = Boolean(res?.visionEnabled)
+    visionModelName.value = res?.visionModelName || ''
+  } catch {
+    visionEnabled.value = false
+    visionModelName.value = ''
+  } finally {
+    visionLoaded.value = true
+  }
+}
+
 function validateFile(file) {
-  if (!file) return '请选择文件'
-  const dot = file.name.lastIndexOf('.')
-  const ext = dot >= 0 ? file.name.slice(dot + 1).toLowerCase() : ''
-  if (!ALLOWED_EXTENSIONS.has(ext)) {
-    return '仅支持上传 .xlsx、.xls、.csv 文件'
-  }
-  if (file.size > MAX_UPLOAD_BYTES) {
-    return '文件大小不能超过 20MB'
-  }
-  return ''
+  const res = validateAttachmentFile(file, {
+    visionEnabled: visionEnabled.value,
+    imageCount: pendingImageCount.value,
+  })
+  return res.ok ? '' : res.error
+}
+
+function ensureImageFileName(file, prefix = '粘贴图片') {
+  if (file?.name && fileExtension(file.name)) return file
+  const suffix = screenshotFileName(new Date()).replace('屏幕截图_', '')
+  return new File([file], `${prefix}_${suffix}`, { type: file.type || 'image/png' })
 }
 
 async function processFileUpload(file) {
   const errorMsg = validateFile(file)
   if (errorMsg) {
     ElMessage.warning(errorMsg)
-    return
+    return false
   }
+  const kind = fileKind(file) || 'file'
   uploading.value = true
   try {
     const targetSessionId = await resolveSessionId()
     const res = await uploadAttachment(file, targetSessionId)
-    attachments.value.push({
+    const resolvedKind = res?.kind === 'image' || kind === 'image' ? 'image' : 'file'
+    const item = {
       id: res.id,
       fileName: res.fileName || file.name,
+      kind: resolvedKind,
       fileSize: res.fileSize ?? file.size,
-      sheetSummary: summarizeSheetMeta(res.parsedMeta),
-    })
-    ElMessage.success(`已上传附件：${res.fileName || file.name}`)
+      contentType: res.contentType || file.type || '',
+      width: res.width ?? res.parsedMeta?.width,
+      height: res.height ?? res.parsedMeta?.height,
+      sheetSummary: resolvedKind === 'image' ? '' : summarizeSheetMeta(res.parsedMeta),
+    }
+    if (resolvedKind === 'image') {
+      item.previewUrl = createObjectUrl(file)
+    }
+    attachments.value.push(item)
+    ElMessage.success(resolvedKind === 'image'
+      ? `已添加图片：${item.fileName}`
+      : `已上传附件：${item.fileName}`)
+    return true
   } catch (err) {
     ElMessage.error(err?.message || '附件上传失败')
+    return false
   } finally {
     uploading.value = false
+  }
+}
+
+async function processFiles(files) {
+  const list = Array.from(files || []).filter(Boolean)
+  for (const raw of list) {
+    if (uploading.value || streaming.value) break
+    const file = fileKind(raw) === 'image' ? ensureImageFileName(raw) : raw
+    const ok = await processFileUpload(file)
+    if (!ok && list.length > 1) {
+      // Keep processing other dropped files while surfacing the first validation warning.
+    }
   }
 }
 
@@ -803,9 +946,9 @@ function triggerFilePick() {
 }
 
 function onFileChange(event) {
-  const file = event.target?.files?.[0]
+  const files = Array.from(event.target?.files || [])
   if (event.target) event.target.value = ''
-  if (file) void processFileUpload(file)
+  if (files.length) void processFiles(files)
 }
 
 function onDragEnter() {
@@ -823,12 +966,122 @@ function onDropFiles(event) {
   dragDepth = 0
   dragActive.value = false
   if (uploading.value || streaming.value) return
-  const file = event.dataTransfer?.files?.[0]
-  if (file) void processFileUpload(file)
+  const files = Array.from(event.dataTransfer?.files || [])
+  if (files.length) void processFiles(files)
+}
+
+function onComposerPaste(event) {
+  if (uploading.value || streaming.value) return
+  const items = event.clipboardData?.items
+  if (!items?.length) return
+  const images = []
+  for (const item of items) {
+    if (item.kind !== 'file') continue
+    const file = item.getAsFile?.()
+    if (!file) continue
+    const isImageMime = String(file.type || '').toLowerCase().startsWith('image/')
+    if (fileKind(file) === 'image' || isImageMime) {
+      images.push(ensureImageFileName(file))
+    }
+  }
+  if (!images.length) return
+  event.preventDefault()
+  void processFiles(images)
+}
+
+async function captureScreenshot() {
+  if (uploading.value || streaming.value || screenshotCapturing.value) return
+  if (!visionEnabled.value) {
+    ElMessage.warning(imageToolsBlockedReason.value || '尚未配置多模态模型')
+    return
+  }
+  if (pendingImageCount.value >= MAX_IMAGES_PER_MESSAGE) {
+    ElMessage.warning(`每条消息最多支持 ${MAX_IMAGES_PER_MESSAGE} 张图片`)
+    return
+  }
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    ElMessage.warning('当前浏览器不支持屏幕截图，请改用上传图片')
+    return
+  }
+  screenshotCapturing.value = true
+  let stream = null
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: 5 },
+      audio: false,
+    })
+    const video = document.createElement('video')
+    video.muted = true
+    video.playsInline = true
+    video.srcObject = stream
+    await new Promise(resolve => {
+      if (video.readyState >= 2) {
+        resolve()
+        return
+      }
+      let settled = false
+      const done = () => {
+        if (settled) return
+        settled = true
+        resolve()
+      }
+      video.onloadeddata = done
+      setTimeout(done, 1500)
+    })
+    await video.play().catch(() => {})
+    await new Promise(resolve => requestAnimationFrame(() => resolve()))
+    const vw = video.videoWidth || 0
+    const vh = video.videoHeight || 0
+    if (!vw || !vh) {
+      throw new Error('未获取到屏幕画面')
+    }
+    const maxSide = 2560
+    const scale = Math.min(1, maxSide / Math.max(vw, vh))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(vw * scale))
+    canvas.height = Math.max(1, Math.round(vh * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('当前浏览器无法生成截图')
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error('截图生成失败')
+    const file = new File([blob], screenshotFileName(new Date()), { type: 'image/png' })
+    await processFileUpload(file)
+  } catch (err) {
+    if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') {
+      return
+    }
+    ElMessage.error(err?.message || '截图失败，请重试')
+  } finally {
+    if (stream) {
+      for (const track of stream.getTracks()) {
+        try {
+          track.stop()
+        } catch {
+          // Ignore stop failures after capture.
+        }
+      }
+    }
+    screenshotCapturing.value = false
+  }
 }
 
 function removeAttachment(index) {
+  const removed = attachments.value[index]
+  if (removed?.previewUrl) releaseObjectUrl(removed.previewUrl)
   attachments.value.splice(index, 1)
+}
+
+function openImagePreview(att) {
+  if (!att?.previewUrl) return
+  previewImage.value = {
+    url: att.previewUrl,
+    fileName: att.fileName || '图片预览',
+  }
+}
+
+function closeImagePreview() {
+  previewImage.value = null
 }
 
 function onTextareaKeydown(event) {
@@ -994,10 +1247,12 @@ function regenerateReply(msg) {
     userIndex -= 1
   }
   if (userIndex < 0) return
-  const question = messages.value[userIndex].content
-  if (!question) return
+  const userMessage = messages.value[userIndex]
+  const question = userMessage.content || ''
+  const previousAttachments = Array.isArray(userMessage.attachments) ? [...userMessage.attachments] : []
+  if (!question && countImageAttachments(previousAttachments) === 0) return
   messages.value.splice(index)
-  void sendMessage(question, { reuseUserTurn: true })
+  void sendMessage(question, { reuseUserTurn: true, regenerateAttachments: previousAttachments })
 }
 
 function onChoiceSend(text) {
@@ -1020,12 +1275,17 @@ function isNumericPreviewColumn(preview, colIndex) {
   return seen > 0
 }
 
+onMounted(() => {
+  void loadCapabilities()
+})
+
 onBeforeUnmount(() => {
   clearTimeout(copiedTimer)
   if (activeAbortController) {
     activeAbortController.abort()
     activeAbortController = null
   }
+  releaseAllAttachmentUrls()
 })
 </script>
 
@@ -1041,8 +1301,8 @@ onBeforeUnmount(() => {
     <div v-if="dragActive" class="drop-overlay">
       <div class="drop-card">
         <span class="drop-icon" aria-hidden="true">📎</span>
-        <strong>松开以上传 Excel / CSV 附件</strong>
-        <small>支持 .xlsx / .xls / .csv，单文件最大 20MB</small>
+        <strong>松开以上传文件或图片</strong>
+        <small>支持 Excel / CSV（20MB）与 PNG / JPG / WEBP 图片（10MB）</small>
       </div>
     </div>
 
@@ -1075,17 +1335,39 @@ onBeforeUnmount(() => {
             :datetime="msg.createdAt"
             :title="formatMessageFullTime(msg.createdAt)"
           >{{ formatMessageTime(msg.createdAt) }}</time>
-          <div class="user-bubble">
-            <div v-if="msg.attachments && msg.attachments.length" class="msg-attachments">
-              <span v-for="att in msg.attachments" :key="att.id" class="attachment-chip readonly">
-                <span class="chip-icon" aria-hidden="true">📄</span>
-                <span class="chip-name" :title="att.fileName">{{ att.fileName }}</span>
-                <small v-if="att.sheetSummary || att.fileSize">
-                  {{ [att.sheetSummary, formatBytes(att.fileSize)].filter(Boolean).join(' · ') }}
-                </small>
-              </span>
+          <div
+            class="user-bubble"
+            :class="{ 'is-images-only': !msg.content && countImageAttachments(msg.attachments) > 0 }"
+          >
+            <div
+              v-if="msg.attachments && msg.attachments.length"
+              class="msg-attachments"
+              :class="{
+                'has-images': countImageAttachments(msg.attachments) > 0,
+                'images-single': countImageAttachments(msg.attachments) === 1,
+              }"
+            >
+              <template v-for="att in msg.attachments" :key="att.id">
+                <button
+                  v-if="isImageAttachment(att) && att.previewUrl"
+                  type="button"
+                  class="bubble-image"
+                  :title="`点击放大：${att.fileName || '图片'}`"
+                  :aria-label="`查看图片 ${att.fileName || ''}`"
+                  @click="openImagePreview(att)"
+                >
+                  <img :src="att.previewUrl" :alt="att.fileName || '图片'" loading="lazy" />
+                </button>
+                <span v-else class="attachment-chip readonly">
+                  <span class="chip-icon" aria-hidden="true">{{ isImageAttachment(att) ? '🖼' : '📄' }}</span>
+                  <span class="chip-name" :title="att.fileName">{{ att.fileName }}</span>
+                  <small v-if="att.sheetSummary || (att.fileSize && !isImageAttachment(att))">
+                    {{ [att.sheetSummary, formatBytes(att.fileSize)].filter(Boolean).join(' · ') }}
+                  </small>
+                </span>
+              </template>
             </div>
-            <div class="user-text">{{ msg.content }}</div>
+            <div v-if="msg.content" class="user-text">{{ msg.content }}</div>
           </div>
         </template>
 
@@ -1342,22 +1624,48 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="attachments.length" class="pending-attachments">
-        <span v-for="(att, idx) in attachments" :key="att.id" class="attachment-chip">
-          <span class="chip-icon" aria-hidden="true">📎</span>
-          <span class="chip-name" :title="att.fileName">{{ att.fileName }}</span>
-          <small v-if="att.sheetSummary || att.fileSize">
-            {{ [att.sheetSummary, formatBytes(att.fileSize)].filter(Boolean).join(' · ') }}
-          </small>
-          <button
-            type="button"
-            class="chip-remove"
-            title="移除附件"
-            aria-label="移除附件"
-            @click="removeAttachment(idx)"
-          >
-            ×
-          </button>
-        </span>
+        <template v-for="(att, idx) in attachments" :key="att.id">
+          <span v-if="att.kind === 'image'" class="pending-image-chip">
+            <button
+              type="button"
+              class="pending-image-thumb"
+              :title="`点击预览：${att.fileName}`"
+              :aria-label="`预览图片 ${att.fileName}`"
+              @click="openImagePreview(att)"
+            >
+              <img :src="att.previewUrl" :alt="att.fileName" />
+            </button>
+            <span class="pending-image-meta">
+              <b :title="att.fileName">{{ att.fileName }}</b>
+              <small>{{ [describeImageDimensions(att), formatBytes(att.fileSize)].filter(Boolean).join(' · ') }}</small>
+            </span>
+            <button
+              type="button"
+              class="chip-remove"
+              title="移除图片"
+              aria-label="移除图片"
+              @click="removeAttachment(idx)"
+            >
+              ×
+            </button>
+          </span>
+          <span v-else class="attachment-chip">
+            <span class="chip-icon" aria-hidden="true">📎</span>
+            <span class="chip-name" :title="att.fileName">{{ att.fileName }}</span>
+            <small v-if="att.sheetSummary || att.fileSize">
+              {{ [att.sheetSummary, formatBytes(att.fileSize)].filter(Boolean).join(' · ') }}
+            </small>
+            <button
+              type="button"
+              class="chip-remove"
+              title="移除附件"
+              aria-label="移除附件"
+              @click="removeAttachment(idx)"
+            >
+              ×
+            </button>
+          </span>
+        </template>
       </div>
 
       <div class="composer-box">
@@ -1365,20 +1673,38 @@ onBeforeUnmount(() => {
           ref="fileInputRef"
           type="file"
           class="hidden-file-input"
-          accept=".xlsx,.xls,.csv"
+          accept=".xlsx,.xls,.csv,.png,.jpg,.jpeg,.webp"
+          multiple
           @change="onFileChange"
         />
         <button
           type="button"
           class="attach-btn"
           :disabled="uploading || streaming"
-          :title="uploading ? '正在上传...' : '上传 Excel / CSV（最大 20MB）'"
-          aria-label="上传 Excel 或 CSV 附件"
+          :title="uploading ? '正在上传...' : (visionEnabled ? '上传 Excel / CSV / 图片（最大 20MB）' : '上传 Excel / CSV（最大 20MB）')"
+          aria-label="上传文件或图片"
           @click="triggerFilePick"
         >
           <span v-if="uploading" class="spinner dark"></span>
           <svg v-else viewBox="0 0 20 20" aria-hidden="true">
             <path d="M14.8 9.2 9 15a3.5 3.5 0 0 1-5-5l6.6-6.6a2.3 2.3 0 0 1 3.3 3.3L7.3 13.3a1.2 1.2 0 0 1-1.7-1.7l5.8-5.8" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="attach-btn screenshot-btn"
+          :class="{ 'is-unavailable': !visionEnabled }"
+          :disabled="imageToolsDisabled"
+          :title="visionEnabled
+            ? (screenshotCapturing ? '正在截取屏幕...' : '截取屏幕并发送至对话')
+            : (imageToolsBlockedReason || '尚未配置多模态模型')"
+          aria-label="截取屏幕并发送至对话"
+          @click="captureScreenshot"
+        >
+          <span v-if="screenshotCapturing" class="spinner dark"></span>
+          <svg v-else viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M3.5 7V5.2A1.7 1.7 0 0 1 5.2 3.5H7M13 3.5h1.8a1.7 1.7 0 0 1 1.7 1.7V7M16.5 13v1.8a1.7 1.7 0 0 1-1.7 1.7H13M7 16.5H5.2a1.7 1.7 0 0 1-1.7-1.7V13" />
+            <rect x="6.4" y="6.4" width="7.2" height="7.2" rx="1.2" />
           </svg>
         </button>
         <textarea
@@ -1390,6 +1716,7 @@ onBeforeUnmount(() => {
           :disabled="streaming"
           @input="autoResizeTextarea"
           @keydown="onTextareaKeydown"
+          @paste="onComposerPaste"
         ></textarea>
         <button
           v-if="streaming"
@@ -1408,7 +1735,7 @@ onBeforeUnmount(() => {
           v-else
           type="button"
           class="send-btn"
-          :disabled="!draft.trim()"
+          :disabled="!canSend"
           title="发送"
           aria-label="发送消息"
           @click="sendMessage()"
@@ -1419,6 +1746,31 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </footer>
+
+    <teleport to="body">
+      <div
+        v-if="previewImage"
+        class="image-preview-mask"
+        role="dialog"
+        aria-modal="true"
+        aria-label="图片预览"
+        @click="closeImagePreview"
+      >
+        <div class="image-preview-box" @click.stop>
+          <button
+            type="button"
+            class="image-preview-close"
+            title="关闭预览"
+            aria-label="关闭预览"
+            @click="closeImagePreview"
+          >
+            ×
+          </button>
+          <img class="image-preview-img" :src="previewImage.url" :alt="previewImage.fileName" />
+          <div class="image-preview-name">{{ previewImage.fileName }}</div>
+        </div>
+      </div>
+    </teleport>
   </div>
 </template>
 
@@ -1601,11 +1953,108 @@ onBeforeUnmount(() => {
   word-break: break-word;
 }
 
+.user-bubble.is-images-only {
+  padding: 7px;
+  gap: 0;
+}
+
 .msg-attachments,
 .pending-attachments {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 6px;
+}
+
+.msg-attachments.has-images {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.msg-attachments.has-images.images-single {
+  grid-template-columns: minmax(0, 176px);
+}
+
+.bubble-image {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.2);
+  cursor: zoom-in;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.bubble-image:hover {
+  border-color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.bubble-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pending-image-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 7px 5px 5px;
+  border: 1px solid #cfe2ff;
+  border-radius: 8px;
+  background: #f6faff;
+  color: #1e4f8a;
+}
+
+.pending-image-thumb {
+  flex: none;
+  width: 48px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid #dbe6f5;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #ffffff;
+  cursor: zoom-in;
+}
+
+.pending-image-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pending-image-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.pending-image-meta b {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #23456f;
+}
+
+.pending-image-meta small {
+  font-size: 10.5px;
+  color: #7b8aa0;
+  white-space: nowrap;
 }
 
 .attachment-chip {
@@ -2763,6 +3212,15 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 
+.attach-btn.is-unavailable {
+  opacity: 0.38;
+}
+
+.attach-btn.is-unavailable:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ui-text-muted, #6b7787);
+}
+
 .composer-textarea {
   flex: 1;
   min-width: 0;
@@ -2881,5 +3339,69 @@ onBeforeUnmount(() => {
   to {
     transform: rotate(360deg);
   }
+}
+
+/* ---------- 图片放大预览 ---------- */
+.image-preview-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.image-preview-box {
+  position: relative;
+  max-width: min(92vw, 1080px);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+
+.image-preview-img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(90vh - 78px);
+  border-radius: 8px;
+  object-fit: contain;
+  background: #f4f6fa;
+}
+
+.image-preview-name {
+  padding: 0 2px 2px;
+  color: var(--ui-text-secondary, #526071);
+  font-size: 12px;
+  text-align: center;
+  word-break: break-all;
+}
+
+.image-preview-close {
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: #1f2937;
+  color: #ffffff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.image-preview-close:hover {
+  background: #111827;
 }
 </style>

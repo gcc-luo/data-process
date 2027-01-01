@@ -8,6 +8,10 @@ import com.example.governance.askdata.model.AskDataModelModels.RuntimeModel;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -20,6 +24,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,6 +33,9 @@ import java.util.function.Consumer;
 
 /** HTTP client for OpenAI-compatible Chat (sync & SSE), Embedding, and Rerank endpoints. */
 public class AskDataModelClient {
+
+    private static final String VISION_PROBE_PROMPT = "请识别这张测试图片的主色调，并用一句简短的话回复。";
+    private static final String VISION_PROBE_DATA_URL = buildVisionProbeDataUrl();
 
     private final ObjectMapper mapper;
     private final HttpClient http;
@@ -201,6 +209,16 @@ public class AskDataModelClient {
                     yield new ModelTestResult(true, ms, null,
                             snippet.isEmpty() ? "连接成功" : "连接成功，回复: " + snippet);
                 }
+                case "VISION" -> {
+                    ChatResult res = visionCompletion(model, VISION_PROBE_PROMPT);
+                    int ms = elapsedMs(start);
+                    String snippet = res.content() == null ? "" : res.content().trim();
+                    if (snippet.length() > 60) {
+                        snippet = snippet.substring(0, 60) + "...";
+                    }
+                    yield new ModelTestResult(true, ms, null,
+                            snippet.isEmpty() ? "连接成功，已验证图片输入" : "连接成功，图片识别回复: " + snippet);
+                }
                 case "EMBEDDING" -> {
                     List<List<Double>> vecs = embed(model, List.of("askdata connectivity probe"));
                     int ms = elapsedMs(start);
@@ -220,6 +238,84 @@ public class AskDataModelClient {
             };
         } catch (Exception ex) {
             return new ModelTestResult(false, elapsedMs(start), null, AskDataModelModels.truncate(safeMsg(ex), 450));
+        }
+    }
+
+    /** Sends one text+image user message to verify the endpoint accepts multimodal input. */
+    public ChatResult visionCompletion(RuntimeModel model, String prompt) {
+        String url = resolveEndpoint(model.baseUrl(), "/chat/completions");
+        Map<String, Object> payload = buildVisionPayload(model, prompt == null ? VISION_PROBE_PROMPT : prompt);
+        JsonNode root = postJson(url, model, payload);
+        JsonNode choices = root.path("choices");
+        if (!choices.isArray() || choices.isEmpty()) {
+            throw new IllegalStateException("模型未返回有效 choices 内容");
+        }
+        JsonNode message = choices.get(0).path("message");
+        String content = extractContentText(message.path("content"));
+        JsonNode usage = root.path("usage");
+        return new ChatResult(
+                content,
+                usage.path("prompt_tokens").asInt(0),
+                usage.path("completion_tokens").asInt(0));
+    }
+
+    static String extractContentText(JsonNode contentNode) {
+        if (contentNode == null || contentNode.isNull() || contentNode.isMissingNode()) {
+            return "";
+        }
+        if (contentNode.isTextual()) {
+            return contentNode.asText("");
+        }
+        if (contentNode.isArray()) {
+            StringBuilder sb = new StringBuilder();
+            for (JsonNode part : contentNode) {
+                if (part.isTextual()) {
+                    sb.append(part.asText(""));
+                } else if (part.has("text") && part.path("text").isTextual()) {
+                    sb.append(part.path("text").asText(""));
+                }
+            }
+            return sb.toString();
+        }
+        return contentNode.toString();
+    }
+
+    private static Map<String, Object> buildVisionPayload(RuntimeModel model, String prompt) {
+        Map<String, Object> imageUrl = new LinkedHashMap<>();
+        imageUrl.put("url", VISION_PROBE_DATA_URL);
+        imageUrl.put("detail", "low");
+        Map<String, Object> imagePart = new LinkedHashMap<>();
+        imagePart.put("type", "image_url");
+        imagePart.put("image_url", imageUrl);
+        Map<String, Object> textPart = new LinkedHashMap<>();
+        textPart.put("type", "text");
+        textPart.put("text", prompt);
+        Map<String, Object> message = new LinkedHashMap<>();
+        message.put("role", "user");
+        message.put("content", List.of(textPart, imagePart));
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("model", model.modelName());
+        payload.put("messages", List.of(message));
+        payload.put("temperature", Math.min(model.temperature(), 0.3));
+        payload.put("max_tokens", Math.min(Math.max(model.maxTokens(), 64), 256));
+        payload.put("stream", false);
+        return payload;
+    }
+
+    private static String buildVisionProbeDataUrl() {
+        try {
+            BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = image.createGraphics();
+            g.setColor(new Color(22, 119, 255));
+            g.fillRect(0, 0, 64, 64);
+            g.setColor(Color.WHITE);
+            g.fillRect(16, 16, 32, 32);
+            g.dispose();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(image, "png", out);
+            return "data:image/png;base64," + Base64.getEncoder().encodeToString(out.toByteArray());
+        } catch (IOException ex) {
+            throw new IllegalStateException("无法生成视觉能力测试图片", ex);
         }
     }
 

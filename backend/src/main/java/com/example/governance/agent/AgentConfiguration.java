@@ -98,7 +98,9 @@ public class AgentConfiguration {
             ContextWindowCompactor compactor,
             MysqlCheckpointSaver checkpointSaver,
             AuditLog auditLog,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            AgentAttachmentStore attachmentStore,
+            @Value("${governance.agent.upload-dir:./data/agent-uploads}") String uploadDir) {
         return new AgentExecutionEngine(
                 modelFactory,
                 domainRouter,
@@ -110,6 +112,8 @@ public class AgentConfiguration {
                 compactor,
                 checkpointSaver,
                 auditLog,
-                objectMapper);
+                objectMapper,
+                attachmentStore,
+                uploadDir);
     }
 }

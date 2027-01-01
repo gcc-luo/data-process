@@ -31,6 +31,9 @@ public class DynamicChatModelFactory {
     public static final String NO_MODEL_MESSAGE =
             "尚未配置可用的对话模型，请前往「智能问数 → 模型管理」添加并启用 CHAT 模型";
 
+    public static final String NO_VISION_MODEL_MESSAGE =
+            "尚未配置可用的多模态模型，请前往「智能问数 → 模型管理」添加并启用 VISION 多模态模型";
+
     private static final String COMPLETIONS_SUFFIX = "/chat/completions";
 
     private final AskDataModelStore modelStore;
@@ -54,39 +57,50 @@ public class DynamicChatModelFactory {
     }
 
     public ChatModel resolveChatModel(Long modelId) {
+        return resolveChatModel(modelId, false);
+    }
+
+    public ChatModel resolveChatModel(Long modelId, boolean visionRequired) {
         if (testProvider != null) {
             ChatModel model = testProvider.apply(modelId);
             if (model == null) {
-                throw new IllegalStateException(NO_MODEL_MESSAGE);
+                throw new IllegalStateException(visionRequired ? NO_VISION_MODEL_MESSAGE : NO_MODEL_MESSAGE);
             }
             return model;
         }
 
         RuntimeModel runtime;
-        Optional<ModelView> viewOpt;
+        Optional<ModelView> viewOpt = Optional.empty();
+        String requiredType = visionRequired ? "VISION" : "CHAT";
         if (modelId != null && modelId > 0) {
-            viewOpt = modelStore.findView(modelId);
-            if (viewOpt.isEmpty()) {
-                throw new IllegalStateException("指定的对话模型不存在（ID=" + modelId + "），请重新选择");
+            Optional<ModelView> explicit = modelStore.findView(modelId);
+            if (explicit.isPresent()) {
+                ModelView view = explicit.get();
+                boolean usable = visionRequired
+                        ? "VISION".equalsIgnoreCase(view.modelType())
+                        : ("CHAT".equalsIgnoreCase(view.modelType()) || "VISION".equalsIgnoreCase(view.modelType()));
+                if (usable) {
+                    if (!view.enabled()) {
+                        throw new IllegalStateException("所选" + (visionRequired ? "多模态" : "对话")
+                                + "模型已停用（" + view.name() + "），请先启用或切换其他模型");
+                    }
+                    try {
+                        runtime = modelStore.resolveRuntime(modelId);
+                        viewOpt = explicit;
+                        return cachedModel(runtime, viewOpt);
+                    } catch (EmptyResultDataAccessException ex) {
+                        throw new IllegalStateException("指定的对话模型不存在（ID=" + modelId + "）", ex);
+                    }
+                }
             }
-            ModelView view = viewOpt.get();
-            if (!"CHAT".equalsIgnoreCase(view.modelType())) {
-                throw new IllegalStateException("所选模型不是 CHAT 对话模型（ID=" + modelId + "）");
-            }
-            if (!view.enabled()) {
-                throw new IllegalStateException("所选对话模型已停用（" + view.name() + "），请先启用或切换其他模型");
-            }
-            try {
-                runtime = modelStore.resolveRuntime(modelId);
-            } catch (EmptyResultDataAccessException ex) {
-                throw new IllegalStateException("指定的对话模型不存在（ID=" + modelId + "）", ex);
-            }
-        } else {
-            runtime = modelStore.findDefaultRuntime("CHAT")
-                    .orElseThrow(() -> new IllegalStateException(NO_MODEL_MESSAGE));
-            viewOpt = modelStore.findView(runtime.id());
         }
+        runtime = modelStore.findDefaultRuntime(requiredType)
+                .orElseThrow(() -> new IllegalStateException(visionRequired ? NO_VISION_MODEL_MESSAGE : NO_MODEL_MESSAGE));
+        viewOpt = modelStore.findView(runtime.id());
+        return cachedModel(runtime, viewOpt);
+    }
 
+    private ChatModel cachedModel(RuntimeModel runtime, Optional<ModelView> viewOpt) {
         String updatedAt = viewOpt.map(ModelView::updatedAt).orElse("");
         String fingerprint = computeFingerprint(runtime, updatedAt);
 
@@ -100,18 +114,53 @@ public class DynamicChatModelFactory {
     }
 
     public int resolveMaxContextTokens(Long modelId) {
+        return resolveMaxContextTokens(modelId, false);
+    }
+
+    public int resolveMaxContextTokens(Long modelId, boolean visionRequired) {
         if (testProvider != null || modelStore == null) {
             return 8192;
         }
         try {
             if (modelId != null && modelId > 0) {
-                return Math.max(2048, modelStore.resolveRuntime(modelId).maxTokens() * 2);
+                Optional<ModelView> view = modelStore.findView(modelId);
+                boolean usable = view.isPresent() && (visionRequired
+                        ? "VISION".equalsIgnoreCase(view.get().modelType())
+                        : ("CHAT".equalsIgnoreCase(view.get().modelType()) || "VISION".equalsIgnoreCase(view.get().modelType())));
+                if (usable) {
+                    return Math.max(2048, modelStore.resolveRuntime(modelId).maxTokens() * 2);
+                }
             }
-            return modelStore.findDefaultRuntime("CHAT")
+            return modelStore.findDefaultRuntime(visionRequired ? "VISION" : "CHAT")
                     .map(m -> Math.max(2048, m.maxTokens() * 2))
                     .orElse(8192);
         } catch (RuntimeException ex) {
             return 8192;
+        }
+    }
+
+    public boolean visionAvailable() {
+        if (testProvider != null) {
+            return true;
+        }
+        if (modelStore == null) {
+            return false;
+        }
+        try {
+            return modelStore.findDefaultRuntime("VISION").isPresent();
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    public String defaultVisionModelName() {
+        if (testProvider != null || modelStore == null) {
+            return null;
+        }
+        try {
+            return modelStore.findDefaultRuntime("VISION").map(RuntimeModel::name).orElse(null);
+        } catch (RuntimeException ex) {
+            return null;
         }
     }
 

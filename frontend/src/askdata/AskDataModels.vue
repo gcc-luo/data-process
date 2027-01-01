@@ -8,19 +8,20 @@ const canPermission = inject('canPermission', () => false)
 
 const MODEL_TYPE_OPTIONS = [
   { value: 'CHAT', label: '对话模型 (CHAT)', shortLabel: '对话模型', tagType: 'primary', defaultLabel: '默认对话' },
+  { value: 'VISION', label: '多模态模型 (VISION)', shortLabel: '多模态模型', tagType: 'success', defaultLabel: '默认多模态' },
   { value: 'EMBEDDING', label: '向量模型 (EMBEDDING)', shortLabel: '向量模型', tagType: 'info', defaultLabel: '默认向量' },
   { value: 'RERANK', label: '精排模型 (RERANK)', shortLabel: '精排模型', tagType: 'warning', defaultLabel: '默认精排' },
 ]
 
 const PROVIDER_PRESETS = [
-  { value: 'DEEPSEEK', label: 'DeepSeek', defaultUrl: 'https://api.deepseek.com/v1', samples: { CHAT: 'deepseek-chat', EMBEDDING: '', RERANK: '' } },
-  { value: 'QWEN', label: '通义千问 (Qwen)', defaultUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', samples: { CHAT: 'qwen-plus', EMBEDDING: 'text-embedding-v3', RERANK: 'gte-rerank' } },
-  { value: 'OPENAI', label: 'OpenAI', defaultUrl: 'https://api.openai.com/v1', samples: { CHAT: 'gpt-4o-mini', EMBEDDING: 'text-embedding-3-small', RERANK: '' } },
-  { value: 'SILICONFLOW', label: '硅基流动 (SiliconFlow)', defaultUrl: 'https://api.siliconflow.cn/v1', samples: { CHAT: 'Qwen/Qwen2.5-72B-Instruct', EMBEDDING: 'BAAI/bge-m3', RERANK: 'BAAI/bge-reranker-v2-m3' } },
-  { value: 'OLLAMA', label: 'Ollama (本地)', defaultUrl: 'http://localhost:11434/v1', samples: { CHAT: 'qwen2.5:14b', EMBEDDING: 'nomic-embed-text', RERANK: '' } },
-  { value: 'VLLM', label: 'vLLM (本地)', defaultUrl: 'http://localhost:8000/v1', samples: { CHAT: '', EMBEDDING: '', RERANK: '' } },
-  { value: 'XINFERENCE', label: 'Xinference (本地)', defaultUrl: 'http://localhost:9997/v1', samples: { CHAT: '', EMBEDDING: 'bge-m3', RERANK: 'bge-reranker-v2-m3' } },
-  { value: 'CUSTOM', label: '自定义 OpenAI 兼容', defaultUrl: '', samples: { CHAT: '', EMBEDDING: '', RERANK: '' } },
+  { value: 'DEEPSEEK', label: 'DeepSeek', defaultUrl: 'https://api.deepseek.com/v1', samples: { CHAT: 'deepseek-chat', VISION: '', EMBEDDING: '', RERANK: '' } },
+  { value: 'QWEN', label: '通义千问 (Qwen)', defaultUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', samples: { CHAT: 'qwen-plus', VISION: 'qwen-vl-max', EMBEDDING: 'text-embedding-v3', RERANK: 'gte-rerank' } },
+  { value: 'OPENAI', label: 'OpenAI', defaultUrl: 'https://api.openai.com/v1', samples: { CHAT: 'gpt-4o-mini', VISION: 'gpt-4o-mini', EMBEDDING: 'text-embedding-3-small', RERANK: '' } },
+  { value: 'SILICONFLOW', label: '硅基流动 (SiliconFlow)', defaultUrl: 'https://api.siliconflow.cn/v1', samples: { CHAT: 'Qwen/Qwen2.5-72B-Instruct', VISION: 'Qwen/Qwen2.5-VL-72B-Instruct', EMBEDDING: 'BAAI/bge-m3', RERANK: 'BAAI/bge-reranker-v2-m3' } },
+  { value: 'OLLAMA', label: 'Ollama (本地)', defaultUrl: 'http://localhost:11434/v1', samples: { CHAT: 'qwen2.5:14b', VISION: 'qwen2.5vl:7b', EMBEDDING: 'nomic-embed-text', RERANK: '' } },
+  { value: 'VLLM', label: 'vLLM (本地)', defaultUrl: 'http://localhost:8000/v1', samples: { CHAT: '', VISION: '', EMBEDDING: '', RERANK: '' } },
+  { value: 'XINFERENCE', label: 'Xinference (本地)', defaultUrl: 'http://localhost:9997/v1', samples: { CHAT: '', VISION: '', EMBEDDING: 'bge-m3', RERANK: 'bge-reranker-v2-m3' } },
+  { value: 'CUSTOM', label: '自定义 OpenAI 兼容', defaultUrl: '', samples: { CHAT: '', VISION: '', EMBEDDING: '', RERANK: '' } },
 ]
 
 const MODEL_TYPE_MAP = Object.fromEntries(MODEL_TYPE_OPTIONS.map(item => [item.value, item]))
@@ -102,7 +103,7 @@ function testStatusMeta(status) {
 }
 
 function formatCoreParams(row) {
-  if (row.modelType === 'CHAT') {
+  if (row.modelType === 'CHAT' || row.modelType === 'VISION') {
     return `Temp ${row.temperature ?? 0.1} · Max ${row.maxTokens ?? 4096}`
   }
   if (row.modelType === 'EMBEDDING') {
@@ -688,8 +689,12 @@ onMounted(loadModels)
           />
         </el-form-item>
 
+        <div v-if="form.modelType === 'VISION'" class="vision-helper">
+          多模态模型用于 AI 助手的图片识别与截图问答，参数配置与对话模型一致；测试连接会发送一张测试图片，验证模型是否支持图片输入。
+        </div>
+
         <div class="form-grid">
-          <template v-if="form.modelType === 'CHAT'">
+          <template v-if="form.modelType === 'CHAT' || form.modelType === 'VISION'">
             <el-form-item label="Temperature (0 - 2)">
               <el-input-number
                 v-model="form.temperature"
@@ -869,10 +874,27 @@ onMounted(loadModels)
   color: var(--el-text-color-placeholder);
 }
 
+.type-vision {
+  color: #0b8b86;
+  border-color: #bfe9e5;
+  background-color: #e6f8f6;
+}
+
 .type-embedding {
   color: #6b4eff;
   border-color: #d8ceff;
   background-color: #f4f1ff;
+}
+
+.vision-helper {
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: #f3fbfa;
+  border: 1px solid #d4efec;
+  color: #2c6f6b;
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .panel-footer-pagination {

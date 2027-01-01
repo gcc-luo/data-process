@@ -182,6 +182,24 @@ export function listTools() {
   return agentRequest('/api/agent/tools')
 }
 
+export function getCapabilities() {
+  return agentRequest('/api/agent/capabilities')
+}
+
+export function getAttachment(id) {
+  return agentRequest(`/api/agent/attachments/${id}`)
+}
+
+export async function fetchAttachmentBlob(id) {
+  const response = await fetch(`/api/agent/attachments/${id}/content`, {
+    method: 'GET',
+    credentials: 'same-origin',
+  })
+  if (response.status === 401) sessionExpired(response)
+  if (!response.ok) throw await parseResponseError(response)
+  return response.blob()
+}
+
 export function listSessions({ keyword, page, size } = {}) {
   return agentRequest(`/api/agent/sessions${buildQuery({ keyword, page, size })}`)
 }

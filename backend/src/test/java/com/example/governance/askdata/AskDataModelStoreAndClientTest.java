@@ -3,6 +3,7 @@ package com.example.governance.askdata;
 import com.example.governance.askdata.model.AskDataModelClient;
 import com.example.governance.askdata.model.AskDataModelModels.*;
 import com.example.governance.askdata.model.AskDataModelStore;
+import com.example.governance.agent.runtime.DynamicChatModelFactory;
 import com.example.governance.assets.CredentialCipher;
 import com.example.governance.security.AuditCatalog;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -11,13 +12,19 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.content.Media;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.util.MimeType;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -224,4 +231,105 @@ class AskDataModelStoreAndClientTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void acceptsVisionModelTypeAndProbesWithImagePayload() throws Exception {
+        var db = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        Flyway.configure().locations("classpath:db/migration").dataSource(db).load().migrate();
+        var jdbc = new JdbcTemplate(db);
+        jdbc.update("INSERT INTO departments(id,name) VALUES (1,'d')");
+        jdbc.update("INSERT INTO users(id,username,password_hash,department_id,enabled,security_version) VALUES (1,'admin','h',1,TRUE,'v')");
+        var cipher = new CredentialCipher(Base64.getEncoder().encodeToString("01234567890123456789012345678901".getBytes(StandardCharsets.UTF_8)));
+        var store = new AskDataModelStore(jdbc, new DataSourceTransactionManager(db), cipher);
+
+        long visionId = store.create(new SaveModelRequest(
+                "Qwen-VL", "VISION", "QWEN", "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "qwen-vl-max", "sk-vision-1234", null, 0.2, 4096, 60, 6, 0.35, true), 1L);
+        var view = store.findView(visionId).orElseThrow();
+        assertEquals("VISION", view.modelType());
+        assertEquals(visionId, store.findDefaultRuntime("VISION").orElseThrow().id());
+        assertFalse(store.setDefault(visionId).reindexRecommended());
+        IllegalArgumentException badType = assertThrows(IllegalArgumentException.class, () -> store.create(
+                new SaveModelRequest("Bad", "AUDIO", "CUSTOM", "https://api.example.com/v1", "m", "", null,
+                        0.1, 1024, 60, 6, 0.35, true), 1L));
+        assertTrue(badType.getMessage().contains("VISION"));
+
+        AtomicReference<String> lastRequestBody = new AtomicReference<>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", ex -> {
+            String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            lastRequestBody.set(body);
+            byte[] resp = "{\"choices\":[{\"message\":{\"content\":\"蓝色\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2}}"
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, resp.length);
+            ex.getResponseBody().write(resp);
+            ex.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            var client = new AskDataModelClient(new ObjectMapper());
+            var runtime = new RuntimeModel(visionId, "Qwen-VL", "VISION", base, "qwen-vl-max", "",
+                    null, 0.2, 4096, 15, 6, 0.35);
+            ModelTestResult result = client.probe(runtime);
+            assertTrue(result.success(), result.message());
+            String payload = lastRequestBody.get();
+            assertNotNull(payload);
+            assertTrue(payload.contains("\"image_url\""), payload);
+            assertTrue(payload.contains("data:image/png;base64,"), payload);
+            assertTrue(payload.contains("\"type\":\"image_url\""), payload);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+
+    @Test
+    void openAiChatModelSendsMediaAsOpenAiImageUrl() throws Exception {
+        var db = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        Flyway.configure().locations("classpath:db/migration").dataSource(db).load().migrate();
+        var jdbc = new JdbcTemplate(db);
+        jdbc.update("INSERT INTO departments(id,name) VALUES (1,'d')");
+        jdbc.update("INSERT INTO users(id,username,password_hash,department_id,enabled,security_version) VALUES (1,'admin','h',1,TRUE,'v')");
+        var cipher = new CredentialCipher(Base64.getEncoder().encodeToString("01234567890123456789012345678901".getBytes(StandardCharsets.UTF_8)));
+        var store = new AskDataModelStore(jdbc, new DataSourceTransactionManager(db), cipher);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicReference<String> captured = new AtomicReference<>();
+        server.createContext("/v1/chat/completions", ex -> {
+            captured.set(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] body = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"OK\"}}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":1,\"total_tokens\":4}}"
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            store.create(new SaveModelRequest("VL", "VISION", "CUSTOM", base, "vision-model", "sk-x",
+                    null, 0.1, 512, 20, 6, 0.35, true), 1L);
+            var factory = new DynamicChatModelFactory(store);
+            var chatModel = factory.resolveChatModel(null, true);
+            byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3};
+            UserMessage userMessage = UserMessage.builder()
+                    .text("描述图片")
+                    .media(Media.builder()
+                            .mimeType(MimeType.valueOf("image/png"))
+                            .data(new ByteArrayResource(png))
+                            .build())
+                    .build();
+            String content = chatModel.call(new Prompt(List.of(userMessage))).getResult().getOutput().getText();
+            assertEquals("OK", content);
+            String payload = captured.get();
+            assertNotNull(payload);
+            assertTrue(payload.contains("\"image_url\""), payload);
+            assertTrue(payload.contains("data:image/png;base64,"), payload);
+            assertTrue(payload.contains("描述图片"), payload);
+        } finally {
+            server.stop(0);
+        }
+    }
+
 }

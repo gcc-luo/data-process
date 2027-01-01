@@ -31,7 +31,7 @@ import java.util.Set;
 /** Storage and credential encryption for AskData Chat/Embedding/Rerank models. */
 public class AskDataModelStore {
 
-    private static final Set<String> VALID_TYPES = Set.of("CHAT", "EMBEDDING", "RERANK");
+    private static final Set<String> VALID_TYPES = Set.of("CHAT", "VISION", "EMBEDDING", "RERANK");
     private static final DateTimeFormatter DISPLAY_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final String SELECT_COLS =
             "id,name,model_type,provider_preset,base_url,model_name,api_key_encrypted,embedding_dim,"
@@ -413,7 +413,7 @@ public class AskDataModelStore {
         }
         String upper = modelType.trim().toUpperCase(Locale.ROOT);
         if (!VALID_TYPES.contains(upper)) {
-            throw new IllegalArgumentException("模型类型必须为 CHAT、EMBEDDING 或 RERANK");
+            throw new IllegalArgumentException("模型类型必须为 CHAT、VISION、EMBEDDING 或 RERANK");
         }
         return upper;
     }
