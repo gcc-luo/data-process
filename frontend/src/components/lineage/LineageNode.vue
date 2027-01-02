@@ -55,6 +55,12 @@ function onKey(event, handler) {
 function tableLine() {
   return [node.value.schema, node.value.table].filter(Boolean).join('.')
 }
+/** 表级页脚第二行：入/出关系数，让表级视图也能读到「这张表在链路里的位置」。 */
+const tableSummary = computed(() => {
+  const ins = props.data.tableIn ?? 0
+  const outs = props.data.tableOut ?? 0
+  return ins || outs ? `↑${ins} ↓${outs}` : ''
+})
 </script>
 
 <template>
@@ -132,8 +138,8 @@ function tableLine() {
     </div>
 
     <div v-if="!isFieldLevel" class="ln-node-foot">
-      <span>{{ node.fields?.length ? `${node.fields.length} 个字段` : '表级视图' }}</span>
-      <span v-if="data.taskCount" class="ln-node-foot-task">{{ data.taskCount }} 个任务</span>
+      <span>{{ node.fields?.length ? `${node.fields.length} 个字段` : (node.sourceName || '表级') }}</span>
+      <span v-if="tableSummary" class="ln-node-foot-task">{{ tableSummary }}</span>
     </div>
   </div>
 </template>
@@ -142,7 +148,7 @@ function tableLine() {
 .ln-node {
   position: relative;
   width: 100%;
-  min-width: 172px;
+  min-width: 184px;
   border: 1px solid var(--lineage-node-border);
   border-radius: var(--radius-lg);
   background: var(--lineage-node-bg);

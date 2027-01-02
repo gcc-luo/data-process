@@ -36,6 +36,25 @@ const centerName = computed(() => {
 })
 const hasGraph = computed(() => Boolean(graph.value?.nodes?.length))
 
+/**
+ * 三栏在 1440 屏上画布只剩 660px，1180 屏上只剩 440px——三列根本铺不开。
+ * 所以 900–1199 改为「画布占满 + 详情浮层抽屉」，完全退出三栏（spec §7 响应式）。
+ */
+const narrow = ref(false)
+const detailVisible = ref(false)
+const detailOpen = computed(() => narrow.value)
+let mediaQuery = null
+
+function syncNarrow(matches) {
+  narrow.value = matches
+  if (!matches) detailVisible.value = false
+}
+
+/** 抽屉里的选中变化要让它自动弹出，否则点了字段没有任何反馈。 */
+function revealDetail() {
+  if (narrow.value) detailVisible.value = true
+}
+
 /** 左侧清单：默认取第一个已接入血缘的对象作为中心，没有则取第一个对象。 */
 function pickDefaultCenter(items) {
   if (!items.length) return null
@@ -50,7 +69,9 @@ async function loadObjects() {
     const rows = await getLineageObjects({ keyword: keyword.value.trim(), limit: 300 })
     if (seq !== objectSeq) return
     objects.value = rows || []
-    if (center.value == null || !objects.value.some(item => item.objectId === center.value)) {
+    // 搜索只筛左侧清单，不动画布：把当前中心搜掉时清空画布会让人以为血缘丢了，
+    // 清空搜索后又因为 center 没变而不重新拉图，画布会一直是空的。
+    if (center.value == null) {
       const next = pickDefaultCenter(objects.value)
       if (next != null) center.value = next
       else graph.value = null
@@ -140,6 +161,7 @@ function select(payload) {
     taskDetail.value = null
     return
   }
+  revealDetail()
   if (payload?.type === 'field') void loadDetail()
   if (payload?.type === 'task') void loadDetail()
 }
@@ -175,8 +197,16 @@ function requestFieldDepth(nextDepth) {
 watch(center, () => { void loadGraph() })
 watch([level, depth], () => { void loadGraph() })
 
-onMounted(() => { void loadObjects() })
-onBeforeUnmount(() => { if (searchTimer) clearTimeout(searchTimer) })
+onMounted(() => {
+  void loadObjects()
+  mediaQuery = window.matchMedia('(max-width: 1199px)')
+  syncNarrow(mediaQuery.matches)
+  mediaQuery.addEventListener('change', event => syncNarrow(event.matches))
+})
+onBeforeUnmount(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+  if (mediaQuery) mediaQuery.removeEventListener('change', syncNarrow)
+})
 </script>
 
 <template>
@@ -249,9 +279,38 @@ onBeforeUnmount(() => { if (searchTimer) clearTimeout(searchTimer) })
             @center="centerOn"
             @refresh="refresh"
           />
+
+          <!-- 900–1199：右栏改为浮层抽屉，画布不吃掉三分之一宽度 -->
+          <button
+            v-if="detailOpen"
+            type="button"
+            class="lineage-detail-toggle"
+            :aria-expanded="detailVisible"
+            @click="detailVisible = !detailVisible"
+          >
+            {{ detailVisible ? '收起详情' : '查看详情' }}
+          </button>
+          <Transition name="lineage-drawer">
+            <div v-if="detailVisible" class="lineage-drawer">
+              <LineageDetail
+                :selection="selection"
+                :graph="graph"
+                :center-id="graph?.center || null"
+                :field-detail="fieldDetail"
+                :task-detail="taskDetail"
+                :loading="detailLoading"
+                :error="detailError"
+                @back="select({ type: 'node' })"
+                @center="centerOn"
+                @select-task="payload => select({ type: 'task', taskId: payload })"
+                @request-field-depth="requestFieldDepth"
+              />
+            </div>
+          </Transition>
         </div>
 
         <LineageDetail
+          v-if="!detailOpen"
           class="lineage-detail"
           :selection="selection"
           :graph="graph"
@@ -362,7 +421,7 @@ onBeforeUnmount(() => { if (searchTimer) clearTimeout(searchTimer) })
 }
 .lineage-detail {
   flex: none;
-  width: 320px;
+  width: 288px;
   min-height: 0;
 }
 .lineage-alert {
@@ -392,10 +451,91 @@ onBeforeUnmount(() => { if (searchTimer) clearTimeout(searchTimer) })
   100% { background-position: -100% 0; }
 }
 @media (max-width: 1180px) {
-  .lineage-detail { width: 288px; }
+  .lineage-detail { width: 264px; }
+}/* 900–1199：三栏退出，详情改浮层抽屉，画布吃满宽度 */
+@media (max-width: 1199px) {
+  /* 只隐藏三栏里那个（直接子级），抽屉内的同名组件不能被牵连 */
+  .lineage-body > .lineage-detail { display: none; }
+  .lineage-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 8;
+    width: 320px;
+    max-width: 82%;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--color-border);
+    border-radius: 0;
+    background: var(--color-surface);
+    box-shadow: -8px 0 20px rgb(15 23 42 / 12%);
+    overflow: hidden;
+  }
+  /* 详情根元素是 height:100% 的 flex 列，抽屉必须显式给高度，否则内部塌陷成空面板 */
+  .lineage-drawer > .lineage-detail {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .lineage-detail-toggle {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 9;
+    padding: 3px 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--color-border);
+    background: color-mix(in srgb, #fff 94%, transparent);
+    color: var(--ui-text-body);
+    font-size: 11.5px;
+    line-height: 18px;
+    cursor: pointer;
+    box-shadow: var(--shadow-card);
+  }
+  .lineage-detail-toggle:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+  .lineage-detail-toggle:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
 }
+.lineage-drawer-enter-active,
+.lineage-drawer-leave-active { transition: transform .18s ease, opacity .18s ease; }
+.lineage-drawer-enter-from,
+.lineage-drawer-leave-to { transform: translateX(12px); opacity: 0; }
+/* <900：左右转上下，目录与画布各有界高度，整页纵向滚动，画布不被挤没 */
 @media (max-width: 900px) {
-  .lineage-body { flex-direction: column; }
-  .lineage-detail { width: 100%; max-height: 45%; }
+  .lineage-body {
+    flex-direction: column;
+    overflow-y: auto;
+    gap: 8px;
+  }
+  .lineage-main {
+    flex: none;
+    height: 460px;
+    min-height: 380px;
+  }
+  .lineage-drawer {
+    position: fixed;
+    top: 54%;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: none;
+    border-left: 0;
+    border-top: 1px solid var(--color-border);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lineage-drawer-enter-active,
+  .lineage-drawer-leave-active { transition: none; }
+  .skeleton-line,
+  .skeleton-block { animation: none; }
 }
 </style>

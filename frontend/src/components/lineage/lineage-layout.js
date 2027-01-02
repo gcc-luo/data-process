@@ -10,10 +10,17 @@
  * 取先被发现的那一侧，避免它同时占两列。
  */
 
-const COLUMN_WIDTH = { field: 260, table: 210 }
-const NODE_GAP = 30
-const GROUP_GAP = 24
+/**
+ * 列宽与节点宽（`LineageNode` 的 min-width 184）配套：
+ * 三列 + 边标签要塞进 1440 屏下约 660px 的画布，所以字段级取 220。
+ * 再宽会让 fitView 缩到 0.8 以下，字段名的中文就只剩 8px 左右读不出来了。
+ */
+const COLUMN_WIDTH = { field: 220, table: 230 }
+const NODE_GAP = 24
+const GROUP_GAP = 18
 const DEFAULT_NODE_HEIGHT = { field: 96, table: 84 }
+/** 表级标签画在连线上方，需要给整图预留这段高度，否则首行标签会被画布上沿裁掉。 */
+const TABLE_LABEL_HEADROOM = 52
 
 /** 无向 BFS 跳数；maxDepth 为 Infinity 时走到尽头。返回 Map<id, hops>。 */
 export function hopDistances(edges, centerId, maxDepth = Infinity) {
@@ -177,6 +184,9 @@ export function layoutNodes({ nodes = [], edges = [], centerId = null, level = '
     const delta = targetCenter - (centerEntry.y + centerEntry.height / 2)
     positions.forEach(item => { item.y += delta })
   }
+
+  // 表级标签画在连线上方 30px，整图整体下移，避免首行标签被画布上沿裁掉。
+  if (level === 'table') positions.forEach(item => { item.y += TABLE_LABEL_HEADROOM })
   return { positions, columns }
 }
 

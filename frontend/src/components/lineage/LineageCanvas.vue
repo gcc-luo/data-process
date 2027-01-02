@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { VueFlow, useVueFlow } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
 import '@vue-flow/core/dist/style.css'
@@ -67,6 +67,22 @@ const portsByNode = computed(() => {
   return map
 })
 
+/** 表级节点页脚要显示「↑入 ↓出」的对象数（不是字段边数），按节点对去重。 */
+const degreeByNode = computed(() => {
+  const map = new Map()
+  const ensure = id => {
+    if (!map.has(id)) map.set(id, { in: new Set(), out: new Set() })
+    return map.get(id)
+  }
+  edges.value.forEach(edge => {
+    ensure(edge.to).in.add(edge.from)
+    ensure(edge.from).out.add(edge.to)
+  })
+  const result = new Map()
+  map.forEach((value, id) => result.set(id, { in: value.in.size, out: value.out.size }))
+  return result
+})
+
 const layout = computed(() => {
   if (!nodes.value.length) return { positions: new Map(), columns: new Map() }
   return layoutNodes({ nodes: nodes.value, edges: edges.value, centerId: props.centerId, level: props.level })
@@ -75,6 +91,7 @@ const layout = computed(() => {
 const flowNodes = computed(() => nodes.value.map(node => {
   const position = layout.value.positions.get(node.id) || { x: 0, y: 0 }
   const active = highlight.value.active
+  const degree = degreeByNode.value.get(node.id) || { in: 0, out: 0 }
   return {
     id: node.id,
     type: 'lineageNode',
@@ -87,6 +104,8 @@ const flowNodes = computed(() => nodes.value.map(node => {
       dim: active.size > 0 && !active.has(node.id),
       activeField: highlight.value.field,
       ports: portsByNode.value.get(node.id) || { in: new Set(), out: new Set() },
+      tableIn: degree.in,
+      tableOut: degree.out,
       onSelect: payload => emit('select', payload),
       onCenter: objectId => emit('center', objectId)
     },
@@ -127,19 +146,36 @@ const legend = computed(() => kindsInEdges(edges.value).map(kind => ({
 
 const columnCount = computed(() => new Set([...layout.value.columns.values()]).size)
 
-function fit() {
-  nextTick(() => fitView({ padding: 0.16, maxZoom: 1, duration: 220 }))
+/**
+ * fitView 依赖节点 dimensions：首帧节点尚未测量时 fitView 会直接返回 false，
+ * 因此既在下次 tick 尝试，也在 nodesInitialized 后补一次，避免图上节点被裁到画布外。
+ *
+ * minZoom 给 0.85：整图缩放到 0.7 时字段名的中文只有 7px 左右，读不出来。
+ * 宁可让画布可以横向拖动，也不把中文压成灰块。
+ */
+const FIT_MIN_ZOOM = 0.85
+let fitTimer = null
+function fit(retry = 2) {
+  if (fitTimer) { clearTimeout(fitTimer); fitTimer = null }
+  const attempt = remaining => {
+    Promise.resolve(fitView({ padding: 0.12, minZoom: FIT_MIN_ZOOM, maxZoom: 1, duration: 220 })).then(done => {
+      if (done === false && remaining > 0) fitTimer = setTimeout(() => attempt(remaining - 1), 120)
+    })
+  }
+  nextTick(() => attempt(retry))
 }
 
-watch(() => [props.graph?.center, props.level, props.graph?.edges?.length, props.graph?.nodes?.length], () => fit(), { flush: 'post' })
+function onNodesReady() {
+  fit(3)
+}
+
+watch(() => [props.graph?.center, props.level, props.graph?.edges?.length, props.graph?.nodes?.length], () => fit(4), { flush: 'post' })
+
+onBeforeUnmount(() => { if (fitTimer) clearTimeout(fitTimer) })
 
 function zoom(direction) {
   if (direction === 'in') zoomIn({ duration: 160 })
   else zoomOut({ duration: 160 })
-}
-
-function reselectCenter() {
-  if (props.centerId) emit('center', props.centerId)
 }
 </script>
 
@@ -159,6 +195,7 @@ function reselectCenter() {
       :delete-key-code="null"
       :default-viewport="{ zoom: 1 }"
       class="lineage-flow"
+      @nodes-initialized="onNodesReady"
     >
       <Background :gap="20" :size="1" pattern-color="#dfe6f0" />
     </VueFlow>

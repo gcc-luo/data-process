@@ -111,6 +111,8 @@ function tableLabel(item) {
 
 <style scoped>
 .lineage-rail {
+  flex: none;
+  width: 216px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -256,5 +258,20 @@ function tableLabel(item) {
   font-size: 11.5px;
   color: var(--ui-text-muted);
   background: var(--color-surface-subtle);
+}
+@media (max-width: 1180px) {
+  .lineage-rail { width: 196px; }
+}
+@media (max-width: 900px) {
+  /* 窄屏改为上下布局：树有界高度并在自身内部滚动，不挤压画布 */
+  .lineage-rail {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    max-height: 300px;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .rail-list { overflow-y: auto; }
 }
 </style>
