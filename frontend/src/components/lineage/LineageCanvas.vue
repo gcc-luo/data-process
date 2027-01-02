@@ -29,7 +29,12 @@ const { fitView, zoomIn, zoomOut, getViewport } = useVueFlow(FLOW_ID)
 const nodes = computed(() => props.graph?.nodes || [])
 const edges = computed(() => props.graph?.edges || [])
 const isTableLevel = computed(() => props.level === 'table')
-const isEmpty = computed(() => !nodes.value.length)
+/**
+ * 空状态判定不能用「节点数为 0」：接口对无血缘的对象仍会返回中心节点这一个节点
+ * （实测 `/api/lineage/graph` 对未接入对象返回 nodes=1、edges=0）。只统计节点数
+ * 会让空状态永远不出现，画布上留下一个孤立节点、右侧全是 0。这里按「有没有边」判断。
+ */
+const isEmpty = computed(() => !edges.value.length)
 /**
  * 大图收起常驻边标签，改为悬停单条时显示。
  *
@@ -238,6 +243,7 @@ function zoom(direction) {
 <template>
   <div ref="canvasEl" class="lineage-canvas">
     <VueFlow
+      v-show="!isEmpty"
       :id="FLOW_ID"
       :nodes="flowNodes"
       :edges="flowEdges"
