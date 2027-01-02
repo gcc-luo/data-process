@@ -4,7 +4,7 @@
 
 **Goal:** 新增只读的「数据血缘」独立模块：以数据对象为中心，用画布呈现由已发布处理任务自动解析出的表级 / 字段级血缘，并提供任务、版本、转换类型的可追溯详情。
 
-**Architecture:** 数据来自 V62 的 `task_field_lineage`（发布任务时写入，重发布整体替换）。后端新增 `lineage` 图查询服务：对象覆盖统计、按跳数展开的血缘图、字段一跳上下游、任务视图；前端新增 `DataLineage.vue` 三栏页面，中间画布用绝对定位 DOM 节点 + SVG 边（不引入图库），布局算法抽成纯函数便于验证。
+**Architecture:** 数据来自 V62 的 `task_field_lineage`（发布任务时写入，重发布整体替换）。后端新增 `lineage` 图查询服务：对象覆盖统计、按跳数展开的血缘图、字段一跳上下游、任务视图；前端新增 `DataLineage.vue` 三栏页面，中间画布复用编排器已在用的 `@vue-flow/core`（自定义 `lineageNode` / `lineageEdge`，与 `OrchNode.vue` 的逐行 `Handle` 端口同构），分层坐标由纯函数 `lineage-layout.js` 算出后交给 vue-flow。
 
 **Tech Stack:** Java 17、Spring Boot、Spring JDBC（`JdbcTemplate`）、JUnit 5、Flyway（`db/mysql` + `db/migration` 双份）、Vue 3 + Element Plus、Playwright（端到端验证）。
 
@@ -149,9 +149,9 @@ git commit -m "feat(lineage): 血缘图查询存储层（对象、边、字段�
   - `record ObjectView(Long objectId, String name, String table, String schema, long sourceId, String sourceName, int fieldCount, int upstreamObjectCount, int downstreamObjectCount, boolean linked)`
   - `List<ObjectView> objects(String keyword)`
   - `GraphView graph(long objectId, String level, String depth)`
-  - `record SideView(String field, String type, String counterpartField, NodeBrief node, long taskId, String taskName, int taskVersion, String kind, String detail, boolean resolved)`
-  - `record FieldDetailView(String field, String type, List<SideView> upstream, List<SideView> downstream)`
-  - `FieldDetailView field(long objectId, String field)`
+  - `record SideView(String counterpartField, int hops, NodeBrief node, long taskId, String taskName, int taskVersion, String kind, String detail, boolean resolved)`
+  - `record FieldDetailView(String field, String type, int maxDepth, boolean truncated, boolean stoppedByUnresolved, List<SideView> upstream, List<SideView> downstream)`
+  - `FieldDetailView field(long objectId, String field, String depth)`（`depth` = `1` | `all`）
   - `record TaskView(long taskId, String taskName, int taskVersion, int sourceObjectCount, int targetObjectCount, List<EdgeView> edges)`
   - `TaskView task(long taskId)`
 
@@ -163,7 +163,9 @@ git commit -m "feat(lineage): 血缘图查询存储层（对象、边、字段�
 - `graph(C, "table", "all")` → 边按 `(from,to,taskId)` 合并为 2 条，各带 `fieldCount`；
 - `UNRESOLVED` 边在 `level=field` 下 `fromField=null` 且 `resolved=false`；
 - 未登记表节点 `registered=false` 且 `fields` 来自边里的字段名；
-- 造 70 个直连节点时 `truncated=true` 且 `nodes.size() <= 60`。
+- 造 70 个直连节点时 `truncated=true` 且 `nodes.size() <= 60`；
+- `field(C 的字段, "1")` 只返回 `hops=1` 的一行；`field(C 的字段, "all")` 沿 `C→B→A` 返回 2 行且 `hops` 为 1、2，`maxDepth=2`；
+- 链路中间插一条 `UNRESOLVED` 边时，`field(…, "all")` 在断点处停止且 `stoppedByUnresolved=true`。
 
 Run: `mvn -o -q -f backend/pom.xml test -Dtest=LineageGraphServiceTest`
 Expected: FAIL
@@ -194,7 +196,12 @@ for (int hop = 0; hop < maxHops; hop++) {
 - [ ] **Step 4: 实现对象列表与字段/任务视图**
 
 - `objects`：`store.objects` 结果 + 一次 `SELECT source_source_id, source_schema, source_table, target_source_id, target_schema, target_table FROM task_field_lineage` 聚合出每个节点的上下游 distinct 对象集合（内存 Map），再组装 `ObjectView`（`fieldCount` 批量查 `data_object_fields`），排序：`linked` 降序 → 上下游总数降序 → objectId 升序。
-- `field`：`store.upstream/downstream` 改造为带 schema 的版本（Task 2 已加），按字段名过滤；`counterpartField` 取对端字段；`NodeBrief` 含 objectId/name/table/registered。
+- `field`：以 `(当前对象, 当前字段)` 为起点做**字段级 BFS**（不是表级），两个方向各一遍：
+  - 上游：沿 `target_* = 当前(节点,字段)` 的边找 `source_*`；下游反向。每步 `hops+1`，把 `SideView` 追加到列表。
+  - 遇到 `resolved=false` 或 `source_field/target_field` 为空 → 不跨越，置 `stoppedByUnresolved=true`。
+  - `depth="1"` 只保留 `hops==1`；`depth="all"` 保留全部（上限 500 节点 / 8 跳，超出 `truncated=true`）。
+  - 同一 `(对端节点, 对端字段, 任务)` 只保留首次到达（最短跳），避免同一字段多条路径重复列出。
+  - `NodeBrief` 含 objectId/name/table/registered；`store.upstream/downstream` 已按 schema + 表名匹配（Task 2）。
 - `task`：`store.taskEdges` 已有，补 `sourceObjectCount`/`targetObjectCount`（distinct 表）。
 
 - [ ] **Step 5: 运行测试并修到全绿**
@@ -220,7 +227,7 @@ git commit -m "feat(lineage): 血缘图组装服务（无向跳数、表级合�
 **Interfaces:**
 - `GET /api/lineage/objects?keyword=&limit=300` → `List<ObjectView>`
 - `GET /api/lineage/graph?objectId=&level=field|table&depth=1|2|all` → `GraphView`
-- `GET /api/lineage/objects/{objectId}/fields/{field}` → `FieldDetailView`
+- `GET /api/lineage/objects/{objectId}/fields/{field}?depth=1|all` → `FieldDetailView`
 - `GET /api/lineage/tasks/{taskId}` → `TaskView`
 
 - [ ] **Step 1: 写失败的接口测试**
@@ -245,7 +252,8 @@ public class LineageController {
     @GetMapping("/api/lineage/objects") public List<ObjectView> objects(@RequestParam(defaultValue="") String keyword, @RequestParam(defaultValue="300") int limit) { … limit 夹在 1..500 … }
     @GetMapping("/api/lineage/graph") public GraphView graph(@RequestParam long objectId, @RequestParam(defaultValue="field") String level,
             @RequestParam(defaultValue="1") String depth) { validate level/depth; return graph.graph(objectId, level, depth); }
-    @GetMapping("/api/lineage/objects/{objectId}/fields/{field}") public FieldDetailView field(@PathVariable long objectId, @PathVariable String field) { … }
+    @GetMapping("/api/lineage/objects/{objectId}/fields/{field}") public FieldDetailView field(@PathVariable long objectId, @PathVariable String field,
+            @RequestParam(defaultValue="1") String depth) { if (!Set.of("1","all").contains(depth)) throw new IllegalArgumentException("depth 仅支持 1 或 all"); return graph.field(objectId, field, depth); }
     @GetMapping("/api/lineage/tasks/{taskId}") public TaskView task(@PathVariable long taskId) { … }
     @ExceptionHandler(IllegalArgumentException.class) ResponseEntity<Map<String,String>> invalid(IllegalArgumentException e) { return ResponseEntity.badRequest().body(Map.of("error", e.getMessage())); }
 }
@@ -275,10 +283,10 @@ git commit -m "feat(lineage): 数据血缘查询接口"
 - Modify: `frontend/src/styles/tokens.css`
 
 **Interfaces:**
-- `getLineageObjects({ keyword, limit })` / `getLineageGraph({ objectId, level, depth })` / `getFieldLineage(objectId, field)` / `getTaskLineage(taskId)`，均返回解析后的 JSON，非 2xx 抛 `Error`（403 → `当前账号没有相应权限`）。
+- `getLineageObjects({ keyword, limit })` / `getLineageGraph({ objectId, level, depth })` / `getFieldLineage(objectId, field, depth)` / `getTaskLineage(taskId)`，均返回解析后的 JSON，非 2xx 抛 `Error`（403 → `当前账号没有相应权限`）。
 - `LINEAGE_KINDS = { DIRECT:{label:'直通',var:'--lineage-direct'}, … }`，`kindLabel(kind)`、`kindClass(kind)`（`k-direct` … `k-unresolved`）。
-- `buildScene({ nodes, edges, centerId, level }) → { nodes:[{id,x,y,w,h,fields:[{name,y}]}], edges:[{id,d,labelX,labelY,from,to,kind}], width, height, columns }`
-- `hopDistances(edges, centerId, maxDepth) → Map<id,hops>`（无向 BFS）
+- `layoutNodes({ nodes, edges, centerId, level }) → { positions:Map<id,{x,y}>, columns:Map<id,number> }`——只算坐标，不产出边路径（边路径交给 vue-flow 的 `getSmoothStepPath`）。
+- `hopDistances(edges, centerId, maxDepth) → Map<id,hops>`（无向 BFS，前端用于分组与排序校验）
 
 - [ ] **Step 1: 补 tokens 变量**
 
@@ -300,10 +308,10 @@ git commit -m "feat(lineage): 数据血缘查询接口"
 
 - [ ] **Step 3: 实现并验证 `lineage-layout.js`**
 
-规则（spec「布局」小节）：中心 0 列、上游负列、下游正列；列内按重心排序；同列纵向堆叠 30px 间距；字段端口 y 按 `HEADER_H + 序号 × ROW_H + ROW_H/2`；跨列边走底部外环；并行边按索引错开曲线。
+规则（spec「布局与画布装配」小节）：中心 0 列、上游负列、下游正列；列内按重心排序；同列纵向堆叠 30px 间距；列距字段级 260px / 表级 210px；跨列（跳列）的节点额外下沉分组，避免长边穿过中间节点。**只输出节点坐标**，边路径与标签位置由 vue-flow 的 `getSmoothStepPath` + `EdgeLabelRenderer` 负责。
 
 验证方式（前端无测试框架）：写一次性脚本用 `node --input-type=module` 导入该文件，断言
-①链式 A→B→C 三节点列号为 -1/0/1；②同列两节点不重叠（`y2 >= y1+h1`）；③跨列边与同列边路径不同；④`hopDistances` 返回 `{A:1,B:0,C:1}`（无向）。脚本跑完即删，不提交。
+①链式 A→B→C 三节点列号为 -1/0/1；②同列两节点不重叠（`y2 >= y1+h1`）；③中心节点列号为 0 且在全图垂直居中；④`hopDistances` 返回 `{A:1,B:0,C:1}`（无向）。脚本跑完即删，不提交。
 
 - [ ] **Step 4: Commit**
 
@@ -360,47 +368,52 @@ git commit -m "feat(lineage): 数据血缘页面外壳与对象定位栏"
 
 ---
 
-### Task 7: 画布渲染与交互
+### Task 7: 画布（`<VueFlow>` + 自定义节点/边）
 
 **Files:**
 - Create: `frontend/src/components/lineage/LineageCanvas.vue`
+- Create: `frontend/src/components/lineage/LineageNode.vue`
+- Create: `frontend/src/components/lineage/LineageEdge.vue`
 
 **Interfaces:**
 - props：`graph`、`centerId`、`level`、`selection`、`highlight`
 - emits：`select(payload)`、`center(objectId)`、`refresh()`
 
-- [ ] **Step 1: 渲染节点与字段行**
+> 复用要点：`OrchNode.vue` 已用 `<Handle :id="p.id" :position="Position.Right" class="orch-handle port-handle">` 做过「每个字段一行 + 行尾端口」，`OrchFlowEdge.vue` 已用 `getSmoothStepPath` + `EdgeLabelRenderer` 做过自定义边和边标签。直接沿用这两套写法，不要重造。
 
-按 `buildScene` 结果绝对定位；节点头部（图标 + 中文名 + 数据源 / 表级只留中文名）+ 等宽表名；字段行含名称、类型、PK 标、端口圆点（`hasLineage` 才画）；未登记节点加「未登记」标；中心节点主色描边 + 「中心对象」标。
+- [ ] **Step 1: 写 `LineageNode.vue`（自定义节点）**
 
-- [ ] **Step 2: 渲染边**
+- 结构：`<div class="ln-node">` 头部（图标 + 中文名 + 数据源；表级只留中文名 + 表名）+ 字段行区（`v-if="level==='field'"`）+ 表级页脚（字段数 / 关联任务 / 上游·下游）。
+- 端口：字段级每行右侧 `<Handle :id="field.name" type="source" :position="Position.Right">`（左侧同 id 的 `type="target"`）；表级只放一个节点级 `source`/`target` Handle，id 用常量 `FIELD_ANY='__any__'`。
+- 字段行状态：`hasLineage` 才显示端口圆点；PK 标记；未登记节点用虚线边框 + 「未登记」灰标；中心节点 `.is-center` 主色描边 + 「中心对象」标。
+- 交互：点节点头部 emit `select({type:'node'})`，点字段行 emit `select({type:'field',field})`，双击 emit `center`；`Escape` 由外层处理。
+- 可访问性：节点 `tabindex="0"`、`role="button"`、`aria-label="对象名 表名"`；字段行同为可聚焦按钮，`Enter` 触发。
 
-`<svg>` 置于节点层之下：`path` 按 `kind` 取 `stroke`（`var(--lineage-*)`），未解析 `stroke-dasharray`；每条边加一条透明宽 `path.hit`（`stroke-width:14`）承载悬停/点击；悬停显示浮层标签（转换类型 · 字段 · 任务 v版本）；表级标签用 `foreignObject` 或绝对定位 DOM（推荐 DOM，避免 `foreignObject` 在 Safari 的字体问题）。
+- [ ] **Step 2: 写 `LineageEdge.vue`（自定义边）**
 
-- [ ] **Step 3: 平移 / 缩放 / 适应**
+- `getSmoothStepPath` 取路径与 `labelX/labelY`；`stroke` 用 `var(--lineage-{kind})`；`UNRESOLVED` 加 `stroke-dasharray:4 3`。
+- 标签走 `<EdgeLabelRenderer>`（与 `OrchFlowEdge.vue` 一致），显示「任务名 v版本」（表级常驻）或「转换类型 · 字段 → 字段」（字段级仅悬停/高亮时显示）。
+- 命中区：在路径上叠一条透明 `stroke-width:14` 的 `path`，承接 `mouseenter` 与 `click`（vue-flow 的边点击即为选中，用于进入任务视图）。
+- 大图（`edges.length > 200`）时默认不渲染标签，交给悬停。
 
-`transform: translate(tx,ty) scale(s)`；`−/+/适应` 控件；`Ctrl/⌘+滚轮`缩放（`passive:false`）；拖拽空白平移（`pointerdown/move/up` + `setPointerCapture`）；拖动过 3px 才视为平移，不触发取消选中。
+- [ ] **Step 3: 写 `LineageCanvas.vue`（装配）**
 
-- [ ] **Step 4: 高亮、选中、空状态、截断提示**
+- `<VueFlow :nodes="flowNodes" :edges="flowEdges" :node-types="nodeTypes" :edge-types="edgeTypes" :min-zoom="0.4" :max-zoom="2" :nodes-draggable="false" :nodes-connectable="false" :edges-updatable="false" :delete-key-code="null">` + `<Background :gap="20" :size="1" />`；不挂 `MiniMap`。
+- `flowNodes` / `flowEdges` 由 `computed` 从 `graph` + `layoutNodes()` 生成：`position` 取布局结果，`sourceHandle/targetHandle` 取字段名（未解析取 `FIELD_ANY`）。
+- 视图/范围变化后 `nextTick(() => fitView({ padding: 0.15, maxZoom: 1, duration: 200 }))`；用户手动缩放/拖拽后不再强制 `fitView`。
+- 空状态、`truncated` 提示条、图例（随图中实际出现的 `kind` 动态生成）作为画布内的绝对定位浮层，`z-index` 高于 vue-flow 面板。
+- 选中高亮：`highlight` 集合驱动 `flowNodes[i].class` / `flowEdges[i].class`（`dim` / `hl`），**不修改 nodes/edges 数组本身**，避免 vue-flow 重算路径。
 
-- 字段选中：沿 `edges` 做字段级 BFS，高亮链路边与字段，其余 `.dim`（`opacity:.3`）。
-- 节点选中：只保留相关边，其余淡化，节点描边。
-- 双击节点 → emit `center`。
-- 空图：图标 + 「「对象名」暂无血缘数据」+ 说明 + 「前往处理任务」按钮 + 「刷新」文字按钮 + 元信息。
-- `graph.truncated` 时右上角常驻提示条「仅显示前 N 个关联对象，请缩小范围或切换到表级」。
-- 图例：字段级按图中实际出现的类型动态生成；表级显示「任务（名称 · 版本）」与「未解析（仅表级）」。
-- 键盘：节点/字段行 `Tab` 可聚焦、`Enter` 选中；`Escape` 退回对象视图。
-
-- [ ] **Step 5: 构建 + 视觉自检**
+- [ ] **Step 4: 构建 + 视觉自检**
 
 Run: `cd frontend && npm run build`
-然后本地起前端（`npm run dev`）+ 后端，用 Playwright 截图检查 1440 / 1180 / 900 三档：默认视图、字段高亮、表级任务标签、空状态、缩放。
+然后起前端（`npm run dev`）+ 后端，用 Playwright 截图检查 1440 / 1180 / 900 三档：默认视图、字段高亮、表级任务标签、空状态、缩放、`fitView` 后不变形。
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git add frontend/src/components/lineage/LineageCanvas.vue
-git commit -m "feat(lineage): 血缘画布（表级/字段级、范围、高亮、缩放、空状态）"
+git add frontend/src/components/lineage/LineageCanvas.vue frontend/src/components/lineage/LineageNode.vue frontend/src/components/lineage/LineageEdge.vue
+git commit -m "feat(lineage): 血缘画布（vue-flow 自定义节点/边、表级/字段级、范围、高亮、空状态）"
 ```
 
 ---
@@ -418,9 +431,15 @@ git commit -m "feat(lineage): 血缘画布（表级/字段级、范围、高亮�
 
 对象卡片（图标 + 中文名 + 表名）→ chips（数据源 / 模式 / 类型）→ 四统计（上游对象 / 下游对象 / 上游字段 / 下游字段）→ 非中心时「设为视图中心」→ 表级且有任务时「切换到字段级，查看字段来源与转换 →」→ 「关联任务」列表（任务名 + v版本 + 关系说明 + 转换类型分布小标签，点击进入任务视图）→ 底部只读说明。
 
-- [ ] **Step 2: 字段血缘**
+- [ ] **Step 2: 字段血缘（含「直接 / 全部」两档）**
 
-字段头（等宽字段名 + 类型 + PK 标 + 所属对象/表）→ 「上游来源」卡片列表（来源字段、转换标签、来源表 + 对象名、任务名 + 版本可点、`detail` 处理过程）→ 「下游去向」同构 → 无来源/无去向空块 → 存在未解析时警告块 → 底部说明。
+字段头（等宽字段名 + 类型 + PK 标 + 所属对象/表）→ 方向与深度控制：`上游 | 下游` × `直接 | 全部` 分段（默认「上游 · 直接」）→ 卡片列表 → 无来源/无去向空块 → 存在未解析时警告块 → 底部说明。
+
+- 「直接」：只渲染 `hops===1` 的行，即当前字段的直接上下游。
+- 「全部」：按 `hops` 升序、按层级分组（`第 1 跳`、`第 2 跳`…），链路尽头或遇未解析边即停；每行带层级徽标；超过 5 跳默认折叠「展开剩余 N 个」；接口返回 `truncated=true` 时顶部提示「仅显示前 200 条」。
+- 两档同源：切换「全部」时才以 `depth=all` 请求一次并缓存；切回「直接」直接用缓存里的 `hops===1` 子集，不重复请求。
+- 卡片内容：对端字段名（等宽）、转换类型标签、层级徽标、对端表名 + 对象名、任务名 + 版本（可点，进入任务视图）、`detail` 处理过程。
+- `stoppedByUnresolved=true` 时在「全部」列表末尾追加提示：「链路在「任务名」处中断：该任务用 SQL 脚本写入，字段映射未解析。」
 
 - [ ] **Step 3: 任务血缘**
 
@@ -428,7 +447,7 @@ git commit -m "feat(lineage): 血缘画布（表级/字段级、范围、高亮�
 
 - [ ] **Step 4: 详情按需加载与缓存**
 
-`selection.type==='field'` 时请求 `getFieldLineage`，`type==='task'` 时请求 `getTaskLineage`；结果放 `Map` 缓存（60s），切换中心对象时清空；加载中显示骨架，失败显示「读取失败」+ 重试。
+`selection.type==='field'` 时请求 `getFieldLineage(objectId, field, depth)`，`type==='task'` 时请求 `getTaskLineage`；结果按 `objectId|field|depth` 放 `Map` 缓存（60s），切换中心对象时清空；加载中显示骨架，失败显示「读取失败」+ 重试。
 
 - [ ] **Step 5: 构建并提交**
 
@@ -462,7 +481,8 @@ Expected: 日志出现 `Migrating schema "governance" to version "63"` 与 `Star
 Playwright：登录 → 数据资产 → 数据血缘 → 断言
 ①左侧出现「E2E 客户表」且带 `↑1 ↓1`；
 ②画布以该对象为中心，字段级出现 2 条边、颜色对应重命名/类型转换；
-③点 `phone` 字段，右侧显示来源 `customer_phone` 与任务「客户信息同步 v1」；
+③点 `phone` 字段，右侧显示来源 `customer_phone` 与任务「客户信息同步 v1」（默认「直接」档）；
+③-b 点「全部」档，若已有多跳链路则按层级分组列出并带跳数；链路仅有 2 跳时断言分组为「第 1 跳」单组，且不出现重复行；
 ④切表级，标签为「客户信息同步 v1」；
 ⑤点任务标签，右侧进入任务视图；
 ⑥搜索「商品」→ 空状态或未接入；
@@ -484,7 +504,7 @@ git commit -m "docs(lineage): 数据血缘模块设计与实施记录"
 
 ## Self-Review
 
-- **覆盖 spec**：菜单入口（Task 1/6）、四接口（Task 2–4）、画布与字段级/表级（Task 5/7）、详情三视图（Task 8）、空/错/截断/无权限状态（Task 6/7）、响应式（Task 7 Step 5）、验收标准逐条可在 Task 9 验证。
+- **覆盖 spec**：菜单入口（Task 1/6）、四接口（Task 2–4，含字段 `depth=1|all`）、画布与字段级/表级（Task 5/7）、详情三视图含「直接/全部」两档（Task 8）、空/错/截断/无权限状态（Task 6/7）、响应式（Task 7 Step 4）、验收标准逐条可在 Task 9 验证。
 - **占位符检查**：无 TBD；每个 Task 都有具体文件、接口签名、运行命令与预期结果。
 - **类型一致性**：`NodeKey.id()` 的 `sourceId:schema:table` 在 store、service、前端 `buildScene` 三处一致；`kind` 值域前后端同一份枚举。
-- **已知取舍**：前端无测试框架，布局算法用一次性 node 脚本验证（不提交）；血缘页面不引入 `@vue-flow`，避免额外依赖与字段级端口定制成本。
+- **已知取舍**：前端无测试框架，布局算法用一次性 node 脚本验证（不提交）；血缘画布复用 `@vue-flow/core`（已在编排器中使用），只把分层坐标交给纯函数计算，不为画布新增依赖。
