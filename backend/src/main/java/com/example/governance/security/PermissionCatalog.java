@@ -255,7 +255,6 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/data-objects/*/classifications/auto-detect", "data.classification.manage");
         route(routes, "GET", "/api/data-objects/*/classifications", "datasource.object.read");
         route(routes, "PUT", "/api/data-objects/*/classifications", "data.classification.manage");
-        route(routes, "GET", "/api/data-objects/*/lineage", "datasource.object.read");
         route(routes, "GET", "/api/data-objects/*", "datasource.object.read");
         route(routes, "GET", "/api/data-objects/*/preview", "datasource.object.preview");
         route(routes, "POST", "/api/data-objects/*/schema-preview", "datasource.object.publish_schema");
@@ -314,7 +313,6 @@ public final class PermissionCatalog {
         route(routes, "GET", "/api/tasks/*/runs", "workflow.task.read");
         route(routes, "POST", "/api/tasks/*/runs/*/retry", "workflow.task.retry");
         route(routes, "POST", "/api/tasks/*/stop", "workflow.task.execute");
-        route(routes, "GET", "/api/tasks/*/lineage", "workflow.task.read");
         route(routes, "GET", "/api/tasks/*/schedule", "workflow.task.read");
         route(routes, "PUT", "/api/tasks/*/schedule", "workflow.task.update");
         route(routes, "DELETE", "/api/tasks/*/schedule", "workflow.task.update");

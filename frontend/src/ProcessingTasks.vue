@@ -7,7 +7,6 @@ import { filterTasks, batchParts, flattenTree } from './processing-tasks.js'
 import * as api from './orch-api.js'
 import OrchestratorEditor from './OrchestratorEditor.vue'
 import OrchRunsDialog from './OrchRunsDialog.vue'
-import TaskLineageDialog from './components/workflow/TaskLineageDialog.vue'
 import RefreshIcon from './RefreshIcon.vue'
 import DirectoryPanelHeader from './DirectoryPanelHeader.vue'
 const can = inject('canPermission', () => false)
@@ -18,7 +17,7 @@ watch([directorySearch, directories, tree], async () => { await nextTick(); tree
 function filterDirectory(value, data) { return !value || data.name.toLowerCase().includes(value.toLowerCase()) }
 const view = ref('list'), editorTaskId = ref(null), editorRef = ref(null)
 const nameSearch = ref(''), nameFilter = ref(''), stateSearch = ref(''), stateFilter = ref('')
-const selected = ref([]), runsOpen = ref(false), runsTask = ref(null), lineageOpen = ref(false), lineageTask = ref(null)
+const selected = ref([]), runsOpen = ref(false), runsTask = ref(null)
 const createOpen = ref(false), createBusy = ref(false), createForm = ref({ name: '', directoryId: null, description: '' })
 const startOpen = ref(false), startTargets = ref([]), startDate = ref(new Date().toLocaleDateString('sv-SE')), batchBusy = ref(false)
 const filtered = computed(() => filterTasks(tasks.value, { directories: directories.value, directoryId: currentDirectory.value === 0 ? null : currentDirectory.value, name: nameFilter.value, runState: stateFilter.value }))
@@ -151,7 +150,6 @@ async function openCopy(row) {
 function editorBack() { view.value = 'list'; editorTaskId.value = null; loadAll() }
 function editorSaved() { loadTasks() }
 function openRuns(row) { runsTask.value = row; runsOpen.value = true }
-function openLineage(row) { lineageTask.value = row; lineageOpen.value = true }
 function openStart(targets) { startTargets.value = targets; startDate.value = new Date().toLocaleDateString('sv-SE'); startOpen.value = true }
 async function confirmStart() {
   if (batchBusy.value) return
@@ -260,14 +258,12 @@ onBeforeUnmount(() => {
               <el-button v-if="can('workflow.task.create')" link type="primary" @click="openCopy(scope.row)">复制</el-button>
               <el-button v-if="can('workflow.task.delete')" link type="danger" :disabled="scope.row.runState === 'RUNNING'" @click="removeTask(scope.row)">删除</el-button>
               <el-button v-if="can('workflow.task.read')" link type="primary" @click="openRuns(scope.row)">运行记录</el-button>
-              <el-button v-if="can('workflow.task.read')" link type="primary" @click="openLineage(scope.row)">血缘</el-button>
             </template></el-table-column>
           </el-table>
           <div class="pagination"><el-pagination v-model:current-page="paging.page.value" v-model:page-size="paging.pageSize.value" :total="paging.total.value" :page-sizes="[10,20,50]" layout="total, sizes, prev, pager, next"/></div>
         </div>
       </div>
       <OrchRunsDialog v-model:open="runsOpen" :task="runsTask" @changed="loadAll"/>
-      <TaskLineageDialog v-model:open="lineageOpen" :task="lineageTask"/>
       <el-dialog v-model="createOpen" title="新增编排任务" width="min(520px,95vw)">
         <el-form label-position="top">
           <el-form-item label="任务名称" required><el-input v-model="createForm.name" maxlength="160" placeholder="例如：订单增量同步"/></el-form-item>
