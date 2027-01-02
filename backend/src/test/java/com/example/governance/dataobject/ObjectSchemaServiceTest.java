@@ -63,32 +63,6 @@ class ObjectSchemaServiceTest {
   assertEquals(List.of(expected),store.findFieldClassifications(object));
   assertEquals("RECONCILED",jdbc.queryForObject("SELECT status FROM data_object_operations WHERE id=?",String.class,plan.operationId()));
  }
- @Test void schemaRebuildPrunesLineageOfRemovedFields() throws Exception {
-  jdbc.update("INSERT INTO data_sources(id,name,source_type,version_profile,host,port,database_name,username,password_cipher) VALUES (9889,'血缘清理源','POSTGRESQL','POSTGRESQL:general','localhost',5432,'db','test','cipher')");
-  long dir=store.createDirectory("血缘清理",null);var identity=new ObjectStore.Identity(9889,"db","PUBLIC","lineage_keep","TABLE");
-  var fields=List.of(new ObjectStore.Field(1,"phone","VARCHAR",20,null,"YES","NO",null),new ObjectStore.Field(2,"note","VARCHAR",50,null,"YES","NO",null));
-  var updated=List.of(new ObjectStore.Field(1,"phone","VARCHAR",25,null,"YES","NO",null));
-  long object=store.register(dir,identity,"血缘清理","",fields);
-  long upstream=store.register(dir,new ObjectStore.Identity(9889,"db","PUBLIC","src_table","TABLE"),"来源表","",List.of(new ObjectStore.Field(1,"ref","VARCHAR",20,null,"YES","NO",null)));
-  long downstream=store.register(dir,new ObjectStore.Identity(9889,"db","PUBLIC","dst_table","TABLE"),"下游表","",List.of(new ObjectStore.Field(1,"copy","VARCHAR",20,null,"YES","NO",null)));
-  jdbc.update("INSERT INTO data_object_field_lineage(source_object_id,source_field_name,target_object_id,target_field_name) VALUES (?,?,?,?),(?,?,?,?),(?,?,?,?)",upstream,"ref",object,"phone",upstream,"ref",object,"note",object,"note",downstream,"copy");
-  when(sources.find(9889)).thenReturn(Optional.of(new DataSourceDefinition("test","POSTGRESQL:general","localhost",5432,"db","test",null,Map.of())));
-  when(metadata.fields(identity)).thenReturn(fields,fields,updated,updated,updated);
-  var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource("jdbc:h2:mem:schema_lineage;DB_CLOSE_DELAY=-1","sa","");new JdbcTemplate(ds).execute("CREATE TABLE PUBLIC.\"lineage_keep\" (\"phone\" VARCHAR(20), \"note\" VARCHAR(50))");when(connections.get(9889)).thenReturn(ds);
-  var target=List.of(new ObjectDialect.Field("phone","VARCHAR",25,null,true,false));
-  var plan=schema.preview(object,new ObjectSchemaService.Request(target));
-  assertEquals("SUCCEEDED",schema.execute(plan.operationId()).status());
-  // 保留字段 phone 的血缘仍在；被删字段 note 的上游与下游边都已清理
-  assertEquals(List.of("phone"),jdbc.queryForList("SELECT target_field_name FROM data_object_field_lineage WHERE target_object_id=?",String.class,object));
-  assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM data_object_field_lineage WHERE source_object_id=? AND source_field_name='note'",Integer.class,object));
-  assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM data_object_field_lineage",Integer.class));
-  // 核对路径（acknowledge）同样清理：模拟再次出现已删字段 note 的中断现场
-  jdbc.update("INSERT INTO data_object_field_lineage(source_object_id,source_field_name,target_object_id,target_field_name) VALUES (?,?,?,?)",upstream,"ref",object,"note");
-  jdbc.update("UPDATE data_object_operations SET status='EXECUTING',active_identity=(SELECT identity_hash FROM data_objects WHERE id=?) WHERE id=?",object,plan.operationId());
-  assertEquals(updated,schema.inspect(plan.operationId()));
-  schema.acknowledge(plan.operationId());
-  assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM data_object_field_lineage WHERE target_object_id=? AND target_field_name='note'",Integer.class,object));
- }
  @Test void interruptedSchemaCanBeInspectedWithoutReexecution() throws Exception {
   jdbc.update("INSERT INTO data_sources(id,name,source_type,version_profile,host,port,database_name,username,password_cipher) VALUES (9891,'中断结构源','POSTGRESQL','POSTGRESQL:general','localhost',5432,'db','test','cipher')");
   long dir=store.createDirectory("中断结构",null);var identity=new ObjectStore.Identity(9891,"db","public","recover_test","TABLE");var fields=List.of(new ObjectStore.Field(1,"name","VARCHAR",20,null,"YES","NO",null));long object=store.register(dir,identity,"客户","",fields);

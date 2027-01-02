@@ -27,6 +27,3 @@ export function autoDetectClassifications(objectId) {
 export function getFieldLineage(objectId) {
   return objectRequest(`/api/data-objects/${objectId}/lineage`)
 }
-export function saveFieldLineage(objectId, fieldName, sources) {
-  return objectWrite(`/api/data-objects/${objectId}/lineage`, 'PUT', { fieldName, sources })
-}

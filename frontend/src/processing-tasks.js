@@ -51,3 +51,10 @@ export function flattenTree(nodes, parentId = null) {
   })
   return flat
 }
+
+/** 读取任务级字段血缘（来自已发布任务定义自动解析的结果）。 */
+export async function getTaskLineage(taskId) {
+  const response = await fetch(`/api/tasks/${taskId}/lineage`, { credentials: 'same-origin' })
+  if (!response.ok) throw new Error(response.status === 403 ? '当前账号没有相应权限' : '读取失败，请检查连接')
+  return response.json()
+}

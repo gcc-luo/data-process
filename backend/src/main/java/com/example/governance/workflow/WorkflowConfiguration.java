@@ -20,7 +20,7 @@ public class WorkflowConfiguration {
         catalog.replace(BUILTIN_COMPONENT_OWNER, catalog.snapshot(), "initial", OrchComponents.all());
         return catalog;
     }
-    @Bean TaskVersionStore taskVersionStore(JdbcTemplate jdbc, PlatformTransactionManager tx) { return new TaskVersionStore(jdbc, tx); }
+    @Bean TaskVersionStore taskVersionStore(JdbcTemplate jdbc, PlatformTransactionManager tx, com.example.governance.lineage.TaskLineageService lineage) { return new TaskVersionStore(jdbc, tx, lineage); }
     @Bean OrchDraftStore orchDraftStore(JdbcTemplate jdbc, PlatformTransactionManager tx) { return new OrchDraftStore(jdbc, tx); }
     @Bean TaskDirectoryStore taskDirectoryStore(JdbcTemplate jdbc, PlatformTransactionManager tx) { return new TaskDirectoryStore(jdbc, tx); }
     @Bean ExecutionDataSourceProvider executionDataSourceProvider(DataSourceStore sources, com.example.governance.assets.driver.ConnectionFactory factory) { return new ExecutionDataSourceProvider(sources, factory); }

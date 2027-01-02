@@ -63,18 +63,26 @@ public final class OrchDraftStore {
 
     /** Freeze the current draft as an immutable published version; revision re-checked under the task row lock. */
     public int publish(long taskId, long expectedRevision, String comment, String actor, TaskVersionStore tasks) {
-        Integer version = tx.execute(status -> {
+        // 冲突/校验失败不在事务回调内抛出：内层参与事务抛异常会把外层标记 rollback-only，导致控制器捕获后仍提交失败
+        record Outcome(Integer version, Long conflictRevision, String invalidMessage) {}
+        Outcome outcome = tx.execute(status -> {
             if (jdbc.queryForList("SELECT id FROM processing_tasks WHERE id=? FOR UPDATE", Long.class, taskId).isEmpty())
-                throw new IllegalArgumentException("任务不存在");
+                return new Outcome(null, null, "任务不存在");
             var rows = jdbc.query("SELECT revision,definition FROM task_drafts WHERE task_id=? FOR UPDATE",
                     (rs, row) -> new Object[]{rs.getLong(1), rs.getString(2)}, taskId);
-            if (rows.isEmpty()) throw new IllegalArgumentException("任务没有草稿");
+            if (rows.isEmpty()) return new Outcome(null, null, "任务没有草稿");
             long current = (Long) rows.get(0)[0];
-            if (current != expectedRevision) throw new RevisionConflictException(current);
-            return tasks.addVersion(taskId, (String) rows.get(0)[1], comment, actor);
+            if (current != expectedRevision) return new Outcome(null, current, null);
+            try {
+                return new Outcome(tasks.addVersion(taskId, (String) rows.get(0)[1], comment, actor), null, null);
+            } catch (IllegalArgumentException ex) {
+                return new Outcome(null, null, ex.getMessage() == null ? "Invalid task configuration" : ex.getMessage());
+            }
         });
-        if (version == null) throw new IllegalStateException("发布失败");
-        return version;
+        if (outcome == null) throw new IllegalStateException("发布失败");
+        if (outcome.conflictRevision() != null) throw new RevisionConflictException(outcome.conflictRevision());
+        if (outcome.invalidMessage() != null) throw new IllegalArgumentException(outcome.invalidMessage());
+        return outcome.version();
     }
 
     public List<VersionView> versions(long taskId) {

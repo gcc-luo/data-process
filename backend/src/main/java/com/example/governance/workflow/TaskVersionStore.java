@@ -14,7 +14,9 @@ public final class TaskVersionStore {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final ObjectMapper mapper = new ObjectMapper();
-    public TaskVersionStore(JdbcTemplate jdbc, PlatformTransactionManager manager) { this.jdbc = jdbc; this.transaction = new TransactionTemplate(manager); }
+    private final com.example.governance.lineage.TaskLineageService lineage;
+    public TaskVersionStore(JdbcTemplate jdbc, PlatformTransactionManager manager) { this(jdbc, manager, null); }
+    public TaskVersionStore(JdbcTemplate jdbc, PlatformTransactionManager manager, com.example.governance.lineage.TaskLineageService lineage) { this.jdbc = jdbc; this.transaction = new TransactionTemplate(manager); this.lineage = lineage; }
     public long create(String name, String type, String configuration) { return create(name, type, configuration, null, null); }
     public long create(String name, String type, String configuration, Long directoryId, String description) {
         if (name == null || name.isBlank() || name.length() > 160 || type == null || !Set.of("ORCH").contains(type)) throw new IllegalArgumentException("Invalid task");
@@ -46,6 +48,7 @@ public final class TaskVersionStore {
             int next = Math.addExact(versions.get(0), 1);
             jdbc.update("INSERT INTO processing_task_versions(task_id,version,configuration,comment,published_by,published_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)", taskId, next, configuration, comment, publishedBy);
             jdbc.update("UPDATE processing_tasks SET current_version=? WHERE id=?", next, taskId);
+            if (lineage != null) lineage.refresh(taskId, next, configuration);
             return next;
         });
     }
@@ -100,6 +103,7 @@ public final class TaskVersionStore {
             jdbc.update("DELETE FROM task_watermarks WHERE task_id=?", id);
             jdbc.update("DELETE FROM task_schedules WHERE task_id=?", id);
             jdbc.update("DELETE FROM processing_task_versions WHERE task_id=?", id);
+            if (lineage != null) lineage.deleteTask(id);
             jdbc.update("DELETE FROM processing_tasks WHERE id=?", id);
         });
     }
