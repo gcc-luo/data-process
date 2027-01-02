@@ -2,6 +2,7 @@ package com.example.governance.agent;
 
 import com.alibaba.cloud.ai.graph.RunnableConfig;
 import com.alibaba.cloud.ai.graph.checkpoint.Checkpoint;
+import com.example.governance.agent.manual.ManualLibrary;
 import com.example.governance.agent.runtime.AgentEventSink;
 import com.example.governance.agent.runtime.AgentExecutionEngine;
 import com.example.governance.agent.runtime.DynamicChatModelFactory;
@@ -198,7 +199,11 @@ class AgentExecutionEngineTest {
             }
         };
 
-        var registry = new AgentToolRegistry(List.of(readTool, writeTool, highRiskTool));
+        // 手册工具接入真实实现，让「读手册 → 内容进上下文」这条链路可以被断言
+        var manualTools = new com.example.governance.agent.tools.guide.ManualTools();
+        var manualLibrary = new ManualLibrary("", "/manual");
+        var registry = new AgentToolRegistry(List.of(readTool, writeTool, highRiskTool,
+                manualTools.manualReadTool(manualLibrary), manualTools.manualListTool(manualLibrary)));
         var router = new AgentDomainRouter(registry);
 
         ChatModel stubModel = new ChatModel() {
@@ -230,6 +235,7 @@ class AgentExecutionEngineTest {
                 auditLog,
                 objectMapper,
                 new AgentAttachmentStore(jdbc),
+                new ManualLibrary("", "/manual"),
                 tempDir.toString());
     }
 
@@ -811,9 +817,31 @@ class AgentExecutionEngineTest {
         assertNotNull(factory.resolveChatModel(visionId, true));
     }
 
+    /**
+     * 只有 VISION 模型时，默认对话模型也必须能解析出来。
+     *
+     * <p>VISION 模型本身即可对话，显式指定 ID 时一直被允许（resolveChatModel 的 usable 判定）。
+     * 但默认回退原先只查 CHAT，导致「手动能选、不指定就报没配模型」的不一致——
+     * 实际部署里只配一个多模态模型是很常见的情形，所以固化成断言。
+     */
     @Test
-    void imageOnlyMessageAutoNamesSessionFallback() throws Exception {
-        byte[] png = pngBytes(16, 16);
+    void visionOnlyModelServesAsDefaultChatModel() {
+        String key = Base64.getEncoder().encodeToString(new byte[32]);
+        AskDataModelStore modelStore = new AskDataModelStore(jdbc, txManager, new CredentialCipher(key));
+        modelStore.create(new SaveModelRequest(
+                "only-vision", "VISION", "CUSTOM", "https://example.com/v1", "vl-max",
+                "sk-vl", null, 0.2, 4096, 60, 6, 0.35, true), USER_A);
+        DynamicChatModelFactory factory = new DynamicChatModelFactory(modelStore);
+
+        assertNotNull(factory.resolveChatModel(null, false),
+                "只配 VISION 模型时，默认对话模型应回退到它");
+        assertTrue(factory.visionAvailable());
+        assertEquals("only-vision", factory.defaultVisionModelName());
+        assertTrue(factory.resolveMaxContextTokens(null, false) > 0);
+    }
+
+    @Test
+    void imageOnlyMessageAutoNamesSessionFallback() throws Exception {        byte[] png = pngBytes(16, 16);
         AgentSession session = sessionStore.create(USER_A, null, null, null);
         Path userDir = Files.createDirectories(tempDir.resolve(String.valueOf(USER_A)));
         Files.write(userDir.resolve("title.png"), png);
@@ -891,6 +919,120 @@ class AgentExecutionEngineTest {
                 .toolCalls(List.of(new AssistantMessage.ToolCall(callId, "function", toolName, argsJson)))
                 .build();
         return new ChatResponse(List.of(new Generation(assistant)));
+    }
+
+    /**
+     * 手册引导链路：系统提示词必须带上手册目录与「先查手册」的约束。
+     * 这是新人提问能被正确回答的前提，一旦插入位置写错就会静默失效，所以固化成断言。
+     */
+    @Test
+    void systemPromptIncludesManualCatalogAndGuideRule() {        AtomicReference<String> capturedSystem = new AtomicReference<>();
+        modelBehavior = prompt -> {
+            // 系统提示词由框架注入，可能是 SystemMessage 或拼进首条消息，这里按内容抓取
+            for (Message msg : prompt.getInstructions()) {
+                if (msg instanceof org.springframework.ai.chat.messages.SystemMessage) {
+                    capturedSystem.compareAndSet(null, msg.getText());
+                }
+            }
+            return textResponse("好的。");
+        };
+
+        AgentSession session = sessionStore.create(USER_A, "手册引导", null, null);
+        RecordingSink sink = new RecordingSink();
+        engine.startRun(session.id(), USER_A, "alice", "你好",
+                Set.of(PERM_COPILOT), Map.of(), List.of(), null, sink);
+        assertTrue(sink.awaitEvent("run_completed", 10), "运行应完成");
+
+        String system = capturedSystem.get();
+        assertNotNull(system, "系统提示词中应出现手册目录");
+        assertTrue(system.contains("guide/quickstart.md"), "应列出快速上手页");
+        assertTrue(system.contains("manual.read"), "应引导使用 manual.read");
+        assertTrue(system.contains("必须先调用 manual.read"), "应包含先查手册再作答的约束");
+        assertTrue(system.contains("与平台使用无关的问题"), "应说明无关问题不必读手册");
+    }
+
+    /**
+     * 手册工具在「怎么操作」类提问下必须可见：域路由要能命中 guide，
+     * 否则模型即使看到提示词也无法调用工具，新人提问会退回通用大模型套话。
+     */
+    @Test
+    void guideDomainRoutesManualToolForHowToQuestions() {
+        PlatformAgentTool manualRead = new com.example.governance.agent.tools.guide
+                .ManualTools().manualReadTool(new ManualLibrary("", "/manual"));
+        var registryWithManual = new AgentToolRegistry(java.util.List.of(manualRead));
+        var router = new AgentDomainRouter(registryWithManual);
+
+        List<PlatformAgentTool> routed = router.route(
+                "我不懂数据治理，你来给我介绍一下使用当前项目应该怎么操作。",
+                Set.of(PERM_COPILOT), null);
+        assertTrue(routed.stream().anyMatch(t -> "manual.read".equals(t.name())),
+                "新手提问应路由出 manual.read，实际：" + routed.stream().map(PlatformAgentTool::name).toList());
+
+        // 纯数据查询命中 assets 域，不应把手册工具塞进上下文（省 token、避免模型答非所问）
+        List<PlatformAgentTool> dataQuery = new AgentDomainRouter(registryWithManual)
+                .route("把这个月的数据源列表导出来", Set.of(PERM_COPILOT), null);
+        assertTrue(dataQuery.stream().noneMatch(t -> "manual.read".equals(t.name())),
+                "纯数据查询不应暴露手册工具，实际："
+                        + dataQuery.stream().map(PlatformAgentTool::name).toList());
+
+        // 混合提问：既有业务对象又有「怎么」，两个域都应命中
+        List<PlatformAgentTool> mixed = new AgentDomainRouter(registryWithManual)
+                .route("数据源怎么新增？", Set.of(PERM_COPILOT), null);
+        assertTrue(mixed.stream().anyMatch(t -> "manual.read".equals(t.name())),
+                "「数据源怎么新增」应同时命中 assets 与 guide 域");
+    }
+
+    /**
+     * 手册正文真的进到了模型上下文：模型读 guide/quickstart.md 后，
+     * 工具回执里必须出现手册里的真实菜单路径，而不是空壳或占位文本。
+     * 这条链路断了，助手就只能凭通用常识编造操作步骤。
+     */
+    @Test
+    void manualContentReachesModelContext() {
+        AtomicReference<String> toolPayload = new AtomicReference<>();
+        modelBehavior = prompt -> {
+            for (Message msg : prompt.getInstructions()) {
+                if (msg instanceof ToolResponseMessage trm) {
+                    for (ToolResponseMessage.ToolResponse resp : trm.getResponses()) {
+                        if ("manual.read".equals(resp.name())) {
+                            toolPayload.compareAndSet(null, String.valueOf(resp.responseData()));
+                        }
+                    }
+                }
+            }
+            if (toolPayload.get() != null) {
+                return textResponse("先登记数据源，再登记数据对象。");
+            }
+            return toolCallResponse("call-manual-read", "manual.read", "{\"file\":\"guide/quickstart.md\"}");
+        };
+
+        // 直接复用本测试类 setUp 中已装配好的引擎依赖，仅把手册工具换成真实实现
+        AgentSession session = sessionStore.create(USER_A, "手册内容", null, null);
+        RecordingSink sink = new RecordingSink();
+        engine.startRun(session.id(), USER_A, "alice",
+                "我不懂数据治理，你来给我介绍一下使用当前项目应该怎么操作。",
+                Set.of(PERM_COPILOT), Map.of(), List.of(), null, sink);
+        assertTrue(sink.awaitEvent("run_completed", 15), "运行应完成，事件：" + sink.eventNames());
+
+        String payload = toolPayload.get();
+        assertNotNull(payload, "模型应收到 manual.read 的工具回执");
+        assertTrue(payload.contains("快速上手"), "回执应包含页面标题");
+        assertTrue(payload.contains("/manual/guide/quickstart/"), "回执应包含可点击的手册链接");
+        assertTrue(payload.contains("数据资产"), "回执应包含手册里的真实菜单路径");
+    }
+
+    private static PlatformAgentTool placeholderProbeTool() {
+        return new PlatformAgentTool() {
+            @Override public String name() { return "assets.list_sources"; }
+            @Override public String domain() { return "core"; }
+            @Override public String description() { return "列出数据源"; }
+            @Override public String inputSchemaJson() { return "{\"type\":\"object\",\"properties\":{}}"; }
+            @Override public Set<String> requiredPermissions() { return Set.of(PERM_COPILOT); }
+            @Override public RiskLevel riskLevel() { return RiskLevel.READ; }
+            @Override public ToolResult execute(JsonNode args, AgentRunContext ctx) {
+                return ToolResult.ok("共 0 个数据源", Map.of("count", 0));
+            }
+        };
     }
 
     private static ChatResponse textResponse(String text) {

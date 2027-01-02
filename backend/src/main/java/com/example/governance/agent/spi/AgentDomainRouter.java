@@ -16,7 +16,10 @@ public class AgentDomainRouter {
     private static final Map<String, List<String>> DOMAIN_KEYWORDS = Map.of(
             "assets", List.of("字典", "数据源", "驱动", "对象", "物理表", "主数据", "excel", "csv", "导入"),
             "bi", List.of("大屏", "仪表板", "看板", "图表", "数据集", "主题", "柱状图", "折线图", "饼图", "发布"),
-            "system", List.of("用户", "角色", "部门", "权限", "菜单", "审计", "日志", "账号")
+            "system", List.of("用户", "角色", "部门", "权限", "菜单", "审计", "日志", "账号"),
+            // 手册域：面向不熟悉数据治理的新手，问「怎么用 / 在哪 / 什么步骤」时暴露 manual.read。
+            "guide", List.of("怎么", "如何", "怎样", "步骤", "入门", "新手", "小白", "不会", "教我",
+                    "介绍一下", "怎么操作", "在哪", "在哪里", "流程", "教程", "手册", "帮助", "上手")
     );
     private static final Set<String> KNOWN_DOMAINS;
 

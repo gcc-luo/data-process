@@ -14,6 +14,7 @@ import com.alibaba.cloud.ai.graph.agent.hook.toolcalllimit.ToolCallLimitHook;
 import com.alibaba.cloud.ai.graph.checkpoint.config.SaverConfig;
 import com.alibaba.cloud.ai.graph.streaming.StreamingOutput;
 import com.example.governance.agent.file.ImageInspectionService;
+import com.example.governance.agent.manual.ManualLibrary;
 import com.example.governance.agent.session.AgentAttachmentStore;
 import com.example.governance.agent.session.AgentMessageStore;
 import com.example.governance.agent.session.AgentPendingActionStore;
@@ -126,6 +127,7 @@ public class AgentExecutionEngine implements DisposableBean {
     private final AuditLog auditLog;
     private final ObjectMapper objectMapper;
     private final AgentAttachmentStore attachmentStore;
+    private final ManualLibrary manualLibrary;
     private final Path uploadBaseDir;
     private final ExecutorService executor;
     private final ScheduledExecutorService timeoutScheduler;
@@ -145,6 +147,7 @@ public class AgentExecutionEngine implements DisposableBean {
             AuditLog auditLog,
             ObjectMapper objectMapper,
             AgentAttachmentStore attachmentStore,
+            ManualLibrary manualLibrary,
             String uploadDir) {
         this.modelFactory = Objects.requireNonNull(modelFactory, "modelFactory");
         this.domainRouter = Objects.requireNonNull(domainRouter, "domainRouter");
@@ -158,6 +161,7 @@ public class AgentExecutionEngine implements DisposableBean {
         this.auditLog = Objects.requireNonNull(auditLog, "auditLog");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
         this.attachmentStore = Objects.requireNonNull(attachmentStore, "attachmentStore");
+        this.manualLibrary = Objects.requireNonNull(manualLibrary, "manualLibrary");
         this.uploadBaseDir = Path.of(uploadDir == null || uploadDir.isBlank() ? "./data/agent-uploads" : uploadDir)
                 .toAbsolutePath().normalize();
 
@@ -1621,15 +1625,45 @@ public class AgentExecutionEngine implements DisposableBean {
         return false;
     }
 
-    private static String buildSystemPrompt(Map<String, Object> pageContext) {
+    private String buildSystemPrompt(Map<String, Object> pageContext) {
         StringBuilder sb = new StringBuilder();
         sb.append("你是企业级数据治理平台的全局 AI 助手（Copilot）。请使用简洁、准确的中文回答用户问题。\n");
         sb.append("只允许调用已提供的工具，禁止捏造不存在的 ID、表名或执行结果。\n");
+        appendManualGuide(sb);
         appendRichAnswerGuide(sb);
         if (pageContext != null && !pageContext.isEmpty()) {
             sb.append("当前用户所在页面上下文：").append(pageContext).append('\n');
         }
         return sb.toString();
+    }
+
+    /**
+     * 手册引导约定与目录清单。
+     *
+     * <p>这里只注入「有什么、在哪」（约 440 token），不注入正文：绝大多数提问与操作手册无关，
+     * 每轮都塞进 2 万 token 的全文既慢又贵。由模型自己判断该读哪一页，再用 manual.read 按需取整页。
+     *
+     * <p>目录每次对话都重新生成，所以在挂外部手册目录的部署下，改完 md 下一轮对话即读到新内容。
+     */
+    private void appendManualGuide(StringBuilder sb) {
+        String catalog;
+        try {
+            catalog = manualLibrary.catalog();
+        } catch (RuntimeException e) {
+            log.warn("Failed to build manual catalog", e);
+            catalog = "";
+        }
+        if (catalog.isBlank()) {
+            return;
+        }
+        sb.append("\n关于平台怎么用（面向不熟悉数据治理的新手）：\n");
+        sb.append("- 遇到「这个功能怎么用」「在哪里操作」「步骤是什么」「我不懂数据治理，该怎么开始」这类问题时，"
+                + "必须先调用 manual.read 读取对应的手册页面，依据手册内容作答，不要凭通用常识泛泛而谈。\n");
+        sb.append("- 回答要写成可照做的有序步骤，保留手册里的真实菜单路径与按钮名称，不要改写或杜撰；"
+                + "手册没写的操作，明确说手册暂未覆盖，不要推测。\n");
+        sb.append("- 回答末尾用 Markdown 链接给出手册原文地址，例如 [查看手册](/manual/guide/quickstart/)。\n");
+        sb.append("- 与平台使用无关的问题（如查询业务数据、执行操作）不需要读手册，直接用工具处理。\n\n");
+        sb.append(catalog).append('\n');
     }
 
     /**
@@ -1672,6 +1706,7 @@ public class AgentExecutionEngine implements DisposableBean {
         sb.append("- 若已可直接回答，仅输出：{\"final\":\"<中文答复>\"}\n");
         sb.append("- final 字段值是完整中文答复（Markdown 文本）；如需展示指标、图表、表格或下一步选择，"
                 + "同样遵循下列富数据块规则，并在 JSON 字符串中把换行转义为 \\n。\n");
+        appendManualGuide(sb);
         appendRichAnswerGuide(sb);
         sb.append("可用工具列表：\n");
         for (PlatformAgentTool tool : routedTools) {

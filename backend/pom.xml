@@ -87,6 +87,13 @@
     <resources>
       <resource><directory>src/main/resources</directory></resource>
       <resource><directory>../frontend/dist</directory><targetPath>static</targetPath></resource>
+      <!-- 平台使用手册：与 VitePress 在线手册同源，供 AI 助手按需读取。 -->
+      <resource>
+        <directory>../website/docs/manual</directory>
+        <targetPath>manual</targetPath>
+        <includes><include>**/*.md</include></includes>
+        <filtering>false</filtering>
+      </resource>
     </resources>
     <plugins>
     <plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin>

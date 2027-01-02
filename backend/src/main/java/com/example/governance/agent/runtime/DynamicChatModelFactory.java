@@ -94,10 +94,32 @@ public class DynamicChatModelFactory {
                 }
             }
         }
-        runtime = modelStore.findDefaultRuntime(requiredType)
+        runtime = findDefaultRuntimeWithFallback(requiredType)
                 .orElseThrow(() -> new IllegalStateException(visionRequired ? NO_VISION_MODEL_MESSAGE : NO_MODEL_MESSAGE));
         viewOpt = modelStore.findView(runtime.id());
         return cachedModel(runtime, viewOpt);
+    }
+
+    /**
+     * 取默认模型，并在类型不匹配时做一次兜底。
+     *
+     * <p>背景：{@code VISION} 模型同时具备多模态与对话能力，因此显式指定 ID 时一直被允许当作
+     * 对话模型使用（见 {@code resolveChatModel} 的 usable 判定）。但默认回退原先只按单一类型查，
+     * 于是出现「手动能选、默认找不到」的不一致：库里只配了一个 VISION 模型时，
+     * 助手会报「尚未配置可用的对话模型」，而同样的模型手动指定却能正常对话。
+     *
+     * <p>这里让默认回退与显式指定的可用范围保持一致：
+     * <ul>
+     *   <li>需要对话模型时，先查 CHAT，查不到再退到 VISION；</li>
+     *   <li>需要多模态模型时必须严格是 VISION，不能退到纯 CHAT（纯文本模型无法读图）。</li>
+     * </ul>
+     */
+    private Optional<RuntimeModel> findDefaultRuntimeWithFallback(String requiredType) {
+        Optional<RuntimeModel> primary = modelStore.findDefaultRuntime(requiredType);
+        if (primary.isPresent() || !"CHAT".equalsIgnoreCase(requiredType)) {
+            return primary;
+        }
+        return modelStore.findDefaultRuntime("VISION");
     }
 
     private ChatModel cachedModel(RuntimeModel runtime, Optional<ModelView> viewOpt) {
@@ -131,7 +153,7 @@ public class DynamicChatModelFactory {
                     return Math.max(2048, modelStore.resolveRuntime(modelId).maxTokens() * 2);
                 }
             }
-            return modelStore.findDefaultRuntime(visionRequired ? "VISION" : "CHAT")
+            return findDefaultRuntimeWithFallback(visionRequired ? "VISION" : "CHAT")
                     .map(m -> Math.max(2048, m.maxTokens() * 2))
                     .orElse(8192);
         } catch (RuntimeException ex) {
@@ -147,7 +169,7 @@ public class DynamicChatModelFactory {
             return false;
         }
         try {
-            return modelStore.findDefaultRuntime("VISION").isPresent();
+            return findDefaultRuntimeWithFallback("VISION").isPresent();
         } catch (RuntimeException ex) {
             return false;
         }
@@ -158,7 +180,7 @@ public class DynamicChatModelFactory {
             return null;
         }
         try {
-            return modelStore.findDefaultRuntime("VISION").map(RuntimeModel::name).orElse(null);
+            return findDefaultRuntimeWithFallback("VISION").map(RuntimeModel::name).orElse(null);
         } catch (RuntimeException ex) {
             return null;
         }

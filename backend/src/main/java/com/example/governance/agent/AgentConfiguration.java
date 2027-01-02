@@ -1,6 +1,7 @@
 package com.example.governance.agent;
 
 import com.example.governance.agent.file.ExcelInspectionService;
+import com.example.governance.agent.manual.ManualLibrary;
 import com.example.governance.agent.runtime.AgentExecutionEngine;
 import com.example.governance.agent.runtime.DynamicChatModelFactory;
 import com.example.governance.agent.runtime.MysqlCheckpointSaver;
@@ -100,6 +101,7 @@ public class AgentConfiguration {
             AuditLog auditLog,
             ObjectMapper objectMapper,
             AgentAttachmentStore attachmentStore,
+            ManualLibrary manualLibrary,
             @Value("${governance.agent.upload-dir:./data/agent-uploads}") String uploadDir) {
         return new AgentExecutionEngine(
                 modelFactory,
@@ -114,6 +116,7 @@ public class AgentConfiguration {
                 auditLog,
                 objectMapper,
                 attachmentStore,
+                manualLibrary,
                 uploadDir);
     }
 }

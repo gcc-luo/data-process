@@ -11,6 +11,7 @@ WORKDIR /build/backend
 COPY backend/pom.xml ./
 COPY backend/src/ ./src/
 COPY --from=frontend /build/frontend/dist/ /build/frontend/dist/
+COPY website/docs/manual/ /build/website/docs/manual/
 RUN --mount=type=cache,target=/root/.m2 mvn -B -DskipTests package \
     && cp target/data-governance-*.jar /build/app.jar
 
