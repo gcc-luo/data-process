@@ -272,7 +272,23 @@ final class SqlSelectParser {
         return m.find();
     }
 
-    private static String stripLiteral(String sql) { return sql.replaceAll(STRING_LITERAL, "''"); }
+    /**
+     * 把字符串字面量的内容替换为空格，但保持长度不变。
+     *
+     * <p>关键字定位（{@link #keywordIndex}）在返回值上取下标，该下标随后用于截取**原始** SQL；
+     * 若替换成变长的 {@code ''}，含 {@code '%Y%m'} 这类字面量的 SQL 会整体错位，
+     * FROM 位置偏移导致来源表被解析成关键字本身。</p>
+     */
+    private static String stripLiteral(String sql) {
+        var masked = new StringBuilder(sql.length());
+        boolean quote = false;
+        for (int i = 0; i < sql.length(); i++) {
+            char c = sql.charAt(i);
+            if (c == '\'') { quote = !quote; masked.append(c); continue; }
+            masked.append(quote ? ' ' : c);
+        }
+        return masked.toString();
+    }
 
     private static int keywordIndex(String sql, String word, int from) {
         String masked = stripLiteral(sql);

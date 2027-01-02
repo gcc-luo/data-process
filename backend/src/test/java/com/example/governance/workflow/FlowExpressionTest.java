@@ -18,6 +18,18 @@ class FlowExpressionTest {
         assertEquals(new BigDecimal("30"), eval("price * qty", Map.of("price", new BigDecimal("10"), "qty", new BigDecimal("3"))));
     }
 
+    /**
+     * 回归：field-map 的 INTEGER 目标类型产出 Long，紧随其后的 transform.calc 曾因
+     * num() 只接受 BigDecimal 而抛「表达式类型错误: 期望数字, 实际 Long」，导致
+     * 「字段映射 → 计算」这一最常用组合必然失败。
+     */
+    @Test void arithmeticSupportsJdbcNumericTypes() {
+        assertEquals(new BigDecimal("150.00"), eval("ROUND(actual_qty_box / plan_qty_box * 100, 2)",
+                Map.of("actual_qty_box", 3000L, "plan_qty_box", 2000L)));
+        assertEquals(new BigDecimal("2"), eval("a + b", Map.of("a", 1, "b", 1)));
+        assertEquals(new BigDecimal("3.0"), eval("a + b", Map.of("a", 1.5, "b", 1.5)));
+    }
+
     @Test void comparisonsAndLogic() {
         assertEquals(Boolean.TRUE, eval("amount > 100 AND status = 'OK'", Map.of("amount", new BigDecimal("150"), "status", "OK")));
         assertEquals(Boolean.FALSE, eval("NOT true", Map.of()));

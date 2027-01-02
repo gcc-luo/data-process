@@ -6,6 +6,8 @@ import java.math.BigDecimal;
 
 /** Shared JDBC/JSON value conversion used by the Camel execution path. */
 public final class ValueConversion {
+    private static final java.util.regex.Pattern DATE_ONLY = java.util.regex.Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+
     private ValueConversion() {}
 
     public static Object convertType(Object value, String targetType) {
@@ -23,7 +25,12 @@ public final class ValueConversion {
             }
             case "DATETIME" -> {
                 if (value instanceof java.sql.Timestamp t) yield t;
+                // DATE 列只带日期不含时刻，LocalDateTime.parse 会失败，先提升为当日零点
+                if (value instanceof java.sql.Date d) yield new java.sql.Timestamp(d.toLocalDate().atStartOfDay().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
+                if (value instanceof java.time.LocalDate ld) yield java.sql.Timestamp.valueOf(ld.atStartOfDay());
                 String s = String.valueOf(value).trim().replace(' ', 'T');
+                // 上游 source 已把 DATE 转成字符串（"2026-02-01"），只有日期时补齐零点
+                if (DATE_ONLY.matcher(s).matches()) yield java.sql.Timestamp.valueOf(java.time.LocalDate.parse(s).atStartOfDay());
                 try { yield java.sql.Timestamp.valueOf(java.time.LocalDateTime.parse(s)); }
                 catch (java.time.format.DateTimeParseException ex) { yield java.sql.Timestamp.from(java.time.OffsetDateTime.parse(s).toInstant()); }
             }

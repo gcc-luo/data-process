@@ -245,23 +245,24 @@ public final class CamelRouteExecutor implements TaskExecutor {
 
         } catch (Exception e) {
             String failedNode = routeBuilder.failureNode();
+            String detail = OrchRouteBuilder.rootMessage(e);
             if (context.sinks() != null) {
-                context.sinks().log().log("ERROR", "执行失败" + (failedNode == null ? "" : "（节点 " + failedNode + "）") + "：" + e.getMessage());
+                context.sinks().log().log("ERROR", "执行失败" + (failedNode == null ? "" : "（节点 " + failedNode + "）") + "：" + detail);
                 if (failedNode != null) {
-                    context.sinks().logFor(failedNode).log("ERROR", "节点 " + failedNode + " 失败: " + e.getMessage());
+                    context.sinks().logFor(failedNode).log("ERROR", "节点 " + failedNode + " 失败: " + detail);
                 }
             }
             // 路由失败时，所有正在运行的节点不能保留 RUNNING。
             if (nodeStatesStarted && context.nodeSink() != null) {
                 for (var node : definition.nodes) {
                     int attempt = sourceRetry != null && node.id().equals(retrySource.id()) ? sourceRetry.attempt() : 1;
-                    context.nodeSink().failure(node.id(), attempt, e.getMessage(), System.currentTimeMillis() - startTime);
+                    context.nodeSink().failure(node.id(), attempt, detail, System.currentTimeMillis() - startTime);
                 }
             }
             // 构建失败状态
             for (var node : definition.nodes) {
                 states.add(new ExecutionResult.NodeState(
-                    node.id(), "FAILED", 0, 0, 0, 0, e.getMessage()
+                    node.id(), "FAILED", 0, 0, 0, 0, detail
                 ));
             }
             throw e;

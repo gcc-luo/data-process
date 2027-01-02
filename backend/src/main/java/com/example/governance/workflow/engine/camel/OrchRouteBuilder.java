@@ -598,7 +598,24 @@ public class OrchRouteBuilder extends RouteBuilder {
     /** 返回当前图不能被 Camel 路由编译的具体原因；可编译时返回 null。 */
     public String unsupportedGraphReason() {
         try { if (analyzeBranch() != null) return null; analyzeChain(); return null; }
-        catch (RuntimeException ex) { return ex.getMessage(); }
+        catch (RuntimeException ex) { return rootMessage(ex); }
+    }
+
+    /**
+     * 取最内侧异常文本。Camel 把节点内异常包成
+     * "Exception occurred during execution on the exchange: ..."，原始原因在 cause 链末尾，
+     * 只用 getMessage() 会丢掉唯一可定位的信息。
+     */
+    public static String rootMessage(Throwable error) {
+        if (error == null) return null;
+        String message = error.getMessage();
+        for (Throwable cause = error.getCause(); cause != null && cause != cause.getCause(); cause = cause.getCause()) {
+            String next = cause.getMessage();
+            if (next != null && !next.isBlank()) message = next;
+            else if (message == null || message.isBlank()) message = next;
+        }
+        if (message == null || message.isBlank()) return error.getClass().getSimpleName();
+        return message;
     }
 
     /** Supports one branch that reconverges at one merge and one transactional sink. */

@@ -246,8 +246,10 @@ public final class FlowExpression {
             default -> y.signum() == 0 ? null : x.divide(y, MathContext.DECIMAL64);
         };
     }
+    /** NUMBER 语义覆盖所有 JDBC/JSON 数值类型：字段映射为 INTEGER 时得到 Long，不能只认 BigDecimal。 */
     private static BigDecimal num(Object v) {
         if (v instanceof BigDecimal d) return d;
+        if (v instanceof Number n) return new BigDecimal(n.toString());
         throw new IllegalArgumentException("表达式类型错误: 期望数字, 实际 " + v.getClass().getSimpleName());
     }
     private static String str(Object v) {

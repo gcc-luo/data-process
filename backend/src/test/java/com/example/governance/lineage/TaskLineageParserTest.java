@@ -202,4 +202,23 @@ class TaskLineageParserTest {
                 ],"edges":[{"id":"e1","from":"n_src","to":"n_sink"}]}""");
         assertTrue(TaskLineageParser.parse(definition, columns(Map.of())).isEmpty());
     }
+
+    /** 回归：字符串字面量曾以变长方式屏蔽，导致 FROM 下标错位、来源表被解析成关键字。 */
+    @Test
+    void sqlWithStringLiteralsKeepsSourceTableAndAliasesIntact() {
+        var definition = def("""
+                {"schemaVersion":1,"variables":[],"nodes":[
+                  {"id":"n_sql","component":"transform.sql","name":"SQL","enabled":true,"config":{"sourceId":1,"sqlMode":"SELECT","sql":"SELECT DATE_FORMAT(etl_date,'%Y%m') AS stat_month, ROUND(AVG(yield_per_mu),2) AS avg_yield_per_mu, SUM(CASE WHEN flag='Y' THEN 1 ELSE 0 END) AS flag_count FROM dwd_yly_planting_detail GROUP BY DATE_FORMAT(etl_date,'%Y%m')"}},
+                  {"id":"n_sink","component":"sink.mysql","name":"写入","enabled":true,"config":{"sourceId":1,"table":"dws_yly_region_month"}}
+                ],"edges":[{"id":"e1","from":"n_sql","to":"n_sink"}]}""");
+        var edges = TaskLineageParser.parse(definition, columns(Map.of()));
+        assertTrue(edges.stream().allMatch(e -> "dwd_yly_planting_detail".equals(e.sourceTable())),
+                "来源表解析错误: " + edges.stream().map(TaskLineageParser.Edge::sourceTable).toList());
+        var byTarget = edges.stream().collect(java.util.stream.Collectors.toMap(TaskLineageParser.Edge::targetField, e -> e));
+        assertEquals(java.util.List.of("stat_month", "avg_yield_per_mu", "flag_count"), java.util.List.copyOf(byTarget.keySet()));
+        assertEquals("etl_date", byTarget.get("stat_month").sourceField());
+        assertEquals("yield_per_mu", byTarget.get("avg_yield_per_mu").sourceField());
+        assertEquals("flag", byTarget.get("flag_count").sourceField());
+        assertTrue(edges.stream().allMatch(TaskLineageParser.Edge::resolved));
+    }
 }
