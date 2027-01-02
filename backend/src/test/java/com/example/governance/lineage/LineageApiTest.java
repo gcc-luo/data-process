@@ -87,6 +87,7 @@ class LineageApiTest {
         mvc.perform(get("/api/lineage/objects").session(session)).andExpect(status().isForbidden());
         mvc.perform(get("/api/lineage/graph?objectId=" + customerObjectId).session(session)).andExpect(status().isForbidden());
         mvc.perform(get("/api/lineage/tasks/" + taskId).session(session)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/lineage/impact?objectId=" + customerObjectId).session(session)).andExpect(status().isForbidden());
     }
 
     @Test void graphReturnsNodesAndEdgesForTheCentre() throws Exception {
@@ -186,6 +187,71 @@ class LineageApiTest {
                 .andExpect(jsonPath("$.edges.length()").value(2))
                 .andExpect(jsonPath("$.edges[0].from.table").exists())
                 .andExpect(jsonPath("$.edges[?(@.fromField=='customer_phone')].kind").value("RENAME"));
+    }
+
+    @Test void impactReturnsFullReachabilityWithKindsAndPath() throws Exception {
+        var session = login();
+        grant("data.lineage.read");
+        mvc.perform(get("/api/lineage/impact?objectId=" + orderObjectId + "&direction=down&maxDepth=all&level=table").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.objectId").value(orderObjectId))
+                .andExpect(jsonPath("$.objectName").value("E2E 订单表"))
+                .andExpect(jsonPath("$.level").value("table"))
+                .andExpect(jsonPath("$.direction").value("down"))
+                .andExpect(jsonPath("$.maxDepth").value("all"))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.truncated").value(false))
+                .andExpect(jsonPath("$.taskCount").value(1))
+                .andExpect(jsonPath("$.unresolvedCount").value(0))
+                .andExpect(jsonPath("$.rows[0].hops").value(1))
+                .andExpect(jsonPath("$.rows[0].node.name").value("E2E 客户表"))
+                .andExpect(jsonPath("$.rows[0].path").value("e2e_orders → e2e_customers"))
+                .andExpect(jsonPath("$.rows[0].kinds.DIRECT").value(1))
+                .andExpect(jsonPath("$.rows[0].kinds.RENAME").value(1))
+                .andExpect(jsonPath("$.rows[0].pathCount").value(2));
+        // 字段级带字段名与完整路径
+        mvc.perform(get("/api/lineage/impact?objectId=" + orderObjectId + "&field=customer_phone&level=field").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.field").value("customer_phone"))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.rows[0].field").value("phone"))
+                .andExpect(jsonPath("$.rows[0].path").value("e2e_orders.customer_phone → e2e_customers.phone"));
+        // kinds 过滤在遍历中生效
+        mvc.perform(get("/api/lineage/impact?objectId=" + orderObjectId + "&kinds=CAST").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test void impactHonoursLimitDepthAndKeyword() throws Exception {
+        var session = login();
+        grant("data.lineage.read");
+        mvc.perform(get("/api/lineage/impact?objectId=" + orderObjectId + "&limit=1").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows.length()").value(1));
+        mvc.perform(get("/api/lineage/impact?objectId=" + orderObjectId + "&maxDepth=1").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.maxDepth").value("1"));
+        mvc.perform(get("/api/lineage/impact?objectId=" + orderObjectId + "&keyword=不存在").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0))
+                .andExpect(jsonPath("$.rows.length()").value(0));
+    }
+
+    @Test void impactRejectsBadArgumentsAndUnknownObject() throws Exception {
+        var session = login();
+        grant("data.lineage.read");
+        mvc.perform(get("/api/lineage/impact?objectId=" + orderObjectId + "&direction=sideways").session(session))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").exists());
+        mvc.perform(get("/api/lineage/impact?objectId=" + orderObjectId + "&level=row").session(session))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/lineage/impact?objectId=" + orderObjectId + "&maxDepth=9").session(session))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/lineage/impact?objectId=" + orderObjectId + "&kinds=NOPE").session(session))
+                .andExpect(status().isBadRequest());
+        // 字段级必须给字段
+        mvc.perform(get("/api/lineage/impact?objectId=" + orderObjectId + "&level=field").session(session))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/lineage/impact?objectId=999999").session(session)).andExpect(status().isNotFound());
     }
 
     @Test void writesAreNotExposedAtAll() throws Exception {

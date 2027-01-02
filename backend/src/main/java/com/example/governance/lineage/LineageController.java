@@ -22,8 +22,12 @@ public class LineageController {
     private static final Set<String> LEVELS = Set.of("field", "table");
 
     private final LineageGraphService graph;
+    private final ImpactAnalysisService impact;
 
-    public LineageController(LineageGraphService graph) { this.graph = graph; }
+    public LineageController(LineageGraphService graph, ImpactAnalysisService impact) {
+        this.graph = graph;
+        this.impact = impact;
+    }
 
     @GetMapping("/api/lineage/objects")
     public List<LineageGraphService.ObjectView> objects(@RequestParam(defaultValue = "") String keyword,
@@ -58,6 +62,26 @@ public class LineageController {
         return view;
     }
 
+    /**
+     * 影响分析：全量可达清单。
+     *
+     * <p>{@code kinds} 用逗号分隔（空 = 全部）；{@code maxDepth} 支持 1–8 或 all；
+     * {@code limit} 夹在 1..10000，服务端始终返回真实 {@code total} 与 {@code truncated}。</p>
+     */
+    @GetMapping("/api/lineage/impact")
+    public ImpactAnalysisService.ImpactView impact(@RequestParam long objectId,
+                                                   @RequestParam(required = false) String field,
+                                                   @RequestParam(defaultValue = "down") String direction,
+                                                   @RequestParam(defaultValue = "all") String maxDepth,
+                                                   @RequestParam(required = false) List<String> kinds,
+                                                   @RequestParam(defaultValue = "table") String level,
+                                                   @RequestParam(defaultValue = "") String keyword,
+                                                   @RequestParam(defaultValue = "10000") int limit) {
+        var view = impact.analyze(objectId, field, direction, maxDepth, kinds, level, keyword, limit);
+        if (view == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "数据对象不存在");
+        return view;
+    }
+
     /** 画布只开放 1 / 2 / all：更深的展开由「影响分析」承担，避免画布被拉成一张蛛网。 */
     private static String graphDepth(String depth) {
         String value = normalize(depth);
@@ -81,5 +105,12 @@ public class LineageController {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public java.util.Map<String, String> invalid(IllegalArgumentException ex) {
         return java.util.Map.of("error", ex.getMessage() == null ? "请求参数不合法" : ex.getMessage());
+    }
+
+    /** 规模保护：单对象关联边过多时不硬算，给用户可执行的建议。 */
+    @ExceptionHandler(IllegalStateException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public java.util.Map<String, String> tooLarge(IllegalStateException ex) {
+        return java.util.Map.of("error", ex.getMessage() == null ? "分析范围过大" : ex.getMessage());
     }
 }
