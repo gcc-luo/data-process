@@ -44,8 +44,8 @@ class OrganizationNavigationTest {
         var biRoot = rows.stream().filter(menu -> menu.parentId() == null && "bi".equals(menu.component())).findFirst().orElseThrow();
         assertEquals("数据大屏", biRoot.name());
         var components = components(f, "admin");
-        assertEquals(27, components.size());
-        assertTrue(components.containsAll(List.of("home", "assets", "assets/sources", "assets/drivers", "assets/dictionary", "assets/objects", "processing", "processing/tasks", "services", "services/manage", "services/spaces", "bi", "bi/dashboards", "bi/datasets", "bi/screens", "askdata", "askdata/chat", "askdata/knowledge", "askdata/models", "askdata/logs", "system/departments", "system/roles", "system/users", "system/menus", "system/permissions", "system/audit")));
+        assertEquals(28, components.size());
+        assertTrue(components.containsAll(List.of("home", "assets", "assets/sources", "assets/drivers", "assets/dictionary", "assets/objects", "assets/lineage", "processing", "processing/tasks", "services", "services/manage", "services/spaces", "bi", "bi/dashboards", "bi/datasets", "bi/screens", "askdata", "askdata/chat", "askdata/knowledge", "askdata/models", "askdata/logs", "system/departments", "system/roles", "system/users", "system/menus", "system/permissions", "system/audit")));
         assertFalse(components.contains("assets/datasets"));
     }
 

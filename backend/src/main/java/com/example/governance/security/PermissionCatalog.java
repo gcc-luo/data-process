@@ -34,6 +34,7 @@ public final class PermissionCatalog {
             case "assets/dictionary" -> "datasource.dictionary";
             case "assets/objects" -> "datasource.object";
             case "assets/master-data" -> "datasource.master_data";
+            case "assets/lineage" -> "data.lineage";
             case "processing/tasks" -> "workflow.task";
             case "services", "services/manage" -> "service.definition";
             case "services/spaces" -> "service.space";
@@ -50,9 +51,10 @@ public final class PermissionCatalog {
 
     public static Set<String> modulesForComponent(String component) {
         return switch (component == null ? "" : component) {
-            case "assets" -> Set.of("datasource.source", "datasource.driver", "datasource.dictionary", "datasource.object", "datasource.object_directory", "datasource.master_data");
+            case "assets" -> Set.of("datasource.source", "datasource.driver", "datasource.dictionary", "datasource.object", "datasource.object_directory", "datasource.master_data", "data.lineage");
             case "assets/objects" -> Set.of("datasource.object", "datasource.object_directory");
             case "assets/master-data" -> Set.of("datasource.master_data");
+            case "assets/lineage" -> Set.of("data.lineage");
             case "services" -> Set.of("service.definition", "service.space");
             case "services/manage" -> Set.of("service.definition");
             case "services/spaces" -> Set.of("service.space");
@@ -183,6 +185,7 @@ public final class PermissionCatalog {
         add(values, "agent.copilot", "AI 助手", "使用", "打开全局 AI 助手并进行对话、上传文件与调用本人有权限的工具");
         add(values, "data.classification", "数据分级", "管理", "配置字段敏感级别与脱敏策略");
         add(values, "data.mask", "数据脱敏", "查看明文", "查看敏感字段明文");
+        add(values, "data.lineage", "数据血缘", "查看", "查看数据对象与任务的字段级血缘");
         return List.copyOf(values);
     }
 
@@ -271,6 +274,8 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/data-object-operations/*/recover", "datasource.object.create_table");
         route(routes, "POST", "/api/data-object-operations/*/resolve-absent", "datasource.object.create_table");
         route(routes, "DELETE", "/api/data-object-operations/*", "datasource.object.create_table");
+
+        route(routes, "GET", "/api/lineage/**", "data.lineage.read");
 
         route(routes, "GET", "/api/master-data/tree", "datasource.master_data.read");
         route(routes, "GET", "/api/master-data/objects/*/template", "datasource.master_data.import");
