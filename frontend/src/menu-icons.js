@@ -33,6 +33,7 @@ export const menuIconPaths = Object.freeze({
   askdataKnowledge: 'M5 4.5A2.5 2.5 0 0 1 7.5 2H19v17H7.5A2.5 2.5 0 0 0 5 21Zm0 16V4.5M9 7h6M9 11h7M9 15h5',
   askdataModel: 'M9 4h6v4H9zM5 10h14v9H5zM9 14h.01M15 14h.01M12 8v2',
   askdataLog: 'M6 4h12v16H6zM9 8h6M9 12h6M9 16h4',
+  lineage: 'M5 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0-1v6a3 3 0 0 0 3 3h8a3 3 0 0 1 3 3v1M19 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0-1v4M5 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm2-1h6a3 3 0 0 0 3-3V9',
 })
 
 const labels = {
@@ -70,6 +71,7 @@ const labels = {
   askdataKnowledge: '知识库',
   askdataModel: '模型管理',
   askdataLog: '问答日志',
+  lineage: '数据血缘',
 }
 
 export const menuIconOptions = Object.entries(menuIconPaths).map(([key, path]) => ({ key, path, label: labels[key] || key }))

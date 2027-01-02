@@ -8,6 +8,7 @@ import HomeOverview from './HomeOverview.vue'
 import DataSources from './DataSources.vue'
 import DataDictionary from './DataDictionary.vue'
 import DataObjects from './DataObjects.vue'
+import DataLineage from './DataLineage.vue'
 import MasterData from './MasterData.vue'
 import ProcessingTasks from './ProcessingTasks.vue'
 import Organization from './Organization.vue'
@@ -203,6 +204,8 @@ const AGENT_NAV_MAP = {
   objects: { section: 'assets', child: 'objects' },
   'data-objects': { section: 'assets', child: 'objects' },
   'master-data': { section: 'assets', child: 'master-data' },
+  lineage: { section: 'assets', child: 'lineage' },
+  'data-lineage': { section: 'assets', child: 'lineage' },
   'bi-screens': { section: 'bi', child: 'screens' },
   'bi-screen': { section: 'bi', child: 'screens' },
   screens: { section: 'bi', child: 'screens' },
@@ -477,7 +480,7 @@ onMounted(async () => {
           <div class="breadcrumbs"><span>工作空间</span><span class="slash">/</span><strong>{{ sectionLabel }}</strong><template v-if="sectionChildren.length"><span class="slash">/</span><strong>{{ activeChildLabel }}</strong></template></div>
         </div>
         <div v-if="section === 'home'" class="content"><HomeOverview @navigate="navigateToTarget" /></div>
-        <div v-else-if="section === 'assets'" class="content"><DataDictionary v-if="groupPages.assets === 'dictionary'" /><DataObjects v-else-if="groupPages.assets === 'objects'" /><MasterData v-else-if="groupPages.assets === 'master-data'" /><DataSources v-else :view="groupPages.assets || 'sources'" /></div>
+        <div v-else-if="section === 'assets'" class="content"><DataDictionary v-if="groupPages.assets === 'dictionary'" /><DataObjects v-else-if="groupPages.assets === 'objects'" /><DataLineage v-else-if="groupPages.assets === 'lineage'" /><MasterData v-else-if="groupPages.assets === 'master-data'" /><DataSources v-else :view="groupPages.assets || 'sources'" /></div>
         <div v-else-if="section === 'processing'" class="content"><ProcessingTasks ref="processingTasks" :view="groupPages.processing || 'tasks'" /></div>
         <div v-else-if="section === 'system'" class="content"><Organization :view="groupPages.system || 'departments'" @navigation-updated="loadSession" /></div>
         <div v-else-if="section === 'services'" class="content"><Services :view="groupPages.services || 'manage'" /></div>
