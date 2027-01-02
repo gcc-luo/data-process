@@ -72,6 +72,18 @@
   --el-border-radius-base: 6px;
   --el-font-size-base: var(--ui-common-size);
   --el-box-shadow-lighter: var(--shadow-card);
+
+  /* Lineage transform palette — 转换类型的唯一颜色来源，组件里不得硬编码 */
+  --lineage-direct: #A3B3C9;
+  --lineage-rename: #4A8FF5;
+  --lineage-cast: #8B6FE8;
+  --lineage-calc: #19A0BC;
+  --lineage-clean: #2EA77C;
+  --lineage-mask: #DB9835;
+  --lineage-unresolved: #D97706;
+  --lineage-canvas-bg: #FBFCFE;
+  --lineage-node-bg: #FFFFFF;
+  --lineage-node-border: #E2E8F2;
 }
 
 @media (max-width: 650px) {
