@@ -17,7 +17,7 @@ const props = defineProps({
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' }
 })
-const emit = defineEmits(['back', 'center', 'select-task', 'request-field-depth'])
+const emit = defineEmits(['back', 'center', 'select-task', 'request-field-depth', 'analyze-impact'])
 
 const direction = ref('up')
 const fieldDepth = ref('1')
@@ -227,6 +227,11 @@ function tableLine(value) {
             </div>
           </template>
           <p class="detail-foot">字段链路来自任务定义中的字段映射、计算与清洗规则。</p>
+          <div class="detail-actions">
+            <el-button link type="primary" size="small" @click="emit('analyze-impact', { objectId: node?.objectId, field: fieldDetail.field, level: 'field' })">
+              查看该字段的影响分析
+            </el-button>
+          </div>
         </template>
       </template>
 
@@ -252,6 +257,9 @@ function tableLine(value) {
 
           <div class="detail-actions">
             <el-button v-if="node.objectId != null && node.id !== centerId" size="small" @click="centerOnNode">设为视图中心</el-button>
+            <el-button v-if="node.objectId != null" link type="primary" size="small" @click="emit('analyze-impact', { objectId: node.objectId, field: null, level: 'table' })">
+              分析下游影响
+            </el-button>
           </div>
 
           <section v-if="relatedTasks.length" class="detail-group">

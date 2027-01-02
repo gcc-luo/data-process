@@ -1,12 +1,11 @@
 <script setup>
-import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import RefreshIcon from './RefreshIcon.vue'
 import LineageRail from './components/lineage/LineageRail.vue'
 import LineageCanvas from './components/lineage/LineageCanvas.vue'
 import LineageDetail from './components/lineage/LineageDetail.vue'
+import ImpactAnalysis from './components/lineage/ImpactAnalysis.vue'
 import { getFieldLineage, getLineageGraph, getLineageObjects, getTaskLineage } from './lineage-api.js'
-
-const can = inject('canPermission', () => true)
 
 const objects = ref([])
 const objectsLoading = ref(false)
@@ -23,6 +22,15 @@ const fieldDetail = ref(null)
 const taskDetail = ref(null)
 const detailLoading = ref(false)
 const detailError = ref('')
+
+/**
+ * 页面级两个工作视图：画布看形状、影响分析要全量。
+ * 用 v-show 而不是 v-if：切回来时保留各自的滚动位置、条件与已加载结果。
+ */
+const activeView = ref('canvas')
+/** 从画布带进影响分析的字段与维度（字段入口才带字段）。 */
+const impactField = ref('')
+const impactLevel = ref('table')
 
 /** 请求序号：切换中心/视图/范围时旧响应必须丢弃，否则画布会闪回上一次的图。 */
 let graphSeq = 0
@@ -194,6 +202,40 @@ function requestFieldDepth(nextDepth) {
   void loadDetail()
 }
 
+/** 影响分析左侧条件区展示的分析对象：当前中心对象在清单里的那一行。 */
+const centerObject = computed(() => objects.value.find(item => item.objectId === center.value) || null)
+
+/** 画布 → 影响分析：带上对象与（可选的）字段，维度跟着走。 */
+function openImpact({ field = '', level: nextLevel = null } = {}) {
+  impactField.value = field || ''
+  impactLevel.value = nextLevel === 'field' ? 'field' : 'table'
+  if (nextLevel) level.value = impactLevel.value
+  activeView.value = 'impact'
+}
+
+/** 影响分析 → 画布：把该行对象设为中心、范围收成 1 层，方便看清它的直接上下游。 */
+function openInCanvas({ objectId, level: rowLevel }) {
+  if (objectId == null) return
+  center.value = objectId
+  depth.value = '1'
+  level.value = rowLevel === 'field' ? 'field' : 'table'
+  selection.value = { type: 'node' }
+  impactField.value = ''
+  activeView.value = 'canvas'
+}
+
+/** 影响分析要换对象：回到画布视图让用户从左侧清单里挑（左栏只在画布视图可见）。 */
+function changeImpactObject() {
+  activeView.value = 'canvas'
+}
+
+/** 手动切 tab：不继承上一次带过来的字段，避免「字段级」被悄悄重置成别的字段。 */
+function setView(next) {
+  if (activeView.value === next) return
+  if (next === 'impact') impactField.value = ''
+  activeView.value = next
+}
+
 watch(center, () => { void loadGraph() })
 watch([level, depth], () => { void loadGraph() })
 
@@ -222,12 +264,30 @@ onBeforeUnmount(() => {
           <div class="lineage-heading-title">
             <h2>数据血缘</h2>
             <span class="lineage-readonly">只读</span>
+            <div class="lineage-views" role="tablist" aria-label="血缘工作视图">
+              <button
+                type="button"
+                role="tab"
+                class="lineage-view"
+                :class="{ 'is-active': activeView === 'canvas' }"
+                :aria-selected="activeView === 'canvas'"
+                @click="setView('canvas')"
+              >血缘画布</button>
+              <button
+                type="button"
+                role="tab"
+                class="lineage-view"
+                :class="{ 'is-active': activeView === 'impact' }"
+                :aria-selected="activeView === 'impact'"
+                @click="setView('impact')"
+              >影响分析</button>
+            </div>
           </div>
           <p class="lineage-subtitle">
             血缘由已发布处理任务自动解析<template v-if="centerName"> · 当前中心：{{ centerName }}</template>
           </p>
         </div>
-        <div class="lineage-controls">
+        <div v-if="activeView === 'canvas'" class="lineage-controls">
           <div class="lineage-control">
             <span class="lineage-control-label">视图</span>
             <el-radio-group :model-value="level" size="small" @update:model-value="setLevel">
@@ -247,7 +307,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <div class="lineage-body">
+      <div v-show="activeView === 'canvas'" class="lineage-body">
         <LineageRail
           :items="objects"
           :center="center"
@@ -304,6 +364,7 @@ onBeforeUnmount(() => {
                 @center="centerOn"
                 @select-task="payload => select({ type: 'task', taskId: payload })"
                 @request-field-depth="requestFieldDepth"
+                @analyze-impact="openImpact"
               />
             </div>
           </Transition>
@@ -323,6 +384,18 @@ onBeforeUnmount(() => {
           @center="centerOn"
           @select-task="payload => select({ type: 'task', taskId: payload })"
           @request-field-depth="requestFieldDepth"
+          @analyze-impact="openImpact"
+        />
+      </div>
+
+      <div v-show="activeView === 'impact'" class="lineage-impact">
+        <ImpactAnalysis
+          :center-object="centerObject"
+          :preset-field="impactField"
+          :preset-level="impactLevel"
+          :preset-direction="'down'"
+          @open-in-canvas="openInCanvas"
+          @change-object="changeImpactObject"
         />
       </div>
     </template>
@@ -406,6 +479,46 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex;
   gap: 10px;
+}
+/* 页面级 tab：与标题同一行，用下划线指示当前视图，不抢「视图/范围」控件的视觉重量 */
+.lineage-views {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding-left: 10px;
+  border-left: 1px solid var(--color-border);
+}
+.lineage-view {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: 12.5px;
+  line-height: 20px;
+  color: var(--ui-text-body);
+  cursor: pointer;
+  transition: color .15s ease, background .15s ease;
+}
+.lineage-view:hover {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+.lineage-view.is-active {
+  color: var(--color-primary);
+  font-weight: 600;
+  background: var(--color-primary-soft);
+}
+.lineage-view:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+/* 影响分析是整页工作区（条件区 + 清单），与画布视图共用同一块高度 */
+.lineage-impact {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
 }
 .lineage-main {
   flex: 1;
