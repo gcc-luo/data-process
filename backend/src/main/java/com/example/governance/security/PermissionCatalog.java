@@ -182,6 +182,7 @@ public final class PermissionCatalog {
         add(values, "askdata.log", "问答日志", "删除", "删除或批量清理问答日志");
         add(values, "agent.copilot", "AI 助手", "使用", "打开全局 AI 助手并进行对话、上传文件与调用本人有权限的工具");
         add(values, "data.classification", "数据分级", "管理", "配置字段敏感级别与脱敏策略");
+        add(values, "data.lineage", "数据血缘", "管理", "配置字段级血缘关系");
         add(values, "data.mask", "数据脱敏", "查看明文", "查看敏感字段明文");
         return List.copyOf(values);
     }
@@ -255,6 +256,8 @@ public final class PermissionCatalog {
         route(routes, "POST", "/api/data-objects/*/classifications/auto-detect", "data.classification.manage");
         route(routes, "GET", "/api/data-objects/*/classifications", "datasource.object.read");
         route(routes, "PUT", "/api/data-objects/*/classifications", "data.classification.manage");
+        route(routes, "GET", "/api/data-objects/*/lineage", "datasource.object.read");
+        route(routes, "PUT", "/api/data-objects/*/lineage", "data.lineage.manage");
         route(routes, "GET", "/api/data-objects/*", "datasource.object.read");
         route(routes, "GET", "/api/data-objects/*/preview", "datasource.object.preview");
         route(routes, "POST", "/api/data-objects/*/schema-preview", "datasource.object.publish_schema");

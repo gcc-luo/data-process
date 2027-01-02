@@ -10,4 +10,9 @@ class ClassificationPermissionTest {
         assertTrue(PermissionCatalog.codes().contains("data.classification.manage"));
         assertTrue(PermissionCatalog.codes().contains("data.mask.view_plaintext"));
     }
+
+    @Test
+    void registersFieldLineagePermission() {
+        assertTrue(PermissionCatalog.codes().contains("data.lineage.manage"));
+    }
 }
