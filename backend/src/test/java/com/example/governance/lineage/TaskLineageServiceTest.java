@@ -54,7 +54,7 @@ class TaskLineageServiceTest {
 
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM task_field_lineage WHERE task_id=?", Integer.class, taskId));
 
-        var customerUpstream = lineageStore.upstream(9102, "t_customer");
+        var customerUpstream = lineageStore.upstream(9102, "", "t_customer");
         assertEquals(2, customerUpstream.size());
         var phone = customerUpstream.stream().filter(u -> "phone".equals(u.field())).findFirst().orElseThrow();
         assertEquals("customer_phone", phone.sourceField());
@@ -70,8 +70,8 @@ class TaskLineageServiceTest {
         assertTrue(phone.detail().contains("customer_phone → phone"), phone.detail());
         assertTrue(phone.resolved());
 
-        assertTrue(lineageStore.upstream(9101, "t_order").isEmpty());
-        var orderDownstream = lineageStore.downstream(9101, "t_order");
+        assertTrue(lineageStore.upstream(9101, "", "t_order").isEmpty());
+        var orderDownstream = lineageStore.downstream(9101, "", "t_order");
         assertEquals(2, orderDownstream.size());
         var down = orderDownstream.stream().filter(d -> "customer_phone".equals(d.field())).findFirst().orElseThrow();
         assertEquals("t_customer", down.targetTable());
@@ -100,16 +100,16 @@ class TaskLineageServiceTest {
                         new ObjectStore.Field(2, "phone", "VARCHAR", 32, null, "YES", "NO", null)));
         long taskId = tasks.create("客户信息同步", "ORCH", syncDefinition("[{\"from\":\"order_id\",\"to\":\"id\",\"targetType\":\"INTEGER\"},{\"from\":\"customer_phone\",\"to\":\"phone\",\"targetType\":\"STRING\"}]"));
         tasks.addVersion(taskId, syncDefinition("[{\"from\":\"order_id\",\"to\":\"id\",\"targetType\":\"INTEGER\"},{\"from\":\"customer_phone\",\"to\":\"phone\",\"targetType\":\"STRING\"}]"), "v1", "tester");
-        assertEquals(2, lineageStore.upstream(9102, "t_customer").size());
+        assertEquals(2, lineageStore.upstream(9102, "", "t_customer").size());
         tasks.addVersion(taskId, syncDefinition("[{\"from\":\"order_id\",\"to\":\"id\",\"targetType\":\"INTEGER\"}]"), "v2", "tester");
-        var view = lineageStore.upstream(9102, "t_customer");
+        var view = lineageStore.upstream(9102, "", "t_customer");
         assertEquals(1, view.size());
         assertEquals("id", view.get(0).field());
         assertEquals(2, view.get(0).taskVersion());
         assertEquals("RENAME", view.get(0).transformKind());
         assertTrue(view.get(0).detail().contains("order_id → id"), view.get(0).detail());
         tasks.delete(taskId);
-        assertTrue(lineageStore.upstream(9102, "t_customer").isEmpty());
+        assertTrue(lineageStore.upstream(9102, "", "t_customer").isEmpty());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM task_field_lineage", Integer.class));
     }
 
@@ -122,7 +122,7 @@ class TaskLineageServiceTest {
         long taskId = OrchFixtures.published(unlinked, "客户信息同步", syncDefinition("[{\"from\":\"order_id\",\"to\":\"id\",\"targetType\":\"INTEGER\"}]"));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM task_field_lineage", Integer.class));
         lineageService.backfill();
-        var view = lineageStore.upstream(9102, "t_customer");
+        var view = lineageStore.upstream(9102, "", "t_customer");
         assertEquals(1, view.size());
         assertEquals(taskId, view.get(0).taskId());
         assertEquals("id", view.get(0).field());

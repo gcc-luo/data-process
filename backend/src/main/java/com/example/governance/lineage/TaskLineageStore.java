@@ -43,28 +43,28 @@ public class TaskLineageStore {
 
     @Transactional public void deleteTask(long taskId) { jdbc.update("DELETE FROM task_field_lineage WHERE task_id=?", taskId); }
 
-    public List<Upstream> upstream(long sourceId, String table) {
+    public List<Upstream> upstream(long sourceId, String schema, String table) {
         return jdbc.query("SELECT l.target_field,l.source_field,l.source_source_id,COALESCE(ds.name,''),l.source_schema,l.source_table,l.task_id,COALESCE(t.name,''),l.task_version,l.transform_kind,l.detail,l.resolved " +
                         "FROM task_field_lineage l JOIN processing_tasks t ON t.id=l.task_id LEFT JOIN data_sources ds ON ds.id=l.source_source_id " +
-                        "WHERE l.target_source_id=? AND LOWER(l.target_table)=LOWER(?) ORDER BY l.target_field,l.task_id,l.source_table,l.source_field",
+                        "WHERE l.target_source_id=? AND LOWER(l.target_schema)=LOWER(?) AND LOWER(l.target_table)=LOWER(?) ORDER BY l.target_field,l.task_id,l.source_table,l.source_field",
                 (r, n) -> {
-                    var ref = objectRef(r.getLong(3), r.getString(6));
+                    var ref = objectRef(r.getLong(3), r.getString(5), r.getString(6));
                     return new Upstream(r.getString(1), r.getString(2), r.getLong(3), r.getString(4), r.getString(5), r.getString(6),
                             ref == null ? null : ref.id(), ref == null ? null : ref.name(), r.getLong(7), r.getString(8), r.getInt(9),
                             r.getString(10), r.getString(11), r.getBoolean(12));
-                }, sourceId, table);
+                }, sourceId, blank(schema), table);
     }
 
-    public List<Downstream> downstream(long sourceId, String table) {
+    public List<Downstream> downstream(long sourceId, String schema, String table) {
         return jdbc.query("SELECT l.source_field,l.target_field,l.target_source_id,COALESCE(ds.name,''),l.target_schema,l.target_table,l.task_id,COALESCE(t.name,''),l.task_version,l.transform_kind,l.detail,l.resolved " +
                         "FROM task_field_lineage l JOIN processing_tasks t ON t.id=l.task_id LEFT JOIN data_sources ds ON ds.id=l.target_source_id " +
-                        "WHERE l.source_source_id=? AND LOWER(l.source_table)=LOWER(?) ORDER BY l.source_field,l.task_id,l.target_table,l.target_field",
+                        "WHERE l.source_source_id=? AND LOWER(l.source_schema)=LOWER(?) AND LOWER(l.source_table)=LOWER(?) ORDER BY l.source_field,l.task_id,l.target_table,l.target_field",
                 (r, n) -> {
-                    var ref = objectRef(r.getLong(3), r.getString(6));
+                    var ref = objectRef(r.getLong(3), r.getString(5), r.getString(6));
                     return new Downstream(r.getString(1), r.getString(2), r.getLong(3), r.getString(4), r.getString(5), r.getString(6),
                             ref == null ? null : ref.id(), ref == null ? null : ref.name(), r.getLong(7), r.getString(8), r.getInt(9),
                             r.getString(10), r.getString(11), r.getBoolean(12));
-                }, sourceId, table);
+                }, sourceId, blank(schema), table);
     }
 
     public List<TaskEdge> taskEdges(long taskId) {
@@ -75,9 +75,9 @@ public class TaskLineageStore {
                         r.getString(8), r.getString(9), r.getString(10), r.getString(11), r.getString(12), r.getBoolean(13)), taskId);
     }
 
-    private ObjectRef objectRef(long sourceId, String table) {
-        var rows = jdbc.query("SELECT id,display_name FROM data_objects WHERE source_id=? AND LOWER(table_name)=LOWER(?) ORDER BY id LIMIT 1",
-                (r, n) -> new ObjectRef(r.getLong(1), r.getString(2)), sourceId, table);
+    private ObjectRef objectRef(long sourceId, String schema, String table) {
+        var rows = jdbc.query("SELECT id,display_name FROM data_objects WHERE source_id=? AND LOWER(schema_name)=LOWER(?) AND LOWER(table_name)=LOWER(?) ORDER BY id LIMIT 1",
+                (r, n) -> new ObjectRef(r.getLong(1), r.getString(2)), sourceId, blank(schema), table);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
