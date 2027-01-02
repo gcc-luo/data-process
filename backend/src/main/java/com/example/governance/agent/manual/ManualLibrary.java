@@ -61,6 +61,7 @@ public class ManualLibrary {
     static {
         Map<String, String> labels = new LinkedHashMap<>();
         labels.put("guide", "快速入门");
+        labels.put("home", "首页工作台");
         labels.put("assets", "数据资产");
         labels.put("processing", "处理任务");
         labels.put("service", "数据服务");

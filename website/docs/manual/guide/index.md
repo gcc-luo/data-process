@@ -11,6 +11,7 @@ title: 平台简介
 
 | 模块 | 主要能力 | 入口文档 |
 | --- | --- | --- |
+| 首页工作台 | 按角色权限动态装配的运营看板：资产存量、运行趋势、待关注事项一屏尽览 | [首页工作台](/manual/home/) |
 | 数据资产 | 数据源与驱动管理、数据字典、数据对象登记与主数据维护 | [数据资产](/manual/assets/) |
 | 数据血缘 | 由已发布任务自动解析的表级/字段级链路，支持无向跳数展开、影响分析与 CSV 导出 | [数据血缘](/manual/assets/lineage) |
 | 数据分级与脱敏 | 字段敏感级别与脱敏策略配置，在数据服务、BI、智能问数三条链路统一生效 | [数据分级与脱敏](/manual/assets/classification) |
@@ -28,6 +29,7 @@ title: 平台简介
 | 角色 | 典型职责 | 推荐阅读路径 |
 | --- | --- | --- |
 | 系统管理员 | 维护组织架构、账号、角色权限与查看审计记录 | [组织与用户](/manual/system/org) → [权限与审计](/manual/system/security) |
+| 所有人（首个入口） | 登录后先看平台家底、运行态势与待办事项 | [首页工作台](/manual/home/) |
 | 数据资产管理员 | 接入数据源、管理驱动、字典、表对象与主数据 | [数据源与驱动](/manual/assets/datasources) → [数据对象](/manual/assets/data-objects) → [主数据](/manual/assets/master-data) |
 | 数据治理专员 | 梳理字段敏感级别与脱敏策略，核查数据流转链路与改动影响面 | [数据分级与脱敏](/manual/assets/classification) → [数据血缘](/manual/assets/lineage) |
 | 数据开发工程师 | 编排加工任务、冻结发布版本、配置调度与排查执行 | [处理任务与画布](/manual/processing/tasks) → [定时调度与监控](/manual/processing/schedule) |

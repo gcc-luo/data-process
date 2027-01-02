@@ -10,6 +10,7 @@ const REPO = 'https://github.com/gcc-luo/data-process'
 /** 用户手册各章节：目录 → 标题，顺序即侧边栏顺序 */
 const MANUAL: [string, string][] = [
   ['guide', '入门指南'],
+  ['home', '首页工作台'],
   ['assets', '数据资产'],
   ['processing', '数据处理'],
   ['service', '数据服务'],
