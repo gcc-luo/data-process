@@ -12,3 +12,7 @@ docker/config/
 website/node_modules/
 website/docs/.vitepress/cache/
 website/docs/.vitepress/dist/
+
+# 功能测试用例与执行报告及其截图（一次性交付物，体积大，按需本地重新生成）
+docs/reports/tc-shots/
+docs/reports/2027-01-02-功能测试用例与执行报告.html
