@@ -31,7 +31,7 @@ title: 数据源与驱动
    | 字段 | 是否必填 | 说明 |
    | --- | --- | --- |
    | 名称 | 必填 | 便于识别的业务名称，例如 `订单库-生产` |
-   | 数据库类型 / 大版本 | 必填 | 按「类型 + 大版本」选择（如 `MySQL` / `MySQL 8.x`、`PostgreSQL`、`Oracle`、`SQL Server` 等） |
+   | 数据库类型 / 大版本 | 必填 | 按「类型 + 大版本」选择（如 `MySQL` / `MySQL 8.x`、`PostgreSQL`、`Oracle`、`SQL Server`、`达梦`、`人大金仓` 等） |
    | 主机 / 端口 | 必填 | 目标数据库 IP 或域名及监听端口（如 MySQL 默认 `3306`） |
    | 数据库 / 服务名 | 必填 | 目标库名或 Oracle 服务名 |
    | 用户名 / 密码 | 必填 | 数据库访问账号，密码在入库前加密保存，页面脱敏展示 |
@@ -54,7 +54,18 @@ title: 数据源与驱动
 
 ![驱动管理列表标注](/images/manual/drivers-list.png)
 
-平台启动时会自动释放内置常用 JDBC 驱动（来源标记为「内置」，不可删除）。
+平台启动时会自动释放内置常用 JDBC 驱动（来源标记为「内置」，不可删除）。内置驱动覆盖以下数据库：
+
+| 数据库类型 | 驱动 |
+| --- | --- |
+| MySQL | Connector/J 5.1、Connector/J 8.x |
+| PostgreSQL | PostgreSQL JDBC |
+| Oracle | ojdbc8、ojdbc11 |
+| SQL Server | Microsoft JDBC Driver |
+| 达梦 | DM8 JDBC |
+| 人大金仓 | KingbaseES V8/V9 JDBC |
+
+内置驱动无需手工上传，新建数据源时在「JDBC 驱动」下拉中选择「内置默认驱动」即可使用。
 
 ### 1. 查询驱动
 

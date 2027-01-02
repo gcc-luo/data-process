@@ -12,6 +12,8 @@ title: 平台简介
 | 模块 | 主要能力 | 入口文档 |
 | --- | --- | --- |
 | 数据资产 | 数据源与驱动管理、数据字典、数据对象登记与主数据维护 | [数据资产](/manual/assets/) |
+| 数据血缘 | 由已发布任务自动解析的表级/字段级链路，支持无向跳数展开、影响分析与 CSV 导出 | [数据血缘](/manual/assets/lineage) |
+| 数据分级与脱敏 | 字段敏感级别与脱敏策略配置，在数据服务、BI、智能问数三条链路统一生效 | [数据分级与脱敏](/manual/assets/classification) |
 | 数据处理 | 可视化 DAG 任务编排、SQL 加工、字段映射、定时调度、重试补跑与增量轮询 | [数据处理](/manual/processing/) |
 | 数据服务 | 发布单对象或只读 SQL API，支持草稿调试、服务空间、密钥轮换、限流与调用统计 | [数据服务](/manual/service/) |
 | BI 分析 | 单源/联邦数据集、18 类图表、仪表板、多页面数据大屏、公开分享与 Excel 导出 | [BI 分析](/manual/bi/) |
@@ -27,12 +29,13 @@ title: 平台简介
 | --- | --- | --- |
 | 系统管理员 | 维护组织架构、账号、角色权限与查看审计记录 | [组织与用户](/manual/system/org) → [权限与审计](/manual/system/security) |
 | 数据资产管理员 | 接入数据源、管理驱动、字典、表对象与主数据 | [数据源与驱动](/manual/assets/datasources) → [数据对象](/manual/assets/data-objects) → [主数据](/manual/assets/master-data) |
+| 数据治理专员 | 梳理字段敏感级别与脱敏策略，核查数据流转链路与改动影响面 | [数据分级与脱敏](/manual/assets/classification) → [数据血缘](/manual/assets/lineage) |
 | 数据开发工程师 | 编排加工任务、冻结发布版本、配置调度与排查执行 | [处理任务与画布](/manual/processing/tasks) → [定时调度与监控](/manual/processing/schedule) |
 | 数据服务管理员 | 发布受控 API、管理调用空间、密钥与限流规则 | [服务管理](/manual/service/services) → [服务空间与网关](/manual/service/spaces) |
 | BI 分析师 | 建模数据集、搭建交互仪表板与多页面数据大屏 | [BI 数据集](/manual/bi/datasets) → [仪表板](/manual/bi/dashboards) → [数据大屏](/manual/bi/screens) |
 | 智能问数运营 | 配置外部模型、维护知识库并复盘问答日志 | [知识库、模型与日志](/manual/askdata/knowledge) → [智能问数对话](/manual/askdata/chat) |
 | 平台使用者 | 用自然语言查数据、检查大屏，或让助手代操作平台并确认高风险动作 | [AI 助手](/manual/agent/) |
-| 外部调用方 | 使用空间密钥调用已发布的只读数据服务接口 | [服务空间与网关](/manual/service/spaces#网关调用方式) |
+| 外部调用方 | 使用空间密钥调用已发布的只读数据服务接口 | [服务空间与网关](/manual/service/spaces#_5-外部网关调用示例) |
 
 ## 界面预览
 
