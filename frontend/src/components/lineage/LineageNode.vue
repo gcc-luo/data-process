@@ -23,6 +23,9 @@ const fields = computed(() => node.value.fields || [])
 const hasFields = computed(() => isFieldLevel.value && fields.value.length > 0)
 const registered = computed(() => node.value.registered !== false)
 const ports = computed(() => props.data.ports || { in: new Set(), out: new Set() })
+/** 宽度由布局给定：节点不允许被长表名撑开，否则会压住下一列。 */
+const nodeWidth = computed(() => props.data.nodeWidth || null)
+const widthStyle = computed(() => (nodeWidth.value ? { width: `${nodeWidth.value}px` } : {}))
 
 function portId(field) {
   return field?.name || FIELD_ANY
@@ -66,6 +69,7 @@ const tableSummary = computed(() => {
 <template>
   <div
     class="ln-node"
+    :style="widthStyle"
     :class="{
       'is-center': isCenter,
       'is-selected': isSelected,
@@ -148,7 +152,10 @@ const tableSummary = computed(() => {
 .ln-node {
   position: relative;
   width: 100%;
-  min-width: 184px;
+  /* 宽度以布局给定的内联 width 为准；不设 min-width，否则窄列会被反向撑开 */
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   border: 1px solid var(--lineage-node-border);
   border-radius: var(--radius-lg);
   background: var(--lineage-node-bg);
@@ -292,8 +299,13 @@ const tableSummary = computed(() => {
 }
 .ln-field-type {
   flex: none;
+  /* 类型是弱信息，压到上限并允许截断（VARCHAR/INTEGER 才是常态长度），把余量让给字段名 */
+  max-width: 52px;
   font-size: 10.5px;
   color: var(--ui-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ln-field-dot {
   flex: none;

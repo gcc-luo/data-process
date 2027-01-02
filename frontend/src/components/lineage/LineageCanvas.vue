@@ -24,14 +24,22 @@ const emit = defineEmits(['select', 'center', 'refresh'])
 const nodeTypes = { lineageNode: LineageNode }
 const edgeTypes = { lineageEdge: LineageEdge }
 const canvasEl = ref(null)
-const { fitView, zoomIn, zoomOut } = useVueFlow(FLOW_ID)
+const { fitView, zoomIn, zoomOut, getViewport } = useVueFlow(FLOW_ID)
 
 const nodes = computed(() => props.graph?.nodes || [])
 const edges = computed(() => props.graph?.edges || [])
 const isTableLevel = computed(() => props.level === 'table')
 const isEmpty = computed(() => !nodes.value.length)
-/** 大图默认收起边标签，减少重叠；悬停/选中时仍然显示。 */
-const compactLabels = computed(() => edges.value.length > 200)
+/**
+ * 大图收起常驻边标签，改为悬停单条时显示。
+ *
+ * 阈值定在 40 而不是 spec 初稿的 200：走廊只容得下一条标签宽，纵向也放不下几条——
+ * 标签高 34px，节点间距 24px，两列之间还要共用同一条走廊。边数一多，
+ * 常驻标签必然在走廊里前后叠住（压测 80 条边时同列相邻节点的标签互相覆盖）。
+ * 这种密度下把标签收起来、按需悬停，比挤成一片可读性高得多。
+ */
+const COMPACT_EDGE_THRESHOLD = 40
+const compactLabels = computed(() => edges.value.length > COMPACT_EDGE_THRESHOLD)
 
 /** 当前选中/高亮的节点集合：用于给节点加 .dim，给相关边加 .highlighted。 */
 const highlight = computed(() => {
@@ -89,16 +97,24 @@ const layout = computed(() => {
 })
 
 const flowNodes = computed(() => nodes.value.map(node => {
-  const position = layout.value.positions.get(node.id) || { x: 0, y: 0 }
+  const position = layout.value.positions.get(node.id) || { x: 0, y: 0, width: 0 }
   const active = highlight.value.active
   const degree = degreeByNode.value.get(node.id) || { in: 0, out: 0 }
   return {
     id: node.id,
     type: 'lineageNode',
     position: { x: position.x, y: position.y },
+    /**
+     * 宽度必须由布局给定并被 vue-flow 直接采用（而不是只存在于布局的内存里）：
+     * 节点一旦被内容撑宽，就会越过列起点压住下一列。nodeWidth 同时下传给节点组件，
+     * 让 .ln-node 用固定宽度渲染，两侧文字统一走省略号。
+     */
+    width: position.width,
+    style: { width: `${position.width}px` },
     data: {
       node,
       level: props.level,
+      nodeWidth: position.width,
       isCenter: node.id === props.centerId,
       selected: active.has(node.id),
       dim: active.size > 0 && !active.has(node.id),
@@ -114,6 +130,27 @@ const flowNodes = computed(() => nodes.value.map(node => {
   }
 }))
 
+/**
+ * 表级标签的纵向错开序号：同一源表的出边共用一个 sourceX/sourceY（表级端口在节点中心），
+ * 不错开就会完全重合。按目标列号排序后再编号，让标签的上下顺序与连线的左右顺序一致，
+ * 读起来不会张冠李戴。字段级不用错开：标签仅悬停单条边时出现。
+ */
+const tableLabelIndex = computed(() => {
+  const index = new Map()
+  if (!isTableLevel.value) return index
+  const bySource = new Map()
+  edges.value.forEach(edge => {
+    if (!bySource.has(edge.from)) bySource.set(edge.from, [])
+    bySource.get(edge.from).push(edge)
+  })
+  bySource.forEach(group => {
+    group
+      .slice()
+      .sort((a, b) => (layout.value.columns.get(a.to) ?? 0) - (layout.value.columns.get(b.to) ?? 0))
+      .forEach((edge, i) => index.set(edge.id, i))
+  })
+  return index
+})
 const flowEdges = computed(() => edges.value.map(edge => {
   const active = highlight.value.active
   const related = active.has(edge.from) || active.has(edge.to)
@@ -130,6 +167,7 @@ const flowEdges = computed(() => edges.value.map(edge => {
     data: {
       edge,
       level: props.level,
+      labelIndex: tableLabelIndex.value.get(edge.id) || 0,
       highlighted: active.size > 0 && (related || fieldRelated),
       dim: active.size > 0 && !related && !fieldRelated,
       compact: compactLabels.value,
@@ -150,17 +188,35 @@ const columnCount = computed(() => new Set([...layout.value.columns.values()]).s
  * fitView 依赖节点 dimensions：首帧节点尚未测量时 fitView 会直接返回 false，
  * 因此既在下次 tick 尝试，也在 nodesInitialized 后补一次，避免图上节点被裁到画布外。
  *
- * minZoom 给 0.85：整图缩放到 0.7 时字段名的中文只有 7px 左右，读不出来。
- * 宁可让画布可以横向拖动，也不把中文压成灰块。
+ * minZoom 的取舍：整图缩到 0.7 时字段名的中文只有 7px 左右，读不出来，所以想要 0.85 的下限。
+ * 但 fitView 撞到 minZoom 后**不会居中**——它按缩放上限裁切视口，图宽时首列直接被切在画布外
+ * （实测画布 658px、图需 1060px，最上游那列完全看不见）。
+ *
+ * 解法：第一遍不设下限，让 fitView 给出「恰好放下」的比例；读回这个比例，
+ * 夹到 [0.45, 0.85] 作为第二遍的 minZoom。放得下就停在 0.85 以上，放不下才一路缩。
  */
 const FIT_MIN_ZOOM = 0.85
+/** 图宽溢出时必须允许更小的缩放，否则 fitView 会把首/末列裁掉。 */
+const FIT_FLOOR_ZOOM = 0.45
+
 let fitTimer = null
 function fit(retry = 2) {
   if (fitTimer) { clearTimeout(fitTimer); fitTimer = null }
   const attempt = remaining => {
-    Promise.resolve(fitView({ padding: 0.12, minZoom: FIT_MIN_ZOOM, maxZoom: 1, duration: 220 })).then(done => {
-      if (done === false && remaining > 0) fitTimer = setTimeout(() => attempt(remaining - 1), 120)
-    })
+    // 第一遍：不设下限，拿到「恰好放下」的实际缩放
+    Promise.resolve(fitView({ padding: 0.12, maxZoom: 1, duration: 0 }))
+      .then(done => {
+        if (done === false) {
+          if (remaining > 0) fitTimer = setTimeout(() => attempt(remaining - 1), 120)
+          return null
+        }
+        // didFitView 之后 getViewport 才是新值
+        const applied = getViewport()?.zoom ?? FIT_MIN_ZOOM
+        const minZoom = Math.min(Math.max(applied, FIT_FLOOR_ZOOM), FIT_MIN_ZOOM)
+        // 第二遍：用算出来的下限重排，保证图完整落在画布里
+        return Promise.resolve(fitView({ padding: 0.12, minZoom, maxZoom: 1, duration: 220 }))
+      })
+      .catch(() => {})
   }
   nextTick(() => attempt(retry))
 }
